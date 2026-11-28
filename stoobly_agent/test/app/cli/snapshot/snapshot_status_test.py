@@ -1,0 +1,205 @@
+import os
+
+import pytest
+from click.testing import CliRunner
+
+from stoobly_agent.app.cli.scenario_cli import scenario
+from stoobly_agent.app.cli.snapshot_cli import snapshot
+from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+  RequestSnapshot,
+  RequestSnapshotV2,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
+  ScenarioSnapshot,
+  ScenarioSnapshotV2,
+)
+from stoobly_agent.cli import record
+from stoobly_agent.lib.orm.request import Request
+from stoobly_agent.lib.orm.scenario import Scenario
+from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
+
+
+@pytest.fixture
+def runner():
+  return CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def _reset():
+  return reset('stoobly-agent-test-snapshot-status')
+
+
+@pytest.fixture
+def created_scenario(runner: CliRunner):
+  create_result = runner.invoke(scenario, ['create', 'status-scenario'])
+  assert create_result.exit_code == 0
+  return Scenario.last()
+
+
+@pytest.fixture
+def recorded_request(runner: CliRunner):
+  record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+  assert record_result.exit_code == 0
+  return Request.last()
+
+
+@pytest.fixture
+def scenario_request(runner: CliRunner, created_scenario: Scenario):
+  record_result = runner.invoke(
+    record, ['--scenario-key', created_scenario.key(), DETERMINISTIC_GET_REQUEST_URL]
+  )
+  assert record_result.exit_code == 0
+  return Request.last()
+
+
+def _request_slug(request: Request) -> str:
+  return RequestSnapshotV2.build_request_slug(request.method, request.path)
+
+
+def _scenario_stem(scenario: Scenario) -> str:
+  return ScenarioSnapshotV2.sanitize_scenario_filename(scenario.name)
+
+
+def _scenario_snapshot_stem(snapshot: ScenarioSnapshot) -> str:
+  path = snapshot.metadata_path
+  if not path:
+    return ''
+  basename = os.path.basename(path)
+  for ext in ('.yaml', '.yml'):
+    if basename.endswith(ext):
+      return basename[:-len(ext)]
+  return basename
+
+
+class TestSnapshotStatusEmpty:
+  def test_empty_when_nothing_recorded(self, runner: CliRunner):
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == ''
+
+  def test_empty_when_in_sync(self, runner: CliRunner, recorded_request: Request):
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == ''
+
+
+class TestSnapshotStatusUnsnapshotted:
+  def test_shows_unsnapshotted_request_slug(self, runner: CliRunner, recorded_request: Request):
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    assert 'Unsnapshotted resources:' in output
+    assert 'Snapshots that differ from the DB:' not in output
+    assert f"\trequest\t{_request_slug(recorded_request)}" in output
+
+  def test_shows_unsnapshotted_scenario_stem(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    assert 'Unsnapshotted resources:' in output
+    assert f"\tscenario\t{_scenario_stem(created_scenario)}" in output
+    assert '.yaml' not in output.split('Unsnapshotted resources:')[1]
+
+  def test_unsnapshotted_gone_after_create(self, runner: CliRunner, recorded_request: Request):
+    before = runner.invoke(snapshot, ['status'])
+    assert before.exit_code == 0
+    assert 'Unsnapshotted resources:' in before.stdout
+
+    create = runner.invoke(snapshot, ['create'])
+    assert create.exit_code == 0
+
+    after = runner.invoke(snapshot, ['status'])
+    assert after.exit_code == 0
+    assert after.stdout.strip() == ''
+
+
+class TestSnapshotStatusDiffers:
+  def test_outdated_request_after_db_mutation(self, runner: CliRunner, recorded_request: Request):
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    assert snap.exists
+
+    current = Request.find(recorded_request.id)
+    assert current.response is not None
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    assert 'Snapshots that differ from the DB:' in output
+    assert 'Unsnapshotted resources:' not in output
+    locator = snap.slug or _request_slug(recorded_request)
+    assert f"\toutdated\trequest\t{locator}" in output
+
+  def test_deleted_request_when_soft_deleted(self, runner: CliRunner, recorded_request: Request):
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    locator = snap.slug or ''
+
+    recorded_request.update({'is_deleted': True})
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    assert 'Snapshots that differ from the DB:' in output
+    assert f"\tdeleted\trequest\t{locator}" in output
+
+  def test_outdated_scenario_after_rename(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    snap = ScenarioSnapshot.create(created_scenario.uuid)
+    assert snap.exists
+    stem = _scenario_snapshot_stem(snap)
+
+    created_scenario.update({'name': 'status-scenario-renamed'})
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    assert 'Snapshots that differ from the DB:' in output
+    assert f"\toutdated\tscenario\t{stem}" in output
+    assert f"\toutdated\tscenario\t{stem}.yaml" not in output
+
+
+class TestSnapshotStatusSectionOrder:
+  def test_differs_section_before_unsnapshotted(
+    self, runner: CliRunner, recorded_request: Request, created_scenario: Scenario, scenario_request: Request
+  ):
+    # Snapshot only the standalone request, leave scenario (+ its request) unsnapshotted
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    current = Request.find(recorded_request.id)
+    assert current.response is not None
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    output = result.stdout
+    differs_idx = output.find('Snapshots that differ from the DB:')
+    unsnap_idx = output.find('Unsnapshotted resources:')
+    assert differs_idx != -1
+    assert unsnap_idx != -1
+    assert differs_idx < unsnap_idx
+    assert 'outdated' in output
+    assert f"\tscenario\t{_scenario_stem(created_scenario)}" in output
