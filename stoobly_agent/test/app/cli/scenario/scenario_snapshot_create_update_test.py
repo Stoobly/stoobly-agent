@@ -2,6 +2,7 @@ import pytest
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scenario_cli import scenario
+from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
@@ -43,55 +44,41 @@ class TestScenarioSnapshotCreateWithoutKey:
   ):
     assert not ScenarioSnapshot.create(created_scenario.uuid).exists
 
-    result = runner.invoke(scenario, ['snapshot', 'create'])
+    result = runner.invoke(snapshot, ['create'])
     assert result.exit_code == 0, result.output
     assert result.stdout.strip() != ''
 
-    snapshot = ScenarioSnapshot.create(created_scenario.uuid)
-    assert snapshot.exists
+    scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+    assert scenario_snapshot.exists
 
   def test_create_without_key_skips_already_snapshotted(
     self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
   ):
-    first = runner.invoke(scenario, ['snapshot', 'create'])
+    first = runner.invoke(snapshot, ['create'])
     assert first.exit_code == 0
 
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(scenario, ['snapshot', 'create'])
+    result = runner.invoke(snapshot, ['create'])
     assert result.exit_code == 0
     assert result.stdout.strip() == ''
 
     log = Log()
     assert len(log.raw_events) == before
 
-  def test_create_without_key_rejects_delete(
-    self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
-  ):
-    log = Log()
-    before = len(log.raw_events)
-
-    result = runner.invoke(scenario, ['snapshot', 'create', '--action', DELETE_ACTION])
-    assert result.exit_code != 0
-    assert 'DELETE requires a scenario key' in result.output
-
-    log = Log()
-    assert len(log.raw_events) == before
-    assert not ScenarioSnapshot.create(created_scenario.uuid).exists
-
 
 class TestScenarioSnapshotUpdate:
   def test_update_without_diff_is_noop(
     self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
   ):
-    snap = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+    snap = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snap.exit_code == 0
 
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(scenario, ['snapshot', 'update'])
+    result = runner.invoke(snapshot, ['update'])
     assert result.exit_code == 0
 
     log = Log()
@@ -100,7 +87,7 @@ class TestScenarioSnapshotUpdate:
   def test_update_with_metadata_diff_rewrites_snapshot(
     self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
   ):
-    snap = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+    snap = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snap.exit_code == 0
 
     created_scenario.update({'name': 'bulk-update-renamed'})
@@ -110,11 +97,29 @@ class TestScenarioSnapshotUpdate:
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(scenario, ['snapshot', 'update', created_scenario.key()])
+    result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
     assert result.exit_code == 0
 
     log = Log()
     assert len(log.raw_events) == before + 1
 
-    snapshot = ScenarioSnapshot.create(created_scenario.uuid)
-    assert snapshot.metadata.get('name') == 'bulk-update-renamed'
+    scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+    assert scenario_snapshot.metadata.get('name') == 'bulk-update-renamed'
+
+  def test_update_emits_delete_when_resource_is_deleted(
+    self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
+  ):
+    snap = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert snap.exit_code == 0
+
+    created_scenario.update({'is_deleted': True})
+
+    log = Log()
+    before = len(log.raw_events)
+
+    result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
+    assert result.exit_code == 0
+
+    log = Log()
+    assert len(log.raw_events) == before + 1
+    assert log.events[-1].action == DELETE_ACTION

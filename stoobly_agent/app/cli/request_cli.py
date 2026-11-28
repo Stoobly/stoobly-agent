@@ -5,7 +5,7 @@ import click
 from stoobly_agent.app.cli.helpers.handle_replay_service import BODY_FORMAT, JSON_FORMAT
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.intercepted_requests.simple_logger import SimpleInterceptedRequestsLogger
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION, PUT_ACTION, REQUEST_RESOURCE
+from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import REQUEST_RESOURCE
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import alias_resolve_strategy, test_filter, test_output_level, test_strategy
 from stoobly_agent.lib import logger
@@ -14,7 +14,7 @@ from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 from stoobly_agent.app.models.import_ import IMPORT_FORMATS, GOR_FORMAT, HAR_FORMAT
 
 from .handlers.request_cli_handler import (
-  create_handler, delete_handler, export_handler, get_handler, import_handler, list_handler, query_handler, replay_handler, reset_handler, snapshot_create_handler, snapshot_update_handler, test_handler, diff_handler, update_handler, response_update_handler
+  create_handler, delete_handler, export_handler, get_handler, import_handler, list_handler, query_handler, replay_handler, reset_handler, test_handler, diff_handler, update_handler, response_update_handler
 )
 from .helpers.feature_flags import is_local as feature_is_local, is_remote as feature_is_remote
 from .helpers.log_options import build_log_filters, log_list_options
@@ -168,29 +168,6 @@ if is_local:
   @click.pass_context
   def snapshot(ctx):
     pass
-
-  @snapshot.command(
-    name='create',
-    help="Create request snapshot(s). Omit key to snapshot all without an existing snapshot."
-  )
-  @click.option('--action', default=PUT_ACTION, type=click.Choice([DELETE_ACTION, PUT_ACTION]), help='Sets snapshot action.')
-  @click.option('--decode', default=False, is_flag=True, help="Toggles whether to decode response body.")
-  @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-  @click.option('--no-verify', is_flag=True, default=False)
-  @click.argument('request_key', required=False)
-  def snapshot_create(**kwargs):
-    snapshot_create_handler(kwargs)
-
-  @snapshot.command(
-    name='update',
-    help="Update request snapshot(s) that differ from the DB. Omit key to update all that differ."
-  )
-  @click.option('--decode', default=False, is_flag=True, help="Toggles whether to decode response body.")
-  @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-  @click.option('--no-verify', is_flag=True, default=False)
-  @click.argument('request_key', required=False)
-  def snapshot_update(**kwargs):
-    snapshot_update_handler(kwargs)
 
   @snapshot.command(
     name='reset',

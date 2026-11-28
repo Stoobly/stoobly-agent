@@ -6,6 +6,7 @@ from click.testing import CliRunner
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, NON_DETERMINISTIC_GET_REQUEST_URL, reset
 
 from stoobly_agent.app.cli.scenario_cli import scenario
+from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.cli import record
 from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.lib.orm.scenario import Scenario
@@ -43,7 +44,7 @@ class TestRequest():
   @pytest.fixture(scope='class', autouse=True)
   @classmethod
   def snapshot_result(cls, runner: CliRunner, created_scenario: Scenario):
-    snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+    snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snapshot_result.exit_code == 0
     return snapshot_result
 

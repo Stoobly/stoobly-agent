@@ -3,7 +3,7 @@ import click
 from stoobly_agent.app.cli.helpers.handle_replay_service import JSON_FORMAT
 from stoobly_agent.app.cli.helpers.print_service import FORMATS, print_snapshots, select_print_options
 from stoobly_agent.app.cli.helpers.snapshot_list_service import list_snapshots, snapshot_list_options
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION, PUT_ACTION, SCENARIO_RESOURCE
+from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import SCENARIO_RESOURCE
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import alias_resolve_strategy, test_filter, test_output_level, test_strategy
 from stoobly_agent.lib import logger
@@ -12,7 +12,7 @@ from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 from stoobly_agent.app.models.import_ import IMPORT_FORMATS, HAR_FORMAT
 
 from .handlers.scenario_cli_handler import (
-    create_handler, delete_handler, import_handler, list_handler, replay_handler, reset_handler, show_handler, snapshot_create_handler, snapshot_update_handler, test_handler, diff_handler, update_handler
+    create_handler, delete_handler, import_handler, list_handler, replay_handler, reset_handler, show_handler, test_handler, diff_handler, update_handler
 )
 from .helpers.feature_flags import is_local as feature_is_local, is_remote as feature_is_remote
 from .helpers.validations import *
@@ -143,29 +143,6 @@ if is_local:
     @click.pass_context
     def snapshot(ctx):
         pass
-
-    @snapshot.command(
-        name='create',
-        help="Create scenario snapshot(s). Omit key to snapshot all without an existing snapshot."
-    )
-    @click.option('--action', default=PUT_ACTION, type=click.Choice([DELETE_ACTION, PUT_ACTION]), help='Sets snapshot action.')
-    @click.option('--decode', default=False, is_flag=True, help="Toggles whether to decode response bodies.")
-    @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-    @click.option('--no-verify', is_flag=True, default=False)
-    @click.argument('scenario_key', required=False)
-    def snapshot_create(**kwargs):
-        snapshot_create_handler(kwargs)
-
-    @snapshot.command(
-        name='update',
-        help="Update scenario snapshot(s) that differ from the DB. Omit key to update all that differ."
-    )
-    @click.option('--decode', default=False, is_flag=True, help="Toggles whether to decode response bodies.")
-    @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-    @click.option('--no-verify', is_flag=True, default=False)
-    @click.argument('scenario_key', required=False)
-    def snapshot_update(**kwargs):
-        snapshot_update_handler(kwargs)
 
     @snapshot.command(
         name='reset',

@@ -47,7 +47,7 @@ class TestCopy():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def snapshot_result(cls, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
         return snapshot_result
 
@@ -93,7 +93,7 @@ class TestCopy():
         )
         assert record_result.exit_code == 0
 
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
         return snapshot_result
 

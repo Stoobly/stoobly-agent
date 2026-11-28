@@ -42,7 +42,7 @@ class TestPrune():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def events(cls, runner: CliRunner, recorded_request: Request, log: Log):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         events = log.events
@@ -51,7 +51,8 @@ class TestPrune():
 
         time.sleep(1)
 
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()])
+        recorded_request.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         return log.events
@@ -77,7 +78,7 @@ class TestPrune():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -104,7 +105,7 @@ class TestPrune():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -152,14 +153,19 @@ class TestPrune():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def delete_event(cls, runner: CliRunner, created_scenario: Scenario, created_scenario_requests: List[Request]):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         time.sleep(0.5) # So events do not have the same uuid
 
+        # Standalone request DELETE history without soft-deleting the ORM row
+        # (scenario still owns the request; update-on-is_deleted would clear scenario_id).
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+          snapshot_request,
+        )
+
         created_request = created_scenario_requests[1]
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', created_request.key(), '--action', DELETE_ACTION])
-        assert snapshot_result.exit_code == 0
+        assert snapshot_request(created_request, action=DELETE_ACTION) is not None
 
         log = Log()
         events = log.events

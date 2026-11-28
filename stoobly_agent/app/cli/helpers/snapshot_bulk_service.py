@@ -1,6 +1,6 @@
 """Helpers for bulk snapshot create (unsnapshotted) and update (diffs)."""
 
-from typing import Callable, Optional, Set
+from typing import Optional, Set
 
 from stoobly_agent.app.cli.helpers.diff_request_print import analyze_request_diff
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
@@ -134,58 +134,9 @@ def scenario_snapshot_has_diff(snapshot: ScenarioSnapshot) -> bool:
   return False
 
 
-def iter_put_request_snapshots(
-  handler: Callable[[RequestSnapshot], None],
-  log: Optional[Log] = None,
-  *,
-  include_scenario_contained: bool = True,
-):
-  """Visit distinct PUT request snapshots. Optionally expand scenario-contained requests."""
-  log = log or Log()
-  visited: Set[str] = set()
-
-  def _visit(snapshot: RequestSnapshot):
-    if snapshot.uuid in visited or not snapshot.exists:
-      return
-    visited.add(snapshot.uuid)
-    handler(snapshot)
-
-  for event in log.target_events:
-    if event.action != PUT_ACTION:
-      continue
-    if event.resource == REQUEST_RESOURCE:
-      _visit(event.snapshot())
-    elif include_scenario_contained and event.resource == SCENARIO_RESOURCE:
-      scenario_snapshot: ScenarioSnapshot = event.snapshot()
-      if not scenario_snapshot.exists:
-        continue
-      scenario_snapshot.iter_request_snapshots(_visit)
-
-
-def iter_put_scenario_snapshots(handler: Callable[[ScenarioSnapshot], None], log: Optional[Log] = None):
-  """Visit distinct PUT scenario snapshots, like bulk scenario diff."""
-  log = log or Log()
-  visited: Set[str] = set()
-
-  for event in log.target_events:
-    if event.action != PUT_ACTION:
-      continue
-    if event.resource != SCENARIO_RESOURCE:
-      continue
-    if event.resource_id in visited:
-      continue
-    visited.add(event.resource_id)
-    snapshot = event.snapshot()
-    if not snapshot.exists:
-      continue
-    handler(snapshot)
-
-
 __all__ = [
   'MalformedLogEventError',
   'MalformedRequestSnapshotError',
-  'iter_put_request_snapshots',
-  'iter_put_scenario_snapshots',
   'request_snapshot_has_diff',
   'scenario_snapshot_has_diff',
   'snapshotted_request_uuids',

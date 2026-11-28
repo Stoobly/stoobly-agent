@@ -39,7 +39,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request: Request):
-      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert snapshot_result.exit_code == 0
 
       log = Log()
@@ -66,7 +66,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request: Request):
-      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert snapshot_result.exit_code == 0
 
       # Diverge DB from snapshot so persist emits a PUT
@@ -117,7 +117,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request: Request):
-      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert snapshot_result.exit_code == 0
 
       log = Log()
@@ -178,7 +178,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request: Request):
-      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert snapshot_result.exit_code == 0
 
       log = Log()
@@ -266,7 +266,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request_one: Request):
-      snapshot_result = runner.invoke(scenario, ['snapshot', 'create', recorded_request_one.scenario.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', recorded_request_one.scenario.key()])
       assert snapshot_result.exit_code == 0
 
       log = Log()
@@ -276,7 +276,7 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event_two(cls, runner: CliRunner, recorded_request_two: Request):
-      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request_two.key()])
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_two.key()])
       assert snapshot_result.exit_code == 0
 
       log = Log()

@@ -308,6 +308,26 @@ class ScenarioSnapshot(Snapshot):
     self._requests_backup = {}
     self.iter_request_snapshots(self._handle_backup_requests)
 
+  def rollback_metadata(self):
+    if self._metadata_backup is None:
+      return
+    path = self.metadata_path
+    if not path:
+      return
+    parent = os.path.dirname(path)
+    if parent and not os.path.exists(parent):
+      os.makedirs(parent, exist_ok=True)
+    with open(path, 'w') as fp:
+      fp.write(self._metadata_backup)
+
+  def rollback_requests(self):
+    if not self._requests_backup:
+      return
+    for snap in self._requests_backup.values():
+      if not isinstance(snap, RequestSnapshot) or snap.backup is None:
+        continue
+      snap.rollback()
+
   def copy(self, destination):
     self.copy_metadata(destination)
     self.copy_requests(destination)
@@ -341,7 +361,8 @@ class ScenarioSnapshot(Snapshot):
     raise NotImplementedError
 
   def _handle_backup_requests(self, request_snapshot: RequestSnapshot):
-    self._requests_backup[request_snapshot.uuid] = request_snapshot.request
+    request_snapshot.backup()
+    self._requests_backup[request_snapshot.uuid] = request_snapshot
 
   def _handle_copy_requests(self, request_snapshot: RequestSnapshot, dest_dir: str):
     request_snapshot.copy(dest_dir)
@@ -358,6 +379,7 @@ class ScenarioSnapshotV1(ScenarioSnapshot):
 
   def __init__(self, uuid: str, data_dir: DataDir = None, name: str = None):
     super().__init__(uuid, data_dir, name=None)
+    self._requests_index_backup = None
 
   @property
   def exists(self):
@@ -369,6 +391,24 @@ class ScenarioSnapshotV1(ScenarioSnapshot):
       return self._resolved_metadata_path
     self._resolved_metadata_path = os.path.join(self._scenarios_dir_path, self.uuid)
     return self._resolved_metadata_path
+
+  def backup_requests(self):
+    super().backup_requests()
+    requests_file_path = self.requests_path
+    if requests_file_path and os.path.exists(requests_file_path):
+      with open(requests_file_path, 'r') as fp:
+        self._requests_index_backup = fp.read()
+
+  def rollback_requests(self):
+    super().rollback_requests()
+    if self._requests_index_backup is None:
+      return
+    requests_file_path = self.requests_path
+    parent = os.path.dirname(requests_file_path)
+    if parent and not os.path.exists(parent):
+      os.makedirs(parent, exist_ok=True)
+    with open(requests_file_path, 'w') as fp:
+      fp.write(self._requests_index_backup)
 
   def copy_requests(self, dest_dir: str):
     if not os.path.exists(dest_dir):
@@ -385,7 +425,6 @@ class ScenarioSnapshotV1(ScenarioSnapshot):
       return
 
     with open(requests_file_path, 'r') as fp:
-      self._requests_backup = {}
       uuids = fp.read().split(REQUEST_DELIMITTER)
       uuids = list(filter(lambda uuid: len(uuid) == 36, uuids))
 

@@ -28,11 +28,13 @@ from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
+from .helpers.snapshot_create_service import create_snapshots
 from .helpers.snapshot_iter_service import (
   copy_request_snapshots,
   copy_scenario_snapshots,
 )
 from .helpers.snapshot_persist_service import persist_snapshots
+from .helpers.snapshot_update_service import update_snapshots
 
 SNAPSHOT_FORMAT_CHOICES = ['v1', 'v2']
 SNAPSHOT_FORMAT_MAP = {
@@ -47,6 +49,46 @@ SNAPSHOT_FORMAT_MAP = {
 @click.pass_context
 def snapshot(ctx):
     pass
+
+@snapshot.command(
+  help="Create request and scenario snapshots (PUT). Omit keys to snapshot all without an existing snapshot.",
+)
+@click.option('--request-key', multiple=True, help='Request key to snapshot.')
+@click.option('--scenario-key', multiple=True, help='Scenario key to snapshot.')
+@click.option('--decode', is_flag=True, default=False, help='Decode response bodies when writing.')
+@click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
+@click.option('--no-verify', is_flag=True, default=False)
+def create(**kwargs):
+  try:
+    create_snapshots(
+      request_keys=kwargs.get('request_key') or (),
+      scenario_keys=kwargs.get('scenario_key') or (),
+      decode=kwargs.get('decode', False),
+      lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
+      no_verify=kwargs.get('no_verify', False),
+    )
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
+
+@snapshot.command(
+  help="Update snapshots that differ from the DB, or emit DELETE when the DB resource is deleted.",
+)
+@click.option('--request-key', multiple=True, help='Request key to update.')
+@click.option('--scenario-key', multiple=True, help='Scenario key to update.')
+@click.option('--decode', is_flag=True, default=False, help='Decode response bodies when writing.')
+@click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
+@click.option('--no-verify', is_flag=True, default=False)
+def update(**kwargs):
+  try:
+    update_snapshots(
+      request_keys=kwargs.get('request_key') or (),
+      scenario_keys=kwargs.get('scenario_key') or (),
+      decode=kwargs.get('decode', False),
+      lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
+      no_verify=kwargs.get('no_verify', False),
+    )
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
 
 @snapshot.command(
   help="Apply snapshots.",
