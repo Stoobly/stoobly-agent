@@ -1,5 +1,7 @@
 from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+  iter_request_snapshots,
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   PUT_ACTION,
@@ -83,3 +85,41 @@ def test_dedupes_and_skips_missing():
     ('request', 'req-a'),
     ('scenario', 'scen-a'),
   ]
+
+
+def test_iter_request_snapshots_filters_resource_ids():
+  req_a = _FakeSnapshot('req-a')
+  req_b = _FakeSnapshot('req-b')
+  log = _FakeLog([
+    _FakeEvent(REQUEST_RESOURCE, 'req-a', req_a),
+    _FakeEvent(REQUEST_RESOURCE, 'req-b', req_b),
+  ])
+
+  order = []
+  found = iter_request_snapshots(
+    lambda snapshot, event: order.append(snapshot.uuid),
+    log=log,
+    resource_ids=['req-b'],
+  )
+
+  assert order == ['req-b']
+  assert found == {'req-b'}
+
+
+def test_iter_scenario_snapshots_filters_resource_ids():
+  scen_a = _FakeSnapshot('scen-a')
+  scen_b = _FakeSnapshot('scen-b')
+  log = _FakeLog([
+    _FakeEvent(SCENARIO_RESOURCE, 'scen-a', scen_a),
+    _FakeEvent(SCENARIO_RESOURCE, 'scen-b', scen_b),
+  ])
+
+  order = []
+  found = iter_scenario_snapshots(
+    lambda snapshot, event: order.append(event.resource_id),
+    log=log,
+    resource_ids=['scen-a'],
+  )
+
+  assert order == ['scen-a']
+  assert found == {'scen-a'}
