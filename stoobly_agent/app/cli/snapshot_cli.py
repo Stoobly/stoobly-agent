@@ -27,7 +27,7 @@ from stoobly_agent.app.models.scenario_model import ScenarioModel
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.data_dir import DataDir
 
-from .helpers.update_request_snapshots_service import update_request_snapshots
+from .helpers.snapshot_persist_service import persist_snapshots
 
 SNAPSHOT_FORMAT_CHOICES = ['v1', 'v2']
 SNAPSHOT_FORMAT_MAP = {
@@ -173,17 +173,18 @@ def prune(**kwargs):
     __abort_with_error(e)
 
 @snapshot.command(
-  help="Visit a snapshot using 'handle_snapshot_visit' lifecycle hook.",
+  help="Persist snapshots that differ from the DB using 'handle_snapshot_persist' lifecycle hook.",
 )
 @click.option('--no-verify', is_flag=True, default=False)
 @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-@click.argument('file_path')
-def visit(**kwargs):
-  update_request_snapshots(
-    file_path=kwargs['file_path'],
-    lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
-    no_verify=kwargs.get('no_verify', False)
-  )
+def persist(**kwargs):
+  try:
+    persist_snapshots(
+      lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
+      no_verify=kwargs.get('no_verify', False),
+    )
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
 
 @snapshot.command(
   help="Migrate snapshots to v1 or v2 format.",

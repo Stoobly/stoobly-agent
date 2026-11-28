@@ -58,11 +58,8 @@ command:
       - name: lock_timeout
     - name: 'yes'
       description: Proceed without confirmation.
-  - name: visit
-    description: Visit a snapshot using 'handle_snapshot_visit' lifecycle hook.
-    arguments:
-    - name: file_path
-      required: true
+  - name: persist
+    description: Persist snapshots that differ from the DB using 'handle_snapshot_persist' lifecycle hook.
     options:
     - name: lifecycle-hooks-path
       description: Path to lifecycle hooks script.

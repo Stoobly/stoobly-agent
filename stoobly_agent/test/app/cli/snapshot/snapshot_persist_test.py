@@ -1,5 +1,4 @@
 import os
-import pdb
 import pytest
 import time
 
@@ -22,13 +21,13 @@ from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
 def runner():
   return CliRunner()
 
-class TestVisit():
+class TestPersist():
   @pytest.fixture(scope='class', autouse=True)
   @classmethod
   def settings(cls):
     return reset()
 
-  class TestEventColumns():
+  class TestNoDiffSkipsPut():
 
     @pytest.fixture(scope='class')
     @classmethod
@@ -47,20 +46,45 @@ class TestVisit():
       events = log.events
       return events[len(events) - 1]
 
+    def test_it_does_not_append_put_when_unchanged(self, runner: CliRunner, put_event: LogEvent):
+      persist_result = runner.invoke(snapshot, ['persist'])
+      assert persist_result.exit_code == 0
+
+      log = Log()
+      assert len(log.events) == 1
+      assert log.events[0].uuid == put_event.uuid
+
+  class TestEventColumns():
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def recorded_request(cls, runner: CliRunner):
+      record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+      assert record_result.exit_code == 0
+      return Request.last()
+
+    @pytest.fixture(autouse=True, scope='class')
+    @classmethod
+    def put_event(cls, runner: CliRunner, recorded_request: Request):
+      snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      assert snapshot_result.exit_code == 0
+
+      # Diverge DB from snapshot so persist emits a PUT
+      response = recorded_request.response
+      response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndiff'
+      response.save()
+
+      log = Log()
+      events = log.events
+      return events[len(events) - 1]
+
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def updated_event(cls, runner: CliRunner, put_event: LogEvent):
       time.sleep(1) # Simulate update at different time
-      
-      # Get the snapshot file path from the event
-      request_snapshot = put_event.snapshot()
-      if put_event.is_request():
-        file_path = request_snapshot.path
-      else:
-        file_path = request_snapshot.metadata_path
-      
-      apply_result = runner.invoke(snapshot, ['visit', file_path])
-      assert apply_result.exit_code == 0
+
+      persist_result = runner.invoke(snapshot, ['persist'])
+      assert persist_result.exit_code == 0
       log = Log()
       events = log.events
       assert len(events) == 2
@@ -114,25 +138,17 @@ class TestVisit():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def updated_event(cls, runner: CliRunner, put_event: LogEvent):
+    def persist_result(cls, runner: CliRunner, put_event: LogEvent, snapshot_contents: bytes):
       time.sleep(1) # Simulate update at different time
 
-      # Get the snapshot file path from the event
-      request_snapshot = put_event.snapshot()
-      if put_event.is_request():
-        file_path = request_snapshot.path
-      else:
-        file_path = request_snapshot.metadata_path
+      result = runner.invoke(snapshot, ['persist'])
+      assert result.exit_code == 0
+      return result
 
-      apply_result = runner.invoke(snapshot, ['visit', file_path])
-      assert apply_result.exit_code == 0
-      log = Log()
-      events = log.events
-      assert len(events) == 2
-      return events[1]
-
-    def test_it_updates_snapshot_contents(self, snapshot_contents: str, updated_event: LogEvent):
-      snapshot = updated_event.snapshot()
+    def test_it_updates_snapshot_contents(
+      self, snapshot_contents: bytes, put_event: LogEvent, persist_result
+    ):
+      snapshot = put_event.snapshot()
       contents = snapshot.request
       new_response = self.__to_python_response(contents)
       content_length = str(len(new_response.content)).encode()
@@ -171,21 +187,18 @@ class TestVisit():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def visited_event(cls, runner: CliRunner, put_event: LogEvent):
+    def persisted_event(cls, runner: CliRunner, put_event: LogEvent):
       time.sleep(1) # Simulate update at different time
 
       current_dir = os.path.dirname(os.path.abspath(__file__))
-      lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_visit.py')
-      
-      # Get the snapshot file path from the event
-      request_snapshot = put_event.snapshot()
-      if put_event.is_request():
-        file_path = request_snapshot.path
-      else:
-        file_path = request_snapshot.metadata_path
-      
-      visit_result = runner.invoke(snapshot, ['visit', '--lifecycle-hooks-path', lifecycle_hooks_path, file_path], catch_exceptions=False)
-      assert visit_result.exit_code == 0
+      lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_persist.py')
+
+      persist_result = runner.invoke(
+        snapshot,
+        ['persist', '--lifecycle-hooks-path', lifecycle_hooks_path],
+        catch_exceptions=False,
+      )
+      assert persist_result.exit_code == 0
 
       log = Log()
       events = log.events
@@ -195,7 +208,7 @@ class TestVisit():
 
     @pytest.fixture(scope='class')
     @classmethod
-    def visited_request(cls, runner: CliRunner, recorded_request: Request):
+    def persisted_request(cls, runner: CliRunner, recorded_request: Request):
       apply_result = runner.invoke(snapshot, ['apply'], catch_exceptions=False)
       assert apply_result.exit_code == 0
 
@@ -204,27 +217,27 @@ class TestVisit():
 
       return request
 
-    def test_it_has_different_uuid(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.uuid != put_event.uuid 
+    def test_it_has_different_uuid(self, persisted_event: LogEvent, put_event: LogEvent):
+      assert persisted_event.uuid != put_event.uuid 
 
-    def test_it_has_same_action(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.action == put_event.action
+    def test_it_has_same_action(self, persisted_event: LogEvent, put_event: LogEvent):
+      assert persisted_event.action == put_event.action
 
-    def test_it_has_same_resource(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.resource == put_event.resource
+    def test_it_has_same_resource(self, persisted_event: LogEvent, put_event: LogEvent):
+      assert persisted_event.resource == put_event.resource
 
-    def test_it_has_same_resource_uuid(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.resource_uuid == put_event.resource_uuid
+    def test_it_has_same_resource_uuid(self, persisted_event: LogEvent, put_event: LogEvent):
+      assert persisted_event.resource_uuid == put_event.resource_uuid
 
-    def test_it_has_different_created_at(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.created_at != put_event.created_at
+    def test_it_has_different_created_at(self, persisted_event: LogEvent, put_event: LogEvent):
+      assert persisted_event.created_at != put_event.created_at
 
-    def test_it_visits_request(self, visited_request: Request):
-      python_request = RawHttpRequestAdapter(visited_request.raw).to_request()
+    def test_it_persists_request(self, persisted_request: Request):
+      python_request = RawHttpRequestAdapter(persisted_request.raw).to_request()
       assert python_request.headers['X-Test'] == '1'
 
-    def test_it_visits_response(self, visited_request: Request):
-      python_response = RawHttpResponseAdapter(visited_request.response.raw).to_response()
+    def test_it_persists_response(self, persisted_request: Request):
+      python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
 
   class TestWithLifecycleHooksAndScenario():
@@ -272,34 +285,41 @@ class TestVisit():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def visited_event(
+    def persisted_events(
       cls, runner: CliRunner, put_event: LogEvent, put_event_two: LogEvent, created_scenario: Scenario
     ):
       time.sleep(1) # Simulate update at different time
 
       current_dir = os.path.dirname(os.path.abspath(__file__))
-      lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_visit.py')
-      
-      # Get the scenario snapshot metadata path from the event
-      scenario_snapshot = put_event.snapshot()
-      file_path = scenario_snapshot.metadata_path
-      
-      visit_result = runner.invoke(snapshot, 
-        ['visit', '--lifecycle-hooks-path', lifecycle_hooks_path, file_path]
+      lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_persist.py')
+
+      # Persist walks all request snapshots first, then scenario metadata
+      persist_result = runner.invoke(snapshot,
+        ['persist', '--lifecycle-hooks-path', lifecycle_hooks_path]
       )
-      assert visit_result.exit_code == 0
+      assert persist_result.exit_code == 0
 
       log = Log()
       events = log.events
 
-      assert len(events) == 3
+      assert len(events) == 4
       assert events[0].uuid == put_event.uuid
       assert events[1].uuid == put_event_two.uuid
-      return events[2]
+      return events[2], events[3]
 
     @pytest.fixture(scope='class')
     @classmethod
-    def visited_request(cls, runner: CliRunner, recorded_request_one: Request):
+    def persisted_request_event(cls, persisted_events):
+      return persisted_events[0]
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def persisted_scenario_event(cls, persisted_events):
+      return persisted_events[1]
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def persisted_request(cls, runner: CliRunner, recorded_request_one: Request):
       apply_result = runner.invoke(snapshot, ['apply'], catch_exceptions=False)
       assert apply_result.exit_code == 0
 
@@ -308,25 +328,24 @@ class TestVisit():
 
       return request
 
-    def test_it_has_different_uuid(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.uuid != put_event.uuid 
+    def test_it_persists_standalone_request_first(
+      self, persisted_request_event: LogEvent, put_event_two: LogEvent
+    ):
+      assert persisted_request_event.uuid != put_event_two.uuid
+      assert persisted_request_event.resource_uuid == put_event_two.resource_uuid
+      assert persisted_request_event.is_request()
 
-    def test_it_has_same_action(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.action == put_event.action
+    def test_it_persists_scenario_second(
+      self, persisted_scenario_event: LogEvent, put_event: LogEvent
+    ):
+      assert persisted_scenario_event.uuid != put_event.uuid
+      assert persisted_scenario_event.resource_uuid == put_event.resource_uuid
+      assert persisted_scenario_event.is_scenario()
 
-    def test_it_has_same_resource(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.resource == put_event.resource
-
-    def test_it_has_same_resource_uuid(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.resource_uuid == put_event.resource_uuid
-
-    def test_it_has_different_created_at(self, visited_event: LogEvent, put_event: LogEvent):
-      assert visited_event.created_at != put_event.created_at
-
-    def test_it_visits_request(self, visited_request: Request):
-      python_request = RawHttpRequestAdapter(visited_request.raw).to_request()
+    def test_it_persists_request(self, persisted_request: Request):
+      python_request = RawHttpRequestAdapter(persisted_request.raw).to_request()
       assert python_request.headers['X-Test'] == '1'
 
-    def test_it_visits_response(self, visited_request: Request):
-      python_response = RawHttpResponseAdapter(visited_request.response.raw).to_response()
+    def test_it_persists_response(self, persisted_request: Request):
+      python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
