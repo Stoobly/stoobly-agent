@@ -7,6 +7,7 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event impo
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_types import DELETE_ACTION, PUT_ACTION, Action
+from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
 from stoobly_agent.config.data_dir import DataDir
 
 def update_request_snapshots(
@@ -92,43 +93,78 @@ def update_request_snapshots(
         print(f"Error: Path {file_path} is not a valid snapshot path", file=sys.stderr)
         sys.exit(1)
 
-    snapshot_migrations = {}
+    snapshot_persists = {}
 
     # Process request snapshots (for both request and scenario snapshots)
     if not lifecycle_hooks_path:
-        snapshot_migrations = _apply_print(request_snapshots)
+        snapshot_persists = _apply_print(request_snapshots)
     else:
-        snapshot_migrations = _apply_lifecycle_hooks(
+        snapshot_persists = _apply_lifecycle_hooks(
             request_snapshots,
             lifecycle_hooks_path=lifecycle_hooks_path,
         )
 
-    for snapshot_migration in snapshot_migrations.values():
-        if snapshot_migration.skip:
+    for snapshot_persist in snapshot_persists.values():
+        if snapshot_persist.skip:
             continue
 
         if action == PUT_ACTION: 
-            if snapshot_migration.dirty:
-                if _commit_snapshot_migration(snapshot_migration):
+            if snapshot_persist.dirty:
+                if _commit_snapshot_persist(snapshot_persist):
                     # Embed-only: mutated _entry in place; persist after the loop.
-                    snap = snapshot_migration.snapshot
+                    snap = snapshot_persist.snapshot
                     if getattr(snap, '_entry', None) is not None:
                         updated_embeds[snap.uuid] = snap._entry
 
             if with_snapshot:
-                new_event = snapshot_migration.event.duplicate_as_put()
+                new_event = snapshot_persist.event.duplicate_as_put()
                 log.append(str(new_event))
         elif action == DELETE_ACTION:
             if with_snapshot:
-                new_event = snapshot_migration.event.duplicate_as_delete()
+                new_event = snapshot_persist.event.duplicate_as_delete()
                 log.append(str(new_event))
 
         # If the event is a scenario, only create new event once
-        if snapshot_migration.event.is_scenario():
+        if snapshot_persist.event.is_scenario():
             with_snapshot = False
 
     if scenario_snapshot and updated_embeds:
         scenario_snapshot.update_request_entries(updated_embeds)
+
+def _load_snapshot_persist_hook(lifecycle_hooks_path: str) -> Callable[[SnapshotPersist], bool]:
+    """Load handle_snapshot_persist from a lifecycle hooks script once."""
+    from runpy import run_path
+    from stoobly_agent.config.constants.lifecycle_hooks import SNAPSHOT_PERSIST
+
+    try:
+        lifecycle_hooks = run_path(lifecycle_hooks_path)
+    except Exception as e:
+        print(f"Error: Failed to load lifecycle hooks from {lifecycle_hooks_path}: {e}", file=sys.stderr)
+        lifecycle_hooks = {}
+
+    if SNAPSHOT_PERSIST not in lifecycle_hooks:
+        print(f"Error: Lifecycle hook {SNAPSHOT_PERSIST} not found in {lifecycle_hooks_path}", file=sys.stderr)
+        sys.exit(1)
+
+    return lifecycle_hooks[SNAPSHOT_PERSIST]
+
+
+def _apply_snapshot_persist_hook(
+    request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
+    snapshot_persist_hook: Callable[[SnapshotPersist], bool],
+):
+    """Apply a preloaded snapshot persist hook to each request snapshot."""
+    snapshot_persists = {}
+    for request_snapshot, event in request_snapshots:
+        if request_snapshot.uuid not in snapshot_persists:
+            snapshot_persist = SnapshotPersist(request_snapshot, event)
+            snapshot_persists[request_snapshot.uuid] = snapshot_persist
+
+            if snapshot_persist_hook(snapshot_persist):
+                snapshot_persist.skip = True
+
+    return snapshot_persists
+
 
 def _apply_lifecycle_hooks(
     request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
@@ -141,45 +177,18 @@ def _apply_lifecycle_hooks(
         request_snapshots: List of tuples (request_snapshot, event)
         lifecycle_hooks_path: Path to lifecycle hooks script
     """
-    from runpy import run_path
-    from stoobly_agent.config.constants.lifecycle_hooks import SNAPSHOT_VISIT
-    from stoobly_agent.app.cli.types.snapshot_migration import SnapshotMigration
-    
-    try:
-        lifecycle_hooks = run_path(lifecycle_hooks_path)
-    except Exception as e:
-        print(f"Error: Failed to load lifecycle hooks from {lifecycle_hooks_path}: {e}", file=sys.stderr)
-        lifecycle_hooks = {}
-    
-    snapshot_visit_hook: Callable[[SnapshotMigration], bool] = None
-    if SNAPSHOT_VISIT not in lifecycle_hooks:
-        print(f"Error: Lifecycle hook {SNAPSHOT_VISIT} not found in {lifecycle_hooks_path}", file=sys.stderr)
-        sys.exit(1)
-    else:
-        snapshot_visit_hook = lifecycle_hooks[SNAPSHOT_VISIT]
-    
-    snapshot_migrations = {}
-    for request_snapshot, event in request_snapshots:
-        if request_snapshot.uuid not in snapshot_migrations:
-            snapshot_migration = SnapshotMigration(request_snapshot, event)
-            snapshot_migrations[request_snapshot.uuid] = snapshot_migration
-            
-            if snapshot_visit_hook(snapshot_migration):
-                snapshot_migration.skip = True
-
-    return snapshot_migrations
+    snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
+    return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
 def _apply_print(request_snapshots: List[Tuple[RequestSnapshot, LogEvent]]):
-    from stoobly_agent.app.cli.types.snapshot_migration import SnapshotMigration
-
-    snapshot_migrations: Dict[str, SnapshotMigration] = {}
+    snapshot_persists: Dict[str, SnapshotPersist] = {}
 
     """Print the path to each request snapshot."""
     for request_snapshot, event in request_snapshots:
-        snapshot_migrations[request_snapshot.uuid] = SnapshotMigration(request_snapshot, event)
+        snapshot_persists[request_snapshot.uuid] = SnapshotPersist(request_snapshot, event)
         print(request_snapshot.path)
 
-    return snapshot_migrations
+    return snapshot_persists
 
 def _find_event_by_resource_uuid(log: Log, resource: str, resource_uuid: str) -> LogEvent:
     """Find the most recent event for a given resource UUID."""
@@ -236,7 +245,7 @@ def _update_embed_entry(snapshot: RequestSnapshot, raw_request: bytes) -> bool:
     snapshot._entry.update(new_entry)
     return True
 
-def _commit_snapshot_migration(snapshot_migration) -> bool:
+def _commit_snapshot_persist(snapshot_persist) -> bool:
     """
     Persist dirty lifecycle request/response onto the snapshot.
 
@@ -247,11 +256,11 @@ def _commit_snapshot_migration(snapshot_migration) -> bool:
     """
     from stoobly_agent.app.proxy.record.join_request_service import join_request_from_request_response
     
-    snapshot = snapshot_migration.snapshot
+    snapshot = snapshot_persist.snapshot
     request_uuid = snapshot.uuid
     joined_request = join_request_from_request_response(
-        snapshot_migration.request, 
-        snapshot_migration.response, 
+        snapshot_persist.request, 
+        snapshot_persist.response, 
         id=request_uuid
     )
     raw_request = joined_request.build()

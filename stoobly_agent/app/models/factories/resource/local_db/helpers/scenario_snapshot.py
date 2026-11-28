@@ -562,7 +562,7 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
         )
       except ValueError:
         continue
-      # Prefer a standalone uuid.yaml when present (e.g. after snapshot visit)
+      # Prefer a standalone uuid.yaml when present (e.g. after snapshot persist)
       standalone = RequestSnapshotV2(embedded.uuid, self.data_dir, slug=embedded.slug)
       if standalone.path and os.path.exists(standalone.path):
         handler(standalone)

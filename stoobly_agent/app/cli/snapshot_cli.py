@@ -13,10 +13,6 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event impo
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   MalformedRequestSnapshotError,
-  RequestSnapshot,
-)
-from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
-  ScenarioSnapshot,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_format import (
   FORMAT_NONE,
@@ -32,7 +28,11 @@ from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
-from .helpers.update_request_snapshots_service import update_request_snapshots
+from .helpers.snapshot_iter_service import (
+  copy_request_snapshots,
+  copy_scenario_snapshots,
+)
+from .helpers.snapshot_persist_service import persist_snapshots
 
 SNAPSHOT_FORMAT_CHOICES = ['v1', 'v2']
 SNAPSHOT_FORMAT_MAP = {
@@ -175,8 +175,10 @@ def reset(**kwargs):
 def copy(**kwargs):
   try:
     destination = kwargs['destination']
-    __copy_scenarios(kwargs['scenario_key'], destination)
-    __copy_requests(kwargs['request_key'], destination)
+    request_ids = [RequestKey(key).id for key in kwargs['request_key']]
+    scenario_ids = [ScenarioKey(key).id for key in kwargs['scenario_key']]
+    copy_scenario_snapshots(destination, scenario_ids)
+    copy_request_snapshots(destination, request_ids)
   except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
     __abort_with_error(e)
 
@@ -192,17 +194,18 @@ def prune(**kwargs):
     __abort_with_error(e)
 
 @snapshot.command(
-  help="Visit a snapshot using 'handle_snapshot_visit' lifecycle hook.",
+  help="Persist snapshots that differ from the DB using 'handle_snapshot_persist' lifecycle hook.",
 )
 @click.option('--no-verify', is_flag=True, default=False)
 @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
-@click.argument('file_path')
-def visit(**kwargs):
-  update_request_snapshots(
-    file_path=kwargs['file_path'],
-    lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
-    no_verify=kwargs.get('no_verify', False)
-  )
+def persist(**kwargs):
+  try:
+    persist_snapshots(
+      lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
+      no_verify=kwargs.get('no_verify', False),
+    )
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
 
 @snapshot.command(
   help="Migrate snapshots to v1 or v2 format.",
@@ -230,75 +233,6 @@ def migrate(**kwargs):
   print(
     f"Migrated {result['requests']} request(s) and {result['scenarios']} scenario(s) to {format_name}."
   )
-
-def __copy_requests(request_keys: list, destination: str):
-  log = Log()
-
-  data_dir = DataDir.instance(destination)
-  destination_log = Log(data_dir)
-
-  for request_key in request_keys:
-    found = False
-    key = RequestKey(request_key)
-
-    for event in log.target_events:
-      if event.action != PUT_ACTION:
-        continue
-
-      if event.resource != REQUEST_RESOURCE:
-        continue
-
-      if event.resource_id != key.id:
-        continue
-
-      snapshot: RequestSnapshot = event.snapshot()
-      snapshot.copy(destination)
-      resource = snapshot.find_resource()
-
-      if not resource:
-        print(f"Could not find request {key.id}", file=sys.stderr)
-      else:
-        # Match history to copied file layout (empty dest must not default to v2)
-        destination_log.put(resource, format=snapshot.format)
-        found = True
-
-    if not found:
-      print(f"No snapshot found for {key}", file=sys.stderr)
-
-def __copy_scenarios(scenario_keys: list, destination: str):
-  log = Log()
-
-  data_dir =  DataDir.instance(destination)
-  destination_log = Log(data_dir)
-
-  for scenario_key in scenario_keys:
-    found = False
-    key = ScenarioKey(scenario_key)
-
-    for event in log.target_events:
-      if event.action != PUT_ACTION:
-        continue
-
-      if event.resource != SCENARIO_RESOURCE:
-        continue
-
-      # resource_id is bare uuid (v1) or uuid from name/uuid (v2)
-      if event.resource_id != key.id:
-        continue
-
-      snapshot: ScenarioSnapshot = event.snapshot()
-      snapshot.copy(destination)
-      resource = snapshot.find_resource()
-
-      if not resource:
-        print(f"Could not find scenario {key.id}", file=sys.stderr)
-      else:
-        # Match history to copied file layout (empty dest must not default to v2)
-        destination_log.put(resource, format=snapshot.format)
-        found = True
-
-    if not found:
-      print(f"No snapshot found for {key}", file=sys.stderr)
 
 def __abort_with_error(error: Exception):
   print(f"Error: {error}", file=sys.stderr)
