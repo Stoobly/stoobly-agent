@@ -701,6 +701,39 @@ class TestScenarioSnapshotBackup:
     assert REQUEST_UUID in snap.requests_backup
     assert snap.requests_backup[REQUEST_UUID] is not None
 
+  def test_rollback_restores_metadata_and_standalone_requests(self):
+    data_dir = DataDir.instance()
+    slug = 'GET-api-rollback'
+    request_snap = RequestSnapshotV2(REQUEST_UUID, data_dir, slug=slug)
+    request_path = os.path.join(request_snap.slug_dir, f'{REQUEST_UUID}.yaml')
+    os.makedirs(request_snap.slug_dir, exist_ok=True)
+    with open(request_path, 'w') as fp:
+      yaml.safe_dump(_minimal_entry('https://example.com/api/rollback', slug), fp)
+
+    entry = _minimal_entry('https://example.com/api/rollback', slug)
+    meta_path = _write_scenario_yaml(data_dir, 'rollback-flow', UUID, {REQUEST_UUID: entry})
+    with open(meta_path, 'r') as fp:
+      original_meta = fp.read()
+    with open(request_path, 'rb') as fp:
+      original_request = fp.read()
+
+    snap = ScenarioSnapshotV2(UUID, data_dir, name='rollback-flow')
+    snap.backup_metadata()
+    snap.backup_requests()
+    snap.remove_requests()
+    os.remove(meta_path)
+
+    assert not os.path.exists(request_path)
+    assert not os.path.exists(meta_path)
+
+    snap.rollback_metadata()
+    snap.rollback_requests()
+
+    with open(meta_path, 'r') as fp:
+      assert fp.read() == original_meta
+    with open(request_path, 'rb') as fp:
+      assert fp.read() == original_request
+
 
 class TestScenarioSnapshotHistoryLocatorFresh:
   def test_allocates_stem_when_no_yaml_exists(self):

@@ -266,8 +266,9 @@ class RequestSnapshot(Snapshot):
 
   def rollback(self):
     path = self.path
-    if path is None:
+    if path is None or self._backup is None:
       return
+    self._ensure_parent(path)
     with open(path, 'wb') as fp:
       fp.write(self._backup)
 

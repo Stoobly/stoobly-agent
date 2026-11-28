@@ -98,9 +98,14 @@ def snapshot_scenario(scenario: 'Scenario', **options: Unpack[RequestSnapshotOpt
         ignore_scenario_ids=[scenario.uuid],
       )
     )
-    # Append history while YAML still exists so the locator uses the on-disk stem
-    log.delete(scenario, format=write_format)
-    snapshot.remove_metadata()
+    try:
+      # Append history while YAML still exists so the locator uses the on-disk stem
+      log.delete(scenario, format=write_format)
+      snapshot.remove_metadata()
+    except Exception:
+      snapshot.rollback_metadata()
+      snapshot.rollback_requests()
+      raise
     return snapshot.metadata_path
 
   log.put(scenario, format=write_format)

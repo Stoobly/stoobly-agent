@@ -345,8 +345,13 @@ def _delete_scenario_without_resource(
     )
   )
   metadata_path = snapshot.metadata_path
-  log.append(str(event.duplicate_as_delete()))
-  snapshot.remove_metadata()
+  try:
+    log.append(str(event.duplicate_as_delete()))
+    snapshot.remove_metadata()
+  except Exception:
+    snapshot.rollback_metadata()
+    snapshot.rollback_requests()
+    raise
   return metadata_path
 
 
