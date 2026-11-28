@@ -1,12 +1,5 @@
 #!/bin/bash
 
-scenario_key=$1
+extra_options=$EXEC_OPTIONS
 
-if [ ! "$scenario_key" ]; then 
-    echo "Missing argument 'scenario_key'"
-    stoobly-agent scenario list
-    exit
-fi
-
-stoobly-agent scenario delete "$scenario_key"
-stoobly-agent snapshot update --scenario-key "$scenario_key"
+stoobly-agent snapshot update $extra_options
