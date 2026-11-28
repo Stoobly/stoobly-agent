@@ -147,17 +147,17 @@ scenario/overwrite:
 # Overwrite a scenario
 	@export EXEC_COMMAND=scenario/.overwrite EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
-scenario/reset:
+snapshot/reset:
 # Resets a scenario to its last snapshot
 	@export EXEC_COMMAND=scenario/.reset EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
 snapshot/create:
-# Create committable files
-	@export EXEC_COMMAND=snapshot/.create EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
+# Create snapshot files
+	@export EXEC_COMMAND=snapshot/.create EXEC_OPTIONS="$(options)" && \
 	$(stoobly_exec)
 snapshot/update:
-# Update committable files
-	@export EXEC_COMMAND=snapshot/.update EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
+# Update snapshot files
+	@export EXEC_COMMAND=snapshot/.update EXEC_OPTIONS="$(options)" && \
 	$(stoobly_exec)
 stoobly/install: python/validate pipx/install 
 	@if ! pipx list 2> /dev/null | grep -q 'stoobly-agent'; then \
