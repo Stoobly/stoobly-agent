@@ -147,7 +147,7 @@ class TestSnapshotStatusDiffers:
     assert create.exit_code == 0
 
     snap = RequestSnapshot.create(recorded_request.uuid)
-    locator = snap.slug or ''
+    locator = snap.slug or _request_slug(recorded_request)
 
     recorded_request.update({'is_deleted': True})
 

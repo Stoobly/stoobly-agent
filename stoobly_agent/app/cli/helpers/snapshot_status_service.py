@@ -99,17 +99,20 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
 
 def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
   resource = snapshot.find_resource()
+  locator = snapshot.slug or (
+    _request_locator_from_orm(resource) if resource is not None else snapshot.uuid
+  )
   if _resource_is_deleted(resource):
     return {
       'kind': KIND_DELETED,
       'resource': REQUEST_RESOURCE,
-      'locator': snapshot.slug or '',
+      'locator': locator,
     }
   if request_snapshot_has_diff(snapshot):
     return {
       'kind': KIND_OUTDATED,
       'resource': REQUEST_RESOURCE,
-      'locator': snapshot.slug or '',
+      'locator': locator,
     }
   return None
 
