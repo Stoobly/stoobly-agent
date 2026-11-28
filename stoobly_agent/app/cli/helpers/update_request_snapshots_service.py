@@ -7,6 +7,7 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event impo
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_types import DELETE_ACTION, PUT_ACTION, Action
+from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
 from stoobly_agent.config.data_dir import DataDir
 
 def update_request_snapshots(
@@ -130,6 +131,41 @@ def update_request_snapshots(
     if scenario_snapshot and updated_embeds:
         scenario_snapshot.update_request_entries(updated_embeds)
 
+def _load_snapshot_persist_hook(lifecycle_hooks_path: str) -> Callable[[SnapshotPersist], bool]:
+    """Load handle_snapshot_persist from a lifecycle hooks script once."""
+    from runpy import run_path
+    from stoobly_agent.config.constants.lifecycle_hooks import SNAPSHOT_PERSIST
+
+    try:
+        lifecycle_hooks = run_path(lifecycle_hooks_path)
+    except Exception as e:
+        print(f"Error: Failed to load lifecycle hooks from {lifecycle_hooks_path}: {e}", file=sys.stderr)
+        lifecycle_hooks = {}
+
+    if SNAPSHOT_PERSIST not in lifecycle_hooks:
+        print(f"Error: Lifecycle hook {SNAPSHOT_PERSIST} not found in {lifecycle_hooks_path}", file=sys.stderr)
+        sys.exit(1)
+
+    return lifecycle_hooks[SNAPSHOT_PERSIST]
+
+
+def _apply_snapshot_persist_hook(
+    request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
+    snapshot_persist_hook: Callable[[SnapshotPersist], bool],
+):
+    """Apply a preloaded snapshot persist hook to each request snapshot."""
+    snapshot_persists = {}
+    for request_snapshot, event in request_snapshots:
+        if request_snapshot.uuid not in snapshot_persists:
+            snapshot_persist = SnapshotPersist(request_snapshot, event)
+            snapshot_persists[request_snapshot.uuid] = snapshot_persist
+
+            if snapshot_persist_hook(snapshot_persist):
+                snapshot_persist.skip = True
+
+    return snapshot_persists
+
+
 def _apply_lifecycle_hooks(
     request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
     lifecycle_hooks_path: str,
@@ -141,37 +177,10 @@ def _apply_lifecycle_hooks(
         request_snapshots: List of tuples (request_snapshot, event)
         lifecycle_hooks_path: Path to lifecycle hooks script
     """
-    from runpy import run_path
-    from stoobly_agent.config.constants.lifecycle_hooks import SNAPSHOT_PERSIST
-    from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
-    
-    try:
-        lifecycle_hooks = run_path(lifecycle_hooks_path)
-    except Exception as e:
-        print(f"Error: Failed to load lifecycle hooks from {lifecycle_hooks_path}: {e}", file=sys.stderr)
-        lifecycle_hooks = {}
-    
-    snapshot_persist_hook: Callable[[SnapshotPersist], bool] = None
-    if SNAPSHOT_PERSIST not in lifecycle_hooks:
-        print(f"Error: Lifecycle hook {SNAPSHOT_PERSIST} not found in {lifecycle_hooks_path}", file=sys.stderr)
-        sys.exit(1)
-    else:
-        snapshot_persist_hook = lifecycle_hooks[SNAPSHOT_PERSIST]
-    
-    snapshot_persists = {}
-    for request_snapshot, event in request_snapshots:
-        if request_snapshot.uuid not in snapshot_persists:
-            snapshot_persist = SnapshotPersist(request_snapshot, event)
-            snapshot_persists[request_snapshot.uuid] = snapshot_persist
-            
-            if snapshot_persist_hook(snapshot_persist):
-                snapshot_persist.skip = True
-
-    return snapshot_persists
+    snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
+    return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
 def _apply_print(request_snapshots: List[Tuple[RequestSnapshot, LogEvent]]):
-    from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
-
     snapshot_persists: Dict[str, SnapshotPersist] = {}
 
     """Print the path to each request snapshot."""

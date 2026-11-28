@@ -1,6 +1,6 @@
 """Persist snapshots: lifecycle hook, then PUT only when snapshot differs from DB."""
 
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
   request_snapshot_has_diff,
@@ -10,9 +10,10 @@ from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
 from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
-  _apply_lifecycle_hooks,
   _apply_print,
+  _apply_snapshot_persist_hook,
   _commit_snapshot_persist,
+  _load_snapshot_persist_hook,
   _verify_request,
 )
 from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
@@ -37,13 +38,16 @@ def persist_snapshots(
   append a PUT history event only when the snapshot differs from the DB.
   """
   log = Log()
+  snapshot_persist_hook = None
+  if lifecycle_hooks_path:
+    snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
 
   def _on_request(snapshot: RequestSnapshot, event: LogEvent):
     _persist_request_snapshot(
       snapshot,
       event,
       log=log,
-      lifecycle_hooks_path=lifecycle_hooks_path,
+      snapshot_persist_hook=snapshot_persist_hook,
       no_verify=no_verify,
     )
 
@@ -52,7 +56,7 @@ def persist_snapshots(
       snapshot,
       event,
       log=log,
-      lifecycle_hooks_path=lifecycle_hooks_path,
+      snapshot_persist_hook=snapshot_persist_hook,
       no_verify=no_verify,
     )
 
@@ -64,13 +68,13 @@ def _persist_request_snapshot(
   event: LogEvent,
   *,
   log: Log,
-  lifecycle_hooks_path: Optional[str],
+  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
 ):
   if not no_verify:
     _verify_request(snapshot)
 
-  persists = _run_hooks([(snapshot, event)], lifecycle_hooks_path)
+  persists = _run_hooks([(snapshot, event)], snapshot_persist_hook)
   snapshot_persist = persists.get(snapshot.uuid)
   if not snapshot_persist or snapshot_persist.skip:
     return
@@ -87,7 +91,7 @@ def _persist_scenario_snapshot(
   event: LogEvent,
   *,
   log: Log,
-  lifecycle_hooks_path: Optional[str],
+  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
 ):
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
@@ -106,7 +110,7 @@ def _persist_scenario_snapshot(
     scenario_snapshot.update_request_entries(updated_embeds)
     updated_embeds = {}
 
-  persists = _run_hooks(request_snapshots, lifecycle_hooks_path)
+  persists = _run_hooks(request_snapshots, snapshot_persist_hook)
 
   for snapshot_persist in persists.values():
     if snapshot_persist.skip:
@@ -126,14 +130,11 @@ def _persist_scenario_snapshot(
 
 def _run_hooks(
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
-  lifecycle_hooks_path: Optional[str],
+  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
 ) -> Dict[str, SnapshotPersist]:
-  if not lifecycle_hooks_path:
+  if not snapshot_persist_hook:
     return _apply_print(request_snapshots)
-  return _apply_lifecycle_hooks(
-    request_snapshots,
-    lifecycle_hooks_path=lifecycle_hooks_path,
-  )
+  return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
 
 __all__ = [
