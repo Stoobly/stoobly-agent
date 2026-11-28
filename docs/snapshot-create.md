@@ -1,22 +1,17 @@
 # Snapshot create
 
-How `request snapshot create` and `scenario snapshot create` write snapshot files under `.stoobly/snapshots/` and append history events.
+How `snapshot create` and `snapshot update` write snapshot files under `.stoobly/snapshots/` and append history events.
 
 ## Commands
 
 ```bash
-stoobly-agent request snapshot create [--action PUT|DELETE] [--decode] [request_key]
-stoobly-agent scenario snapshot create [--action PUT|DELETE] [--decode] [scenario_key]
-stoobly-agent request snapshot update [--decode] [request_key]
-stoobly-agent scenario snapshot update [--decode] [scenario_key]
+stoobly-agent snapshot create [--request-key KEY]... [--scenario-key KEY]... [--decode]
+stoobly-agent snapshot update [--request-key KEY]... [--scenario-key KEY]... [--decode]
 ```
 
-Default `--action` is `PUT` (write/replace). `DELETE` removes snapshot files (when safe) and appends a delete event.
-
-- **`create` with a key**: snapshot that resource (same as before). `--action DELETE` is only valid with a key.
-- **`create` without a key**: snapshot all non-deleted resources of that type that have **no** existing snapshot (`PUT` only; `DELETE` is rejected).
-- **`update` with a key**: re-snapshot that resource only if it differs from its snapshot.
-- **`update` without a key**: re-snapshot all already-snapshotted resources of that type that currently differ. Request update covers standalone request snapshots only; scenario-contained request diffs are covered by scenario update.
+- **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted requests and scenarios that have **no** existing snapshot.
+- **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs, or append a DELETE event if the DB resource is missing / `is_deleted`.
+- **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update.
 
 ## High-level flow
 
@@ -244,14 +239,14 @@ Body/header files are still written under each request’s slug dir. Display nam
 
 Apply passes the full locator into `ScenarioSnapshot.create(...)` for O(1) path resolve; collapse/ORM identity is the UUID suffix (`resource_id`), matching requests. DELETE apply passes `resource_id` (UUID) so it still works after the YAML is removed.
 
-## Delete action
+## Delete via update
 
-`--action DELETE`:
+`snapshot update` emits DELETE when the DB resource is soft-deleted (`is_deleted`) or hard-missing while a PUT snapshot still exists:
 
 - **Request:** remove file only if no scenario still references it; always append a DELETE history event.
 - **Scenario:** remove its request snapshots (unless still referenced elsewhere), remove metadata, append DELETE history event.
 
-Request snapshot backup/rollback still applies around the log append for request create.
+Typical flow: `scenario delete <key>` then `snapshot update --scenario-key <key>`.
 
 ## After create: verify / hooks
 
@@ -275,7 +270,10 @@ See also [snapshot migrate](snapshot-migrate.md).
 
 | File | Role |
 |------|------|
-| [`request_cli.py`](../stoobly_agent/app/cli/request_cli.py) / [`scenario_cli.py`](../stoobly_agent/app/cli/scenario_cli.py) | CLI entrypoints |
+| [`snapshot_cli.py`](../stoobly_agent/app/cli/snapshot_cli.py) | CLI entrypoints (`create` / `update`) |
+| [`snapshot_create_service.py`](../stoobly_agent/app/cli/helpers/snapshot_create_service.py) | PUT create orchestration |
+| [`snapshot_update_service.py`](../stoobly_agent/app/cli/helpers/snapshot_update_service.py) | Diff PUT + deleted-resource DELETE |
+| [`snapshot_iter_service.py`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py) | Iterate latest PUT snapshots for update |
 | [`snapshot_format_service.py`](../stoobly_agent/app/cli/helpers/snapshot_format_service.py) | Migrate prompt + write format |
 | [`snapshot_service.py`](../stoobly_agent/app/models/factories/resource/local_db/helpers/snapshot_service.py) | Create/delete orchestration; constructs V1/V2 classes |
 | [`request_snapshot.py`](../stoobly_agent/app/models/factories/resource/local_db/helpers/request_snapshot.py) | `RequestSnapshot` + `RequestSnapshotV1` / `RequestSnapshotV2` (locator parse + v2 naming helpers) |

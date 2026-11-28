@@ -1,6 +1,5 @@
 #!/bin/bash
 
-extra_options=$EXEC_OPTIONS
 scenario_key=$1
 
 if [ ! "$scenario_key" ]; then 
@@ -9,4 +8,5 @@ if [ ! "$scenario_key" ]; then
     exit
 fi
 
-stoobly-agent scenario snapshot create $extra_options "$scenario_key"
+stoobly-agent scenario delete "$scenario_key"
+stoobly-agent snapshot update --scenario-key "$scenario_key"

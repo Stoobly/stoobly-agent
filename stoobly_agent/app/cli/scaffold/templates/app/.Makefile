@@ -151,9 +151,13 @@ scenario/reset:
 # Resets a scenario to its last snapshot
 	@export EXEC_COMMAND=scenario/.reset EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
-scenario/snapshot:
-# Create committable files for a scenario
-	@export EXEC_COMMAND=scenario/.snapshot EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
+snapshot/create:
+# Create committable files
+	@export EXEC_COMMAND=snapshot/.create EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
+	$(stoobly_exec)
+snapshot/update:
+# Update committable files
+	@export EXEC_COMMAND=snapshot/.update EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
 stoobly/install: python/validate pipx/install 
 	@if ! pipx list 2> /dev/null | grep -q 'stoobly-agent'; then \

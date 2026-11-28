@@ -7,6 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.request_cli import request
+from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
@@ -39,15 +40,15 @@ class TestRequestSnapshot():
         return Request.last()
 
       def test_it_snapshots(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
-        snapshot = RequestSnapshot.create(recorded_request.uuid)
+        request_snapshot = RequestSnapshot.create(recorded_request.uuid)
 
         # Assert the snapshot path is printed to stdout
-        assert snapshot_result.stdout.strip() == snapshot.path
+        assert snapshot_result.stdout.strip() == request_snapshot.path
 
-        raw_request = snapshot.request
+        raw_request = request_snapshot.request
         expected_raw_request = JoinedRequestStringAdapter(recorded_request).adapt()
 
         assert raw_request == expected_raw_request
@@ -61,11 +62,11 @@ class TestRequestSnapshot():
         assert len(unprocessed_events) == 1
 
       def test_it_replaces(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
-        snapshot = RequestSnapshot.create(recorded_request.uuid)
-        raw_request = snapshot.request
+        request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+        raw_request = request_snapshot.request
 
         expected_raw_request = JoinedRequestStringAdapter(recorded_request).adapt()
 
@@ -80,7 +81,8 @@ class TestRequestSnapshot():
         assert len(unprocessed_events) == 1
 
       def test_it_deletes(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()])
+        recorded_request.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -108,10 +110,10 @@ class TestRequestSnapshot():
         return Request.last()
 
       def test_it_appends(self, runner: CliRunner, recorded_request_one: Request, recorded_request_two: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request_one.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_one.key()])
         assert snapshot_result.exit_code == 0
 
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request_two.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_two.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -123,7 +125,8 @@ class TestRequestSnapshot():
         assert len(unprocessed_events) == 2
 
       def test_it_deletes(self, runner: CliRunner, recorded_request_one: Request, recorded_request_two: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request_one.key()])
+        recorded_request_one.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--request-key', recorded_request_one.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -148,8 +151,13 @@ class TestRequestSnapshot():
         return Request.last()
 
       def test_initial_delete(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()])
-        assert snapshot_result.exit_code == 0
+        # Orphan DELETE (no prior PUT) is not exposed via snapshot update; exercise
+        # the write path directly so log collapse / unprocessed filtering still covered.
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+          snapshot_request,
+        )
+
+        assert snapshot_request(recorded_request, action=DELETE_ACTION) is not None
 
         log = Log()
 
@@ -160,7 +168,7 @@ class TestRequestSnapshot():
         assert len(unprocessed_events) == 0
 
       def test_puts(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', PUT_ACTION, recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -173,7 +181,8 @@ class TestRequestSnapshot():
         assert unprocessed_events[0].action == PUT_ACTION
 
       def test_final_delete(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()])
+        recorded_request.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -219,18 +228,18 @@ class TestRequestSnapshot():
         created_scenario: Scenario,
         recorded_request: Request,
       ):
-        scenario_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        scenario_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert scenario_result.exit_code == 0
 
         # Scenario embeds the request; request DELETE must not drop scenario data
         assert RequestSnapshot.create(recorded_request.uuid).request is not None
         assert ScenarioSnapshot.create(created_scenario.uuid).exists
 
-        delete_result = runner.invoke(
-          request,
-          ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()],
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+          snapshot_request,
         )
-        assert delete_result.exit_code == 0
+
+        assert snapshot_request(recorded_request, action=DELETE_ACTION) is not None
         assert RequestSnapshot.create(recorded_request.uuid).request is not None
         assert ScenarioSnapshot.create(created_scenario.uuid).exists
         assert Log().events[-1].action == DELETE_ACTION

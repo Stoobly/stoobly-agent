@@ -2,6 +2,7 @@ import pytest
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.request_cli import request
+from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
@@ -31,56 +32,44 @@ class TestRequestSnapshotCreateWithoutKey:
   def test_create_without_key_snapshots_unsnapshotted(self, runner: CliRunner, recorded_request: Request):
     assert not RequestSnapshot.create(recorded_request.uuid).exists
 
-    result = runner.invoke(request, ['snapshot', 'create'])
+    result = runner.invoke(snapshot, ['create'])
     assert result.exit_code == 0
 
-    snapshot = RequestSnapshot.create(recorded_request.uuid)
-    assert snapshot.exists
-    assert snapshot.path in result.stdout
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    assert request_snapshot.exists
+    assert request_snapshot.path in result.stdout
 
   def test_create_without_key_skips_already_snapshotted(self, runner: CliRunner, recorded_request: Request):
-    first = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+    first = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert first.exit_code == 0
 
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(request, ['snapshot', 'create'])
+    result = runner.invoke(snapshot, ['create'])
     assert result.exit_code == 0
     assert result.stdout.strip() == ''
 
     log = Log()
     assert len(log.raw_events) == before
 
-  def test_create_without_key_rejects_delete(self, runner: CliRunner, recorded_request: Request):
-    log = Log()
-    before = len(log.raw_events)
-
-    result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION])
-    assert result.exit_code != 0
-    assert 'DELETE requires a request key' in result.output
-
-    log = Log()
-    assert len(log.raw_events) == before
-    assert not RequestSnapshot.create(recorded_request.uuid).exists
-
 
 class TestRequestSnapshotUpdate:
   def test_update_without_diff_is_noop(self, runner: CliRunner, recorded_request: Request):
-    snap = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert snap.exit_code == 0
 
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(request, ['snapshot', 'update'])
+    result = runner.invoke(snapshot, ['update'])
     assert result.exit_code == 0
 
     log = Log()
     assert len(log.raw_events) == before
 
   def test_update_with_diff_rewrites_snapshot(self, runner: CliRunner, recorded_request: Request):
-    snap = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert snap.exit_code == 0
 
     current = Request.find(recorded_request.id)
@@ -91,7 +80,7 @@ class TestRequestSnapshotUpdate:
     log = Log()
     before = len(log.raw_events)
 
-    result = runner.invoke(request, ['snapshot', 'update', recorded_request.key()])
+    result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
     assert result.exit_code == 0
 
     log = Log()
@@ -100,3 +89,19 @@ class TestRequestSnapshotUpdate:
     result = runner.invoke(request, ['snapshot', 'diff', '--request-key', recorded_request.key(), '--full'])
     assert result.exit_code == 0
     assert '~ Response body' not in result.output
+
+  def test_update_emits_delete_when_resource_is_deleted(self, runner: CliRunner, recorded_request: Request):
+    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert snap.exit_code == 0
+
+    recorded_request.update({'is_deleted': True})
+
+    log = Log()
+    before = len(log.raw_events)
+
+    result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
+    assert result.exit_code == 0
+
+    log = Log()
+    assert len(log.raw_events) == before + 1
+    assert log.events[-1].action == DELETE_ACTION

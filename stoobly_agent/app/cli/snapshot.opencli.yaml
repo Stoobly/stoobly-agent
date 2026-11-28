@@ -19,6 +19,42 @@ command:
   name: snapshot
   description: Manage snapshots
   commands:
+  - name: create
+    description: Create request and scenario snapshots (PUT). Omit keys to snapshot all without an existing snapshot.
+    options:
+    - name: request-key
+      description: Request key to snapshot.
+      arguments:
+      - name: request_key
+    - name: scenario-key
+      description: Scenario key to snapshot.
+      arguments:
+      - name: scenario_key
+    - name: decode
+      description: Decode response bodies when writing.
+    - name: lifecycle-hooks-path
+      description: Path to lifecycle hooks script.
+      arguments:
+      - name: lifecycle_hooks_path
+    - name: no-verify
+  - name: update
+    description: Update snapshots that differ from the DB, or emit DELETE when the DB resource is deleted.
+    options:
+    - name: request-key
+      description: Request key to update.
+      arguments:
+      - name: request_key
+    - name: scenario-key
+      description: Scenario key to update.
+      arguments:
+      - name: scenario_key
+    - name: decode
+      description: Decode response bodies when writing.
+    - name: lifecycle-hooks-path
+      description: Path to lifecycle hooks script.
+      arguments:
+      - name: lifecycle_hooks_path
+    - name: no-verify
   - name: apply
     description: Apply snapshots.
     arguments:

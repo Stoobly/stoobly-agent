@@ -35,7 +35,7 @@ def create_pending_request_snapshots(runner: CliRunner, urls: List[str]) -> List
     assert record_result.exit_code == 0
     recorded_request = Request.last()
 
-    snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+    snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert snapshot_result.exit_code == 0
 
   return Log().unprocessed_events
@@ -67,7 +67,7 @@ class TestApply():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def events(cls, runner: CliRunner, recorded_request: Request, log: Log):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         events = log.events
@@ -76,7 +76,8 @@ class TestApply():
 
         time.sleep(1)
 
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', '--action', DELETE_ACTION, recorded_request.key()])
+        recorded_request.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         return log.events
@@ -103,7 +104,7 @@ class TestApply():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -150,7 +151,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def first_snapshot(cls, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         old_slug = RequestSnapshotV2.build_request_slug(
@@ -182,7 +183,7 @@ class TestApply():
         assert recorded_request.method == cls.NEW_METHOD
         assert recorded_request.path == cls.NEW_PATH
 
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         new_slug = RequestSnapshotV2.build_request_slug(cls.NEW_METHOD, cls.NEW_PATH)
@@ -244,7 +245,7 @@ class TestApply():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def events(cls, runner: CliRunner, created_scenario: Scenario, log: Log):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create',  created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         events = log.events
@@ -253,7 +254,8 @@ class TestApply():
 
         time.sleep(1)
 
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', '--action', DELETE_ACTION, created_scenario.key()])
+        created_scenario.update({'is_deleted': True})
+        snapshot_result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         return log.events
@@ -294,7 +296,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def put_event(cls, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -361,7 +363,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def first_snapshot(cls, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         scenarios_dir = DataDir.instance().snapshots_scenarios_dir_path
@@ -379,7 +381,7 @@ class TestApply():
         assert created_scenario.update({'name': 'rename-new'})
         created_scenario = Scenario.find(created_scenario.id)
 
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         scenarios_dir = DataDir.instance().snapshots_scenarios_dir_path
@@ -437,7 +439,7 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def put_event(cls, runner: CliRunner, source_scenario: Scenario):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', source_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', source_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           log = Log()
@@ -504,7 +506,7 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def put_event(cls, runner: CliRunner, created_scenario: Scenario):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           log = Log()
@@ -583,13 +585,13 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def delete_event(cls, runner: CliRunner, created_scenario: Scenario):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           last_request = created_scenario.requests.last()
           last_request.delete()
 
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           # Re-create the request
@@ -650,14 +652,14 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def snapshot_one_result(cls, runner: CliRunner, recorded_request_one: Request):
-          snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request_one.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_one.key()])
           assert snapshot_result.exit_code == 0
           return snapshot_result
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def snapshot_two_result(cls, runner: CliRunner, recorded_request_two: Request):
-          snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request_two.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_two.key()])
           assert snapshot_result.exit_code == 0
           return snapshot_result
 
@@ -692,7 +694,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def put_event(cls, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -730,7 +732,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def put_event(cls, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -766,7 +768,7 @@ class TestApply():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def put_event(cls, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -816,7 +818,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def put_event(cls, runner: CliRunner, created_scenario: Scenario, created_scenario_requests):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -910,14 +912,17 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def delete_event(cls, runner: CliRunner, created_scenario: Scenario, created_scenario_requests: List[Request]):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           time.sleep(0.5) # So events do not have the same uuid
 
+          from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+            snapshot_request,
+          )
+
           created_request = created_scenario_requests[1]
-          snapshot_result = runner.invoke(request, ['snapshot', 'create', created_request.key(), '--action', DELETE_ACTION])
-          assert snapshot_result.exit_code == 0
+          assert snapshot_request(created_request, action=DELETE_ACTION) is not None
 
           log = Log()
           events = log.events
@@ -983,7 +988,7 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def put_event_one(cls, runner: CliRunner, created_scenario_one: Scenario, created_scenario_request: Request):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario_one.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario_one.key()])
           assert snapshot_result.exit_code == 0
 
           log = Log()
@@ -995,7 +1000,7 @@ class TestApply():
         def put_event_two(cls, runner: CliRunner, created_scenario_two: Scenario, created_scenario_request: Request):
           created_scenario_request.update(scenario_id=created_scenario_two.id)
 
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario_two.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario_two.key()])
           assert snapshot_result.exit_code == 0
 
           log = Log()
@@ -1064,12 +1069,15 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def snapshots(cls, runner: CliRunner, created_scenario: Scenario, created_scenario_requests: List[Request]):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+            snapshot_request,
+          )
+
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
 
           created_request = created_scenario_requests[1]
-          snapshot_result = runner.invoke(request, ['snapshot', 'create', created_request.key(), '--action', DELETE_ACTION])
-          assert snapshot_result.exit_code == 0
+          assert snapshot_request(created_request, action=DELETE_ACTION) is not None
 
         def test_events(self):
           log = Log()
@@ -1122,8 +1130,12 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def apply_result(cls, runner: CliRunner, created_scenario: Scenario, created_scenario_requests: List[Request]):
-          snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+          snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
           assert snapshot_result.exit_code == 0
+
+          from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+            snapshot_request,
+          )
 
           created_scenario = Scenario.find(created_scenario.id)
           assert created_scenario.requests_count == 2
@@ -1131,8 +1143,7 @@ class TestApply():
           assert apply_result.exit_code == 0
 
           created_request = created_scenario_requests[1]
-          snapshot_result = runner.invoke(request, ['snapshot', 'create', created_request.key(), '--action', DELETE_ACTION])
-          assert snapshot_result.exit_code == 0
+          assert snapshot_request(created_request, action=DELETE_ACTION) is not None
 
           return apply_result
 
@@ -1244,15 +1255,16 @@ class TestApply():
         apply_result = runner.invoke(snapshot, ['apply', pending[0].uuid])
         assert apply_result.exit_code == 0
 
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+          snapshot_request,
+        )
+
         recorded = Request.find_by(uuid=pending[0].resource_id)
         assert recorded is not None
 
         time.sleep(0.5)
-        delete_result = runner.invoke(
-          request,
-          ['snapshot', 'create', '--action', DELETE_ACTION, recorded.key()],
-        )
-        assert delete_result.exit_code == 0
+        # DELETE history without soft-deleting first so apply performs soft-delete
+        assert snapshot_request(recorded, action=DELETE_ACTION) is not None
         return recorded
 
       def test_it_soft_deletes(self, runner: CliRunner, recorded_request: Request):
@@ -1342,7 +1354,7 @@ class TestApply():
         record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
         assert record_result.exit_code == 0
         recorded_request = Request.last()
-        snapshot_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
         assert snapshot_result.exit_code == 0
 
         time.sleep(0.5)
@@ -1355,7 +1367,7 @@ class TestApply():
           ['--scenario-key', created_scenario.key(), NON_DETERMINISTIC_GET_REQUEST_URL],
         )
         assert record_result.exit_code == 0
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         pending = Log().unprocessed_events
@@ -1428,7 +1440,7 @@ class TestApply():
         )
         assert record_result.exit_code == 0
 
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         event = Log().unprocessed_events[-1]
@@ -1489,7 +1501,7 @@ class TestApply():
         assert create_result.exit_code == 0
         source = Scenario.last()
 
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', source.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', source.key()])
         assert snapshot_result.exit_code == 0
 
         # Replace ORM row with a soft-deleted scenario of the same name but different uuid

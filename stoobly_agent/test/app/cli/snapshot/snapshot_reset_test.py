@@ -38,7 +38,7 @@ class TestSnapshotResetConfirmation():
   @pytest.fixture(scope='class', autouse=True)
   @classmethod
   def snapshot_result(cls, runner: CliRunner, created_scenario: Scenario):
-    snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+    snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snapshot_result.exit_code == 0
     return snapshot_result
 
@@ -82,7 +82,7 @@ class TestSnapshotResetYesFlag():
   @pytest.fixture(scope='class', autouse=True)
   @classmethod
   def snapshot_result(cls, runner: CliRunner, created_scenario: Scenario):
-    snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+    snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snapshot_result.exit_code == 0
     return snapshot_result
 
@@ -118,7 +118,7 @@ class TestSnapshotResetHard():
   @pytest.fixture(scope='class', autouse=True)
   @classmethod
   def primary_snapshot(cls, runner: CliRunner, primary_scenario: Scenario):
-    snapshot_result = runner.invoke(scenario, ['snapshot', 'create', primary_scenario.key()])
+    snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', primary_scenario.key()])
     assert snapshot_result.exit_code == 0
     return snapshot_result
 

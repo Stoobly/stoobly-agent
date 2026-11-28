@@ -8,6 +8,7 @@ from click.testing import CliRunner
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, NON_DETERMINISTIC_GET_REQUEST_URL, reset
 
 from stoobly_agent.app.cli.scenario_cli import scenario
+from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.adapters.joined_request_adapter import JoinedRequestAdapter
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.adapters.raw_http_request_adapter import RawHttpRequestAdapter
@@ -83,13 +84,13 @@ class TestScenario():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def snapshot_result(cls, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
         return snapshot_result
 
       def test_it_prints_request_snapshot_paths(self, created_scenario: Scenario, snapshot_result: CliRunner):
-        snapshot = ScenarioSnapshot.create(created_scenario.uuid)
-        request_snapshots = snapshot.request_snapshots
+        scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+        request_snapshots = scenario_snapshot.request_snapshots
 
         request_snapshot_paths = []
         for request_snapshot in request_snapshots:
@@ -98,17 +99,17 @@ class TestScenario():
         assert sorted(request_snapshot_paths) == sorted(snapshot_result.stdout.strip().split('\n'))
 
       def test_it_snapshots_metadata(self, created_scenario: Scenario):
-        snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+        scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
 
-        scenario_metadata = snapshot.metadata
+        scenario_metadata = scenario_snapshot.metadata
         
         assert scenario_metadata['name'] == created_scenario.name
         assert scenario_metadata['description'] == created_scenario.description
 
       def test_it_snapshots(self, created_scenario: Scenario, recorded_request_one: Request, recorded_request_two: Request):
-        snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+        scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
 
-        by_uuid = {s.uuid: s.request for s in snapshot.request_snapshots}
+        by_uuid = {s.uuid: s.request for s in scenario_snapshot.request_snapshots}
         assert set(by_uuid) == {recorded_request_one.uuid, recorded_request_two.uuid}
 
         assert_joined_requests_equivalent(
@@ -130,7 +131,7 @@ class TestScenario():
         assert len(unprocessed_events) == 1
 
       def test_it_deletes(self, runner: CliRunner, created_scenario: Scenario):
-        snapshot_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -183,13 +184,13 @@ class TestScenario():
         shared_request: Request,
       ):
         # Snapshot A while it owns the request
-        put_one = runner.invoke(scenario, ['snapshot', 'create', scenario_one.key()])
+        put_one = runner.invoke(snapshot, ['create', '--scenario-key', scenario_one.key()])
         assert put_one.exit_code == 0
 
         # Move request to B and snapshot B without re-snapshotting A — both YAMLs embed the request
         shared_request.update(scenario_id=scenario_two.id)
         time.sleep(0.5)
-        put_two = runner.invoke(scenario, ['snapshot', 'create', scenario_two.key()])
+        put_two = runner.invoke(snapshot, ['create', '--scenario-key', scenario_two.key()])
         assert put_two.exit_code == 0
 
         assert RequestSnapshot.create(shared_request.uuid).request is not None
@@ -199,9 +200,10 @@ class TestScenario():
         bodies_dir = os.path.join(slug_dir, 'bodies') if slug_dir else None
         body_names = os.listdir(bodies_dir) if bodies_dir and os.path.isdir(bodies_dir) else []
 
+        scenario_one.update({'is_deleted': True})
         delete_one = runner.invoke(
-          scenario,
-          ['snapshot', 'create', '--action', DELETE_ACTION, scenario_one.key()],
+          snapshot,
+          ['update', '--scenario-key', scenario_one.key()],
         )
         assert delete_one.exit_code == 0
 
@@ -244,16 +246,17 @@ class TestScenario():
         created_scenario: Scenario,
         recorded_request: Request,
       ):
-        put_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+        put_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
         assert put_result.exit_code == 0
 
         metadata_path = ScenarioSnapshot.create(created_scenario.uuid).metadata_path
         assert os.path.isfile(metadata_path)
         assert RequestSnapshot.create(recorded_request.uuid).request is not None
 
+        created_scenario.update({'is_deleted': True})
         delete_result = runner.invoke(
-          scenario,
-          ['snapshot', 'create', '--action', DELETE_ACTION, created_scenario.key()],
+          snapshot,
+          ['update', '--scenario-key', created_scenario.key()],
         )
         assert delete_result.exit_code == 0
         assert not os.path.exists(metadata_path)

@@ -54,27 +54,27 @@ class TestSnapshotFormatV2:
       return Request.last()
 
     def test_writes_v2_layout(self, runner: CliRunner, recorded_request: Request):
-      result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert result.exit_code == 0
 
       data_dir = DataDir.instance()
       assert detect_snapshot_format(data_dir) == FORMAT_V2
 
       slug = RequestSnapshotV2.build_request_slug(recorded_request.method, recorded_request.path)
-      snapshot = RequestSnapshot.create(recorded_request.uuid)
-      assert snapshot.format == FORMAT_V2
-      assert snapshot.path.endswith(f'{slug}/{recorded_request.uuid}.yaml')
-      assert os.path.isfile(snapshot.path)
+      request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+      assert request_snapshot.format == FORMAT_V2
+      assert request_snapshot.path.endswith(f'{slug}/{recorded_request.uuid}.yaml')
+      assert os.path.isfile(request_snapshot.path)
 
       # Reconstituted contents match ORM joined bytes
-      assert snapshot.request == JoinedRequestStringAdapter(recorded_request).adapt()
+      assert request_snapshot.request == JoinedRequestStringAdapter(recorded_request).adapt()
 
       # History stores slug/<uuid> for O(1) apply path resolution
       from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
       event = Log().events[-1]
       assert event.resource_uuid == f'{slug}/{recorded_request.uuid}'
       assert event.resource_id == recorded_request.uuid
-      assert event.snapshot().path == snapshot.path
+      assert event.snapshot().path == request_snapshot.path
 
   class TestScenarioV2Yaml:
     @pytest.fixture(scope='class', autouse=True)
@@ -100,7 +100,7 @@ class TestSnapshotFormatV2:
       return Request.last()
 
     def test_writes_scenario_yaml(self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request):
-      result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+      result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
       assert result.exit_code == 0
 
       snap = ScenarioSnapshot.create(created_scenario.uuid)
@@ -275,7 +275,7 @@ class TestSnapshotFormatV2:
     @pytest.fixture(scope='class', autouse=True)
     @classmethod
     def v2_snapshots(cls, runner: CliRunner, created_scenario: Scenario, recorded_request: Request):
-      result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+      result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
       assert result.exit_code == 0
       assert detect_snapshot_format(DataDir.instance()) == FORMAT_V2
       # Scenario embeds requests (no standalone request yaml)
@@ -347,7 +347,7 @@ class TestSnapshotFormatV2:
       assert snap.request == JoinedRequestStringAdapter(recorded_request).adapt()
 
     def test_migrate_to_v2_is_noop_when_already_v2(self, runner: CliRunner, recorded_request: Request):
-      result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert result.exit_code == 0
       assert detect_snapshot_format(DataDir.instance()) == FORMAT_V2
 
@@ -361,7 +361,7 @@ class TestSnapshotFormatV2:
       assert noop['scenarios'] == 0
 
     def test_migrate_v2_to_v1(self, runner: CliRunner, recorded_request: Request):
-      create_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      create_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert create_result.exit_code == 0
       assert detect_snapshot_format(DataDir.instance()) == FORMAT_V2
 
@@ -467,7 +467,7 @@ class TestSnapshotFormatV2:
       assert RequestSnapshot.create(recorded_request.uuid).format == FORMAT_V1
 
     def test_skips_corrupt_scenario_yaml(self, runner: CliRunner, recorded_request: Request):
-      assert runner.invoke(request, ['snapshot', 'create', recorded_request.key()]).exit_code == 0
+      assert runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()]).exit_code == 0
 
       scenarios_dir = DataDir.instance().snapshots_scenarios_dir_path
       os.makedirs(scenarios_dir, exist_ok=True)
@@ -620,7 +620,7 @@ class TestSnapshotFormatV2:
       assert archived_event.uuid == archived_line.split()[0]
 
     def test_v2_to_v1_rewrites_request_history_and_cleans_bodies(self, runner: CliRunner, recorded_request: Request):
-      assert runner.invoke(request, ['snapshot', 'create', recorded_request.key()]).exit_code == 0
+      assert runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()]).exit_code == 0
       v2 = RequestSnapshot.create(recorded_request.uuid)
       slug_dir = os.path.dirname(v2.path)
       bodies_dir = os.path.join(slug_dir, 'bodies')
@@ -669,7 +669,7 @@ class TestSnapshotFormatV2:
       return Request.last()
 
     def test_copy_includes_http_and_bodies(self, runner: CliRunner, recorded_request: Request):
-      create_result = runner.invoke(request, ['snapshot', 'create', recorded_request.key()])
+      create_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert create_result.exit_code == 0
 
       source = RequestSnapshot.create(recorded_request.uuid)
@@ -738,7 +738,7 @@ class TestSnapshotFormatV2:
       created_scenario: Scenario,
       recorded_request: Request,
     ):
-      put_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+      put_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
       assert put_result.exit_code == 0
 
       scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
@@ -758,9 +758,10 @@ class TestSnapshotFormatV2:
       assert request_snap.request is not None
       assert os.path.isdir(bodies_dir)
 
+      created_scenario.update({'is_deleted': True})
       delete_result = runner.invoke(
-        scenario,
-        ['snapshot', 'create', '--action', DELETE_ACTION, created_scenario.key()],
+        snapshot,
+        ['update', '--scenario-key', created_scenario.key()],
       )
       assert delete_result.exit_code == 0
 
@@ -773,7 +774,7 @@ class TestSnapshotFormatV2:
       created_scenario: Scenario,
       recorded_request: Request,
     ):
-      put_result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+      put_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
       assert put_result.exit_code == 0
 
       metadata_path = ScenarioSnapshot.create(created_scenario.uuid).metadata_path
@@ -781,9 +782,10 @@ class TestSnapshotFormatV2:
       assert RequestSnapshot.create(recorded_request.uuid).request is not None
 
       time.sleep(0.5)
+      created_scenario.update({'is_deleted': True})
       delete_result = runner.invoke(
-        scenario,
-        ['snapshot', 'create', '--action', DELETE_ACTION, created_scenario.key()],
+        snapshot,
+        ['update', '--scenario-key', created_scenario.key()],
       )
       assert delete_result.exit_code == 0
       assert not os.path.exists(metadata_path)
@@ -821,7 +823,7 @@ class TestSnapshotFormatV2:
     @pytest.fixture(scope='class', autouse=True)
     @classmethod
     def scenario_snapshot(cls, runner: CliRunner, created_scenario: Scenario, recorded_request: Request):
-      result = runner.invoke(scenario, ['snapshot', 'create', created_scenario.key()])
+      result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
       assert result.exit_code == 0
       snap = ScenarioSnapshot.create(created_scenario.uuid)
       assert snap.format == FORMAT_V2
