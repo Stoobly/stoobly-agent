@@ -40,3 +40,33 @@ class TestSnapshotAdapterFactory:
     raw = SnapshotAdapterFactory(_entry(), uuid='req-id').response().raw_response()
     assert raw.startswith(f'2 req-id {RES_TS_NS} 42\r\n'.encode())
     assert b'Content-Length: 0\r\n' in raw
+
+  def test_inline_response_body_overrides_body_ref(self):
+    entry = _entry()
+    entry['response']['headers'] = (
+      'Content-Type: application/json\n'
+      'X-Stoobly-Body-Ref: .stoobly/snapshots/requests/GET/bodies/deadbeef\n'
+    )
+    entry['response']['body'] = '{"edited":true}'
+    raw = SnapshotAdapterFactory(entry, uuid='req-id').response().raw_response()
+    assert b'X-Stoobly-Body-Ref' not in raw
+    assert b'Content-Length: 15\r\n' in raw
+    assert raw.endswith(b'{"edited":true}')
+
+  def test_inline_request_body_overrides_body_ref(self):
+    entry = _entry()
+    entry['headers'] = (
+      'Content-Type: application/json\n'
+      'X-Stoobly-Body-Ref: .stoobly/snapshots/requests/GET/bodies/deadbeef\n'
+    )
+    entry['body'] = '{"req":1}'
+    raw = SnapshotAdapterFactory(entry, uuid='req-id').request().raw_request()
+    assert b'X-Stoobly-Body-Ref' not in raw
+    assert b'Content-Length: 9\r\n' in raw
+    assert raw.endswith(b'{"req":1}')
+
+  def test_inline_body_dict_is_json_encoded(self):
+    entry = _entry()
+    entry['response']['body'] = {'edited': True}
+    raw = SnapshotAdapterFactory(entry, uuid='req-id').response().raw_response()
+    assert raw.endswith(b'{"edited":true}')

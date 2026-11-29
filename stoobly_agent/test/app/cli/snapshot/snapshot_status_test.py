@@ -284,6 +284,30 @@ class TestSnapshotStatusDiffers:
     assert result.exit_code == 0
     locator = snap.slug or _request_slug(recorded_request)
     assert _differ_line('outdated', 'request', recorded_request.key(), locator) in result.stdout
+    assert 'snapshot persist' in result.stdout
+    assert 'snapshot update' in result.stdout
+
+  def test_outdated_request_after_inline_response_body_edit(
+    self, runner: CliRunner, recorded_request: Request
+  ):
+    """Regression: YAML response.body must override Body-Ref for status."""
+    import yaml
+
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    with open(snap.path) as fp:
+      data = yaml.safe_load(fp)
+    assert 'Body-Ref' in data['response']['headers']
+    data['response']['body'] = '{"edited":"from-yaml"}'
+    with open(snap.path, 'w') as fp:
+      yaml.safe_dump(data, fp)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    locator = snap.slug or _request_slug(recorded_request)
+    assert _differ_line('outdated', 'request', recorded_request.key(), locator) in result.stdout
 
   def test_outdated_scenario_after_embed_file_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -313,6 +337,29 @@ class TestSnapshotStatusDiffers:
     assert _differ_line(
       'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
     ) not in result.stdout
+
+  def test_outdated_scenario_after_embed_inline_body_edit(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """Regression: scenario embed response.body overrides Body-Ref for status."""
+    import yaml
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    snap = ScenarioSnapshot.create(created_scenario.uuid)
+    with open(snap.metadata_path) as fp:
+      meta = yaml.safe_load(fp)
+    member = meta['requests'][scenario_request.uuid]
+    assert 'Body-Ref' in member['response']['headers']
+    member['response']['body'] = '{"edited":"scenario-embed"}'
+    with open(snap.metadata_path, 'w') as fp:
+      yaml.safe_dump(meta, fp)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    stem = _scenario_snapshot_stem(snap)
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
 
   def test_outdated_scenario_after_member_standalone_file_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
