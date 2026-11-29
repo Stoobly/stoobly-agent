@@ -451,8 +451,8 @@ class TestScenarioSnapshotDeleteSharedSlug:
     assert snaps[0].request is not None
 
 
-class TestScenarioSnapshotPreferStandalone:
-  def test_iter_prefers_standalone_yaml_over_embed(self):
+class TestScenarioSnapshotPreferEmbed:
+  def test_iter_uses_embed_even_when_standalone_yaml_exists(self):
     data_dir = DataDir.instance()
     slug = 'GET-api-prefer'
     embed = _minimal_entry('https://example.com/api/prefer', slug)
@@ -472,9 +472,10 @@ class TestScenarioSnapshotPreferStandalone:
     seen = []
     snap.iter_request_snapshots(lambda s: seen.append(s))
     assert len(seen) == 1
-    assert seen[0].path == standalone.path
-    assert os.path.isfile(seen[0].path)
-    assert seen[0].entry['headers'].get('X-From') == 'standalone'
+    # Embeds are source of truth for scenario members (leftover standalones ignored).
+    assert getattr(seen[0], '_entry', None) is not None
+    assert seen[0].entry['headers'].get('X-From') == 'embed'
+    assert os.path.isfile(standalone.path)
 
 
 class TestScenarioSnapshotHistoryLocator:

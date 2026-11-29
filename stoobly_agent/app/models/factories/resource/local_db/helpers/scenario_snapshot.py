@@ -601,12 +601,10 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
         )
       except ValueError:
         continue
-      # Prefer a standalone uuid.yaml when present (e.g. after snapshot persist)
-      standalone = RequestSnapshotV2(embedded.uuid, self.data_dir, slug=embedded.slug)
-      if standalone.path and os.path.exists(standalone.path):
-        handler(standalone)
-      else:
-        handler(embedded)
+      # Scenario YAML embeds are the source of truth for members. Leftover
+      # standalone uuid.yaml files (e.g. from an earlier standalone snapshot)
+      # must not override embeds — that falsely marks scenarios outdated.
+      handler(embedded)
 
     # Legacy v2: list of relative path strings slug/<uuid>.yaml
     if isinstance(requests_field, list):
@@ -680,6 +678,10 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
       slug = RequestSnapshotV2.build_request_slug(request.method, request.path)
       request_snapshot = RequestSnapshotV2(request.uuid, self.data_dir, slug=slug)
       entries[request.uuid] = request_snapshot.build_entry(request, **options)
+      # Members are embed-only: drop leftover standalone uuid.yaml (bodies/headers stay).
+      standalone_path = request_snapshot.path
+      if standalone_path and os.path.exists(standalone_path):
+        os.remove(standalone_path)
 
     self._name = scenario.name
     if scenario.uuid and UUID_RE.match(str(scenario.uuid)):

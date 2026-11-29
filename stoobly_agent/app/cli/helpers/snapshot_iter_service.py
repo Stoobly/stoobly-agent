@@ -1,5 +1,6 @@
 """Iterate and copy latest PUT request / scenario snapshots."""
 
+import os
 import sys
 from typing import Callable, Collection, Optional, Set
 
@@ -12,11 +13,31 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event impo
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
+  RequestSnapshotV2,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
   ScenarioSnapshot,
 )
 from stoobly_agent.config.data_dir import DataDir
+
+
+def _standalone_request_snapshot_present(snapshot: RequestSnapshot) -> bool:
+  """
+  True when a on-disk standalone request snapshot exists.
+
+  Does not count scenario-embed hydration: RequestSnapshotV2.exists is True for
+  embed-only members, but those are not standalone REQUEST resources.
+  """
+  if isinstance(snapshot, RequestSnapshotV2):
+    found = snapshot._find_v2_path()
+    return bool(found and os.path.exists(found))
+
+  path = getattr(snapshot, 'path', None)
+  if path is not None:
+    return bool(path and os.path.exists(path))
+
+  # Unit-test fakes expose only `.exists`.
+  return bool(getattr(snapshot, 'exists', False))
 
 
 def iter_request_snapshots(
@@ -46,7 +67,7 @@ def iter_request_snapshots(
       continue
 
     snapshot: RequestSnapshot = event.snapshot()
-    if not snapshot.exists:
+    if not _standalone_request_snapshot_present(snapshot):
       continue
 
     visited.add(event.resource_id)
