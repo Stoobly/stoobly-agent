@@ -27,8 +27,12 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snaps
   ScenarioSnapshot,
   ScenarioSnapshotV2,
 )
+from stoobly_agent.lib.api.keys.project_key import LOCAL_PROJECT_ID
+from stoobly_agent.lib.api.keys.request_key import RequestKey
+from stoobly_agent.lib.api.keys.scenario_key import ScenarioKey
 from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.lib.orm.scenario import Scenario
+from stoobly_agent.lib.utils.decode import decode
 
 KIND_OUTDATED = 'outdated'
 KIND_DELETED = 'deleted'
@@ -40,8 +44,8 @@ def status_snapshots(log: Optional[Log] = None) -> Dict[str, List[dict]]:
 
   Returns:
     {
-      'differs': [{'kind', 'resource', 'locator'}, ...],
-      'unsnapshotted': [{'resource', 'locator'}, ...],
+      'differs': [{'kind', 'resource', 'key', 'locator'}, ...],
+      'unsnapshotted': [{'resource', 'locator', 'key'}, ...],
     }
   """
   log = log or Log()
@@ -64,11 +68,13 @@ def status_snapshots(log: Optional[Log] = None) -> Dict[str, List[dict]]:
     unsnapshotted.append({
       'resource': REQUEST_RESOURCE,
       'locator': _request_locator_from_orm(request),
+      'key': request.key(),
     })
   for scenario in unsnapshotted_scenarios(log):
     unsnapshotted.append({
       'resource': SCENARIO_RESOURCE,
       'locator': _scenario_locator_from_orm(scenario),
+      'key': scenario.key(),
     })
 
   return {
@@ -87,8 +93,8 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
     print('  (use "stoobly-agent snapshot update" to sync)')
     for entry in differs:
       # Fixed widths so request/scenario slugs share a column (tabs alone misalign:
-      # "request" is 7 chars, "scenario" is 8).
-      print(f"\t{entry['kind']:<8} {entry['resource']:<8} {entry['locator']}")
+      # "request" is 7 chars, "scenario" is 8). Key is the 3rd column.
+      print(f"\t{entry['kind']:<8} {entry['resource']:<8} {entry['key']} {entry['locator']}")
 
   if unsnapshotted:
     if differs:
@@ -96,7 +102,8 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
     print('Unsnapshotted resources:')
     print('  (use "stoobly-agent snapshot create" to snapshot)')
     for entry in unsnapshotted:
-      print(f"\t{entry['resource']:<8} {entry['locator']}")
+      # Key is the 3rd column (after resource and locator).
+      print(f"\t{entry['resource']:<8} {entry['locator']} {entry['key']}")
 
 
 def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
@@ -109,16 +116,19 @@ def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
   locator = snapshot.slug or (
     _request_locator_from_orm(resource) if resource is not None else snapshot.uuid
   )
+  key = _request_key(resource, snapshot.uuid)
   if _resource_is_deleted(resource):
     return {
       'kind': KIND_DELETED,
       'resource': REQUEST_RESOURCE,
+      'key': key,
       'locator': locator,
     }
   if request_snapshot_has_diff(snapshot):
     return {
       'kind': KIND_OUTDATED,
       'resource': REQUEST_RESOURCE,
+      'key': key,
       'locator': locator,
     }
   return None
@@ -126,19 +136,38 @@ def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
 
 def _differ_for_scenario(snapshot: ScenarioSnapshot) -> Optional[dict]:
   resource = snapshot.find_resource()
+  key = _scenario_key(resource, snapshot.uuid)
   if _resource_is_deleted(resource):
     return {
       'kind': KIND_DELETED,
       'resource': SCENARIO_RESOURCE,
+      'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
     }
   if scenario_snapshot_has_diff(snapshot):
     return {
       'kind': KIND_OUTDATED,
       'resource': SCENARIO_RESOURCE,
+      'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
     }
   return None
+
+
+def _request_key(resource: Optional[Request], uuid: Optional[str]) -> str:
+  if resource is not None:
+    return resource.key()
+  if uuid:
+    return decode(RequestKey.encode(LOCAL_PROJECT_ID, uuid))
+  return ''
+
+
+def _scenario_key(resource: Optional[Scenario], uuid: Optional[str]) -> str:
+  if resource is not None:
+    return resource.key()
+  if uuid:
+    return ScenarioKey.encode(LOCAL_PROJECT_ID, uuid)
+  return ''
 
 
 def _resource_is_deleted(resource) -> bool:
