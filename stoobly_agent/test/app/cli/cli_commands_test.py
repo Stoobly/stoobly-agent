@@ -81,9 +81,9 @@ class TestCliSubcommandsLoad:
         ['snapshot', 'create'],
         ['snapshot', 'update'],
         ['snapshot', 'diff'],
-        ['request', 'snapshot', 'list'],
+        ['snapshot', 'list'],
+        ['snapshot', 'reset'],
         ['request', 'snapshot', 'reset'],
-        ['scenario', 'snapshot', 'list'],
         ['scenario', 'snapshot', 'reset'],
     ]
 

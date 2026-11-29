@@ -7,7 +7,6 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.request_cli import request
 from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
@@ -834,13 +833,13 @@ class TestSnapshotFormatV2:
       runner: CliRunner,
       created_scenario: Scenario,
     ):
-      result = runner.invoke(scenario, ['snapshot', 'list', '--size', '20'])
+      result = runner.invoke(snapshot, ['list', '--resource', 'scenario', '--size', '20'])
       assert result.exit_code == 0
       assert 'list diff flow' in result.output
 
       filtered = runner.invoke(
-        scenario,
-        ['snapshot', 'list', '--scenario-key', created_scenario.key()],
+        snapshot,
+        ['list', '--resource', 'scenario', '--scenario-key', created_scenario.key()],
       )
       assert filtered.exit_code == 0
       assert 'list diff flow' in filtered.output
@@ -852,14 +851,14 @@ class TestSnapshotFormatV2:
       recorded_request: Request,
     ):
       slug = RequestSnapshotV2.build_request_slug(recorded_request.method, recorded_request.path)
-      result = runner.invoke(request, ['snapshot', 'list', '--size', '20'])
+      result = runner.invoke(snapshot, ['list', '--resource', 'request', '--size', '20'])
       assert result.exit_code == 0
       assert f'{slug}/{recorded_request.uuid}.yaml' in result.output
       assert 'list diff flow' in result.output
 
       filtered = runner.invoke(
-        request,
-        ['snapshot', 'list', '--scenario-key', created_scenario.key()],
+        snapshot,
+        ['list', '--resource', 'request', '--scenario-key', created_scenario.key()],
       )
       assert filtered.exit_code == 0
       assert f'{slug}/{recorded_request.uuid}.yaml' in filtered.output

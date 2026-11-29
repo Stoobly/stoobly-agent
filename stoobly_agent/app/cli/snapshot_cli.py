@@ -28,12 +28,14 @@ from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
+from .helpers.print_service import print_snapshots, select_print_options
 from .helpers.snapshot_create_service import create_snapshots
 from .helpers.snapshot_diff_service import diff_snapshots
 from .helpers.snapshot_iter_service import (
   copy_request_snapshots,
   copy_scenario_snapshots,
 )
+from .helpers.snapshot_list_service import list_snapshots, snapshot_list_options
 from .helpers.snapshot_persist_service import persist_snapshots
 from .helpers.snapshot_status_service import print_snapshot_status, status_snapshots
 from .helpers.snapshot_update_service import update_snapshots
@@ -51,6 +53,29 @@ SNAPSHOT_FORMAT_MAP = {
 @click.pass_context
 def snapshot(ctx):
     pass
+
+@snapshot.command(
+  name='list',
+  help='List snapshots.',
+)
+@click.option(
+  '--resource',
+  default=REQUEST_RESOURCE,
+  type=click.Choice([REQUEST_RESOURCE, SCENARIO_RESOURCE]),
+  help=f'Defaults to {REQUEST_RESOURCE}.',
+)
+@snapshot_list_options
+def list(**kwargs):
+  print_options = select_print_options(kwargs)
+  rows = list_snapshots(
+    resource=kwargs['resource'],
+    pending=kwargs.get('pending', False),
+    scenario_key=kwargs.get('scenario_key'),
+    search=kwargs.get('search'),
+    size=kwargs.get('size'),
+  )
+  if rows:
+    print_snapshots(rows, **print_options)
 
 @snapshot.command(
   help="Create request and scenario snapshots (PUT). Omit keys to snapshot all without an existing snapshot.",
