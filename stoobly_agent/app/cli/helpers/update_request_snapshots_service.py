@@ -184,16 +184,27 @@ def _apply_lifecycle_hooks(
     snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
     return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
+def _build_snapshot_persists(
+    request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
+) -> Dict[str, SnapshotPersist]:
+    """Build SnapshotPersist map without printing paths."""
+    snapshot_persists: Dict[str, SnapshotPersist] = {}
+
+    for request_snapshot, event in request_snapshots:
+        snapshot_persists[request_snapshot.uuid] = SnapshotPersist(request_snapshot, event)
+
+    return snapshot_persists
+
+
 def _apply_print(request_snapshots: List[Tuple[RequestSnapshot, LogEvent]]):
     """Build SnapshotPersist map; print standalone request paths only.
 
     Scenario-contained requests are still snapshotted/verified by the caller,
     but their paths are not printed (they have no standalone yaml to show).
     """
-    snapshot_persists: Dict[str, SnapshotPersist] = {}
+    snapshot_persists = _build_snapshot_persists(request_snapshots)
 
     for request_snapshot, event in request_snapshots:
-        snapshot_persists[request_snapshot.uuid] = SnapshotPersist(request_snapshot, event)
         if event.is_scenario():
             continue
         print(request_snapshot.path)
