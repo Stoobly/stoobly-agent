@@ -677,9 +677,43 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
     self._resolved_metadata_path = dest_path
     self._remove_uuid_orphans(dest_path)
 
-  def write_requests(self, scenario: Scenario, **options: RequestSnapshotOptions):
-    entries = {}
+  @staticmethod
+  def _slug_dirs_from_request_entries(data_dir: DataDir, requests_field) -> set:
+    """Collect request slug dirs referenced by a scenario requests map/list."""
     slug_dirs = set()
+    requests_dir = data_dir.snapshots_requests_dir_path
+    for _request_uuid, entry in ScenarioSnapshot.iter_request_entries(requests_field):
+      if not isinstance(entry, dict):
+        continue
+      method = entry.get('method') or 'GET'
+      url = entry.get('url') or '/'
+      path_part = urlparse(url).path or '/'
+      slug = RequestSnapshotV2.build_request_slug(method, path_part)
+      slug_dirs.add(os.path.join(requests_dir, slug))
+    return slug_dirs
+
+  def write_requests(self, scenario: Scenario, **options: RequestSnapshotOptions):
+    self._name = scenario.name
+    if scenario.uuid and UUID_RE.match(str(scenario.uuid)):
+      self._resolved_uuid = str(scenario.uuid)
+    self._resolved_metadata_path = None
+
+    # Prior embeds may reference slug dirs that disappear on this rewrite —
+    # union those with the new set so GC runs for dropped members too.
+    existing_path = self._find_uuid_metadata_path()
+    slug_dirs = set()
+    if existing_path and os.path.exists(existing_path):
+      try:
+        with open(existing_path, 'r') as fp:
+          prior = yaml.safe_load(fp) or {}
+        if isinstance(prior, dict):
+          slug_dirs |= self._slug_dirs_from_request_entries(
+            self.data_dir, prior.get('requests')
+          )
+      except Exception:
+        pass
+
+    entries = {}
     for request in scenario.requests:
       slug = RequestSnapshotV2.build_request_slug(request.method, request.path)
       request_snapshot = RequestSnapshotV2(request.uuid, self.data_dir, slug=slug)
@@ -692,12 +726,6 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
       if standalone_path and os.path.exists(standalone_path):
         os.remove(standalone_path)
 
-    self._name = scenario.name
-    if scenario.uuid and UUID_RE.match(str(scenario.uuid)):
-      self._resolved_uuid = str(scenario.uuid)
-    self._resolved_metadata_path = None
-
-    existing_path = self._find_uuid_metadata_path()
     dest_path = self._destination_metadata_path(scenario.name, existing_path)
     os.makedirs(self._scenarios_dir_path, exist_ok=True)
     with open(dest_path, 'w') as fp:
@@ -710,7 +738,8 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
     self._resolved_metadata_path = dest_path
     self._remove_uuid_orphans(dest_path)
 
-    # Drop body/header/chunk blobs no longer referenced by embeds (or siblings).
+    # Drop body/header/chunk blobs no longer referenced by embeds (or siblings),
+    # including slug dirs only referenced by members removed on this rewrite.
     cleaner = RequestSnapshotV2('', self.data_dir)
     for slug_dir in slug_dirs:
       cleaner.gc_unreferenced_refs(slug_dir)

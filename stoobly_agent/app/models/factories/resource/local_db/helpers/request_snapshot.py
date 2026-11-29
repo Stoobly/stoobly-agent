@@ -797,12 +797,60 @@ class RequestSnapshotV2(RequestSnapshot):
       return 'chunks', value.replace('\\', '/').rsplit('/', 1)[-1]
     return None
 
-  def _live_ref_hashes(self, slug_dir: str) -> Tuple[Set[str], Set[str], Set[str]]:
+  def _collect_scenario_embeds_for_slug_strict(self, slug: str) -> Optional[List[dict]]:
+    """
+    Return scenario embed entries for slug, or None if any scenario YAML
+    under snapshots/scenarios cannot be opened/parsed (GC must abort).
+    """
+    # Lazy import: scenario_snapshot imports RequestSnapshot.
+    from .scenario_snapshot import ScenarioSnapshot
+
+    scenarios_dir = self.data_dir.snapshots_scenarios_dir_path
+    if not slug or not os.path.isdir(scenarios_dir):
+      return []
+
+    entries: List[dict] = []
+    for name in os.listdir(scenarios_dir):
+      if not (name.endswith('.yaml') or name.endswith('.yml')):
+        continue
+      path = os.path.join(scenarios_dir, name)
+      if not os.path.isfile(path):
+        continue
+      try:
+        with open(path, 'r') as fp:
+          data = yaml.safe_load(fp) or {}
+      except Exception:
+        return None
+      if not isinstance(data, dict):
+        return None
+
+      requests_field = data.get('requests')
+      for _request_uuid, entry in ScenarioSnapshot.iter_request_entries(requests_field):
+        method = entry.get('method') or 'GET'
+        url = entry.get('url') or '/'
+        path_part = urlparse(url).path or '/'
+        if self.build_request_slug(method, path_part) == slug:
+          entries.append(entry)
+
+      if isinstance(requests_field, list):
+        for item in requests_field:
+          if not isinstance(item, str):
+            continue
+          parsed = self.parse_request_relative_path(item)
+          if parsed and parsed[0] == slug:
+            entries.append({})
+
+    return entries
+
+  def _live_ref_hashes(self, slug_dir: str) -> Optional[Tuple[Set[str], Set[str], Set[str]]]:
     """
     Collect content-hash filenames still referenced under this slug.
 
     Sources: every standalone *.yaml in slug_dir, plus scenario embeds whose
     method+path slug matches basename(slug_dir).
+
+    Returns None when any referencing YAML cannot be loaded — callers must
+    abort GC rather than treat unread refs as dead.
     """
     bodies: Set[str] = set()
     headers: Set[str] = set()
@@ -832,12 +880,16 @@ class RequestSnapshotV2(RequestSnapshot):
           with open(path, 'r') as fp:
             data = yaml.safe_load(fp) or {}
         except Exception:
-          continue
-        if isinstance(data, dict):
-          _add_from_entry(data)
+          return None
+        if not isinstance(data, dict):
+          return None
+        _add_from_entry(data)
 
     slug = os.path.basename(os.path.normpath(slug_dir))
-    for entry in self._iter_scenario_embeds_for_slug(slug):
+    embeds = self._collect_scenario_embeds_for_slug_strict(slug)
+    if embeds is None:
+      return None
+    for entry in embeds:
       if isinstance(entry, dict) and entry:
         _add_from_entry(entry)
 
@@ -879,13 +931,20 @@ class RequestSnapshotV2(RequestSnapshot):
     scenario write_requests / update_request_entries). Shared content-addressed
     hashes referenced by another UUID or embed are kept.
 
+    If any standalone or scenario YAML that might reference this slug cannot be
+    loaded, aborts without deleting (returns 0).
+
     Returns the number of files deleted.
     """
     target = slug_dir or self.slug_dir
     if not target or not os.path.isdir(target):
       return 0
 
-    live_bodies, live_headers, live_chunks = self._live_ref_hashes(target)
+    live = self._live_ref_hashes(target)
+    if live is None:
+      return 0
+
+    live_bodies, live_headers, live_chunks = live
     deleted = 0
     deleted += self._delete_unreferenced_files(bodies_dir_path(target), live_bodies)
     deleted += self._delete_unreferenced_files(headers_dir_path(target), live_headers)

@@ -795,6 +795,27 @@ class TestRequestSnapshotGcUnreferencedRefs:
     assert not os.path.isfile(stray)
     assert _body_hashes_on_disk(slug_dir)
 
+  def test_gc_aborts_when_standalone_yaml_unreadable(self):
+    snap = RequestSnapshotV2(UUID, slug='GET-api-gc-abort')
+    snap.write_raw(_joined_with_bodies(b'keep-me'))
+    slug_dir = snap.slug_dir
+    live_bodies = _body_hashes_on_disk(slug_dir)
+    assert live_bodies
+
+    stray = os.path.join(slug_dir, 'bodies', 'e' * 16)
+    with open(stray, 'wb') as fp:
+      fp.write(b'stray')
+
+    # Sibling unreadable YAML must abort GC — do not treat its refs as dead.
+    bad_path = os.path.join(slug_dir, f'{UUID_B}.yaml')
+    with open(bad_path, 'wb') as fp:
+      fp.write(b'\x00\x01not-yaml{{{')
+
+    deleted = snap.gc_unreferenced_refs(slug_dir)
+    assert deleted == 0
+    assert os.path.isfile(stray)
+    assert live_bodies <= _body_hashes_on_disk(slug_dir)
+
   def test_update_request_entries_gcs_orphaned_embed_blobs(self):
     import yaml
 
