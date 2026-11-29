@@ -65,8 +65,8 @@ def _scenario_header(name="Test2", key="p0.i15489e9e9f874953b3b7352e867979ac"):
     return "\n".join(
         [
             f"### Scenario {name}",
-            f"--- {key}",
-            f"+++ {path}",
+            f"--- {path}",
+            f"+++ {key}",
         ]
     )
 
@@ -90,8 +90,8 @@ def test_scenario_header_plain_name_when_only_description_differs():
     lines = out.splitlines()
     assert lines[0] == "### Scenario Test2"
     assert lines[1:3] == [
-        "--- p0.i15489e9e9f874953b3b7352e867979ac",
-        f"+++ {os.path.relpath('/tmp/scenario_snapshot_metadata')}",
+        f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}",
+        "+++ p0.i15489e9e9f874953b3b7352e867979ac",
     ]
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
@@ -116,8 +116,8 @@ def test_name_diff_is_on_first_line_no_description_section():
     assert "Test2" in out
     lines = out.splitlines()
     assert lines[0].startswith("### Scenario ")
-    assert lines[1] == "--- p0.i15489e9e9f874953b3b7352e867979ac"
-    assert lines[2] == f"+++ {os.path.relpath('/tmp/scenario_snapshot_metadata')}"
+    assert lines[1] == f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}"
+    assert lines[2] == "+++ p0.i15489e9e9f874953b3b7352e867979ac"
 
 
 def test_name_and_description_diff_shows_description_section_only():
@@ -168,9 +168,9 @@ def test_request_removed_from_scenario_is_shown():
     # One blank line between scenario header and first request — not two.
     assert f"{header}\n\n=== Request https://example.com/gone" in out
     assert f"{header}\n\n\n=== Request" not in out
-    # --- = resource key (missing → Request not found), +++ = snapshot path
-    assert "--- Request not found" in out
-    assert f"+++ {os.path.relpath('/tmp/request_snap.yaml')}" in out
+    # --- = snapshot path (old), +++ = resource key (missing → Request not found)
+    assert f"--- {os.path.relpath('/tmp/request_snap.yaml')}" in out
+    assert "+++ Request not found" in out
 
 
 def test_description_label_has_no_trailing_space_or_blank_after_last_section():
