@@ -33,7 +33,8 @@ def create_snapshots(
   PUT-create request and/or scenario snapshots.
 
   With keys: snapshot those resources (overwrite allowed).
-  With neither key type: snapshot all unsnapshotted requests and scenarios.
+  With neither key type: snapshot all unsnapshotted standalone requests and
+  scenarios. Scenario-owned requests are covered by scenario create.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())

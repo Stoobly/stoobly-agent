@@ -88,15 +88,12 @@ class TestScenario():
         assert snapshot_result.exit_code == 0
         return snapshot_result
 
-      def test_it_prints_request_snapshot_paths(self, created_scenario: Scenario, snapshot_result: CliRunner):
+      def test_it_prints_scenario_metadata_path(self, created_scenario: Scenario, snapshot_result: CliRunner):
         scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
-        request_snapshots = scenario_snapshot.request_snapshots
-
-        request_snapshot_paths = []
-        for request_snapshot in request_snapshots:
-          request_snapshot_paths.append(request_snapshot.path)
-
-        assert sorted(request_snapshot_paths) == sorted(snapshot_result.stdout.strip().split('\n'))
+        # Scenario create snapshots member requests but prints the scenario path only.
+        assert snapshot_result.stdout.strip() == scenario_snapshot.metadata_path
+        for request_snapshot in scenario_snapshot.request_snapshots:
+          assert request_snapshot.uuid not in snapshot_result.stdout
 
       def test_it_snapshots_metadata(self, created_scenario: Scenario):
         scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)

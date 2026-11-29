@@ -113,6 +113,8 @@ class TestSnapshotStatusUnsnapshotted:
     output = result.stdout
     assert 'Unsnapshotted resources:' in output
     assert _unsnapshotted_line('scenario', _scenario_stem(created_scenario)) in output
+    # Scenario members are snapshotted with the scenario — not listed separately.
+    assert _unsnapshotted_line('request', _request_slug(scenario_request)) not in output
     assert '.yaml' not in output.split('Unsnapshotted resources:')[1]
 
   def test_unsnapshotted_gone_after_create(self, runner: CliRunner, recorded_request: Request):

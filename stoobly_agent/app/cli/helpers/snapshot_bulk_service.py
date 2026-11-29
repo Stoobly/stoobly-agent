@@ -60,12 +60,17 @@ def snapshotted_scenario_uuids(log: Optional[Log] = None) -> Set[str]:
 
 
 def unsnapshotted_requests(log: Optional[Log] = None):
-  """Non-deleted requests with no existing snapshot (standalone or scenario-contained)."""
+  """
+  Non-deleted standalone requests with no existing snapshot.
+
+  Requests that belong to a scenario (scenario_id set) are excluded: they are
+  snapshotted with their scenario, not as standalone request snapshots.
+  """
   covered = snapshotted_request_uuids(log)
   return [
     request
     for request in Request.where('is_deleted', False).get()
-    if request.uuid not in covered
+    if request.uuid not in covered and not request.scenario_id
   ]
 
 
