@@ -90,8 +90,7 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
 
   if differs:
     print('Snapshots that differ from the DB:')
-    print('  (use "stoobly-agent snapshot persist" then "snapshot apply" to apply file edits)')
-    print('  (use "stoobly-agent snapshot update" to refresh snapshots from the DB)')
+    print('  (use "stoobly-agent snapshot update" to sync)')
     for entry in differs:
       # Fixed widths so request/scenario slugs share a column (tabs alone misalign:
       # "request" is 7 chars, "scenario" is 8). Key is the 3rd column.

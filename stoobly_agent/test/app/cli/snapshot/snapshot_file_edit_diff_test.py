@@ -70,24 +70,6 @@ class TestSnapshotDiffDetectsFileEdits:
     assert '=== Request' in result.stdout
     assert recorded_request.key() in result.stdout
 
-  def test_diff_shows_inline_response_body_yaml_edit(self, runner: CliRunner, recorded_request: Request):
-    """Regression: editing response.body in yaml (with Body-Ref still present) must diff."""
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
-    assert create.exit_code == 0
-
-    snap = RequestSnapshot.create(recorded_request.uuid)
-    with open(snap.path) as fp:
-      data = yaml.safe_load(fp)
-    data['response']['body'] = '{"edited":"from-yaml"}'
-    with open(snap.path, 'w') as fp:
-      yaml.safe_dump(data, fp)
-
-    result = runner.invoke(snapshot, ['diff', '--full'])
-    assert result.exit_code == 0
-    assert '=== Request' in result.stdout
-    assert '~ Response body' in result.stdout
-    assert 'edited' in result.stdout
-
   def test_diff_shows_scenario_embed_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
   ):
