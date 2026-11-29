@@ -107,7 +107,8 @@ def print_services(services, **kwargs: TabulatePrintOptions):
         )
 
 def print_snapshots(snapshots, **kwargs: TabulatePrintOptions):
-    filter = ['resource_uuid']
+    # Hide noisy columns by default; pass --select uuid / --select snapshot to show them.
+    filter = ['resource_uuid', 'uuid', 'snapshot']
     format = kwargs.get('format')
 
     if format == JSON_FORMAT:
