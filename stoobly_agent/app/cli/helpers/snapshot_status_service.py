@@ -101,6 +101,11 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
 
 def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
   resource = snapshot.find_resource()
+  # Scenario members are reported via scenario status (membership / embeds), not
+  # as standalone request differs — even if a leftover REQUEST history event or
+  # uuid.yaml still exists from an earlier standalone snapshot.
+  if resource is not None and getattr(resource, 'scenario_id', None):
+    return None
   locator = snapshot.slug or (
     _request_locator_from_orm(resource) if resource is not None else snapshot.uuid
   )

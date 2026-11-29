@@ -188,6 +188,67 @@ class TestSnapshotStatusDiffers:
     assert _differ_line('outdated', 'scenario', stem) in output
     assert _differ_line('outdated', 'scenario', f"{stem}.yaml") not in output
 
+  def test_scenario_member_not_listed_after_create(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == ''
+
+  def test_stale_standalone_does_not_mark_scenario_outdated_or_request_unsnapshotted(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """Leftover standalone request yaml + REQUEST history must not create status noise."""
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+      snapshot_request,
+      snapshot_scenario,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_types import (
+      PUT_ACTION,
+    )
+
+    # Standalone snapshot first (pre-scenario / dual-create leftover), then scenario.
+    snapshot_request(scenario_request, action=PUT_ACTION)
+    current = Request.find(scenario_request.id)
+    assert current.response is not None
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+    # Scenario write embeds current DB and removes the leftover standalone yaml.
+    snapshot_scenario(created_scenario, action=PUT_ACTION)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    output = result.stdout
+    assert output.strip() == ''
+    assert _differ_line('outdated', 'request', _request_slug(scenario_request)) not in output
+    assert _unsnapshotted_line('request', _request_slug(scenario_request)) not in output
+    assert 'outdated' not in output
+
+  def test_new_scenario_member_shows_scenario_outdated_only(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    record_result = runner.invoke(
+      record, ['--scenario-key', created_scenario.key(), DETERMINISTIC_GET_REQUEST_URL]
+    )
+    assert record_result.exit_code == 0
+    new_member = Request.last()
+    assert new_member.scenario_id
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    output = result.stdout
+    stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
+    assert _differ_line('outdated', 'scenario', stem) in output
+    assert _unsnapshotted_line('request', _request_slug(new_member)) not in output
+    assert _differ_line('outdated', 'request', _request_slug(new_member)) not in output
+    assert 'Unsnapshotted resources:' not in output
+
 
 class TestSnapshotStatusColumnAlignment:
   def test_request_and_scenario_slugs_share_column(
