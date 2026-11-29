@@ -1,8 +1,15 @@
 import io
 import os
+import re
 import sys
 
 from stoobly_agent.app.cli.helpers.diff_scenario_print import print_scenario_diff
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
 
 
 class _FakeScenario:
@@ -17,8 +24,9 @@ class _FakeScenario:
 
 
 class _FakeRequestSnapshot:
-    def __init__(self, uuid, url=""):
+    def __init__(self, uuid, url="", path="/tmp/request_snap.yaml"):
         self.uuid = uuid
+        self.path = path
         self._url = url
 
     def find_resource(self):
@@ -52,6 +60,17 @@ class _FakeSnapshot:
             handler(request_snapshot)
 
 
+def _scenario_header(name="Test2", key="p0.i15489e9e9f874953b3b7352e867979ac"):
+    path = os.path.relpath("/tmp/scenario_snapshot_metadata")
+    return "\n".join(
+        [
+            f"### Scenario {name}",
+            f"--- {path}",
+            f"+++ {key}",
+        ]
+    )
+
+
 def test_scenario_header_plain_name_when_only_description_differs():
     current = _FakeScenario(
         "Test2", "current-desc", "p0.i15489e9e9f874953b3b7352e867979ac"
@@ -70,8 +89,10 @@ def test_scenario_header_plain_name_when_only_description_differs():
     out = buf.getvalue()
     lines = out.splitlines()
     assert lines[0] == "### Scenario Test2"
-    assert lines[1] == "p0.i15489e9e9f874953b3b7352e867979ac"
-    assert lines[2] == os.path.relpath("/tmp/scenario_snapshot_metadata")
+    assert lines[1:3] == [
+        f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}",
+        "+++ p0.i15489e9e9f874953b3b7352e867979ac",
+    ]
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
     assert '"description"' not in out
@@ -95,8 +116,8 @@ def test_name_diff_is_on_first_line_no_description_section():
     assert "Test2" in out
     lines = out.splitlines()
     assert lines[0].startswith("### Scenario ")
-    assert lines[1] == "p0.i15489e9e9f874953b3b7352e867979ac"
-    assert lines[2] == os.path.relpath("/tmp/scenario_snapshot_metadata")
+    assert lines[1] == f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}"
+    assert lines[2] == "+++ p0.i15489e9e9f874953b3b7352e867979ac"
 
 
 def test_name_and_description_diff_shows_description_section_only():
@@ -128,6 +149,7 @@ def test_request_removed_from_scenario_is_shown():
             _FakeRequestSnapshot(
                 "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
                 url="https://example.com/gone",
+                path="/tmp/request_snap.yaml",
             )
         ],
     )
@@ -140,17 +162,12 @@ def test_request_removed_from_scenario_is_shown():
     finally:
         sys.stdout = old
 
-    out = buf.getvalue()
-    header = "\n".join(
-        [
-            "### Scenario Test2",
-            "p0.i15489e9e9f874953b3b7352e867979ac",
-            os.path.relpath("/tmp/scenario_snapshot_metadata"),
-        ]
-    )
+    out = _strip_ansi(buf.getvalue())
+    header = _scenario_header()
     assert header in out
     # One blank line between scenario header and first request — not two.
     assert f"{header}\n\n=== Request https://example.com/gone" in out
     assert f"{header}\n\n\n=== Request" not in out
-    assert "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" in out
-    assert "Request not found" in out
+    # --- = snapshot path, +++ = DB key (missing → Request not found)
+    assert f"--- {os.path.relpath('/tmp/request_snap.yaml')}" in out
+    assert "+++ Request not found" in out
