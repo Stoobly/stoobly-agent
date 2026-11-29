@@ -219,6 +219,24 @@ def _status_code_str(python_response: Any) -> Optional[str]:
   return str(status_code)
 
 
+def emit_labeled_diff(
+  title: str,
+  body: str,
+  *,
+  emit: Callable[[str], None] = print,
+  leading_blank: bool = True,
+) -> None:
+  """
+  Emit a labeled diff section without trailing label whitespace or an extra
+  blank line after the body (diff_strings often ends with a newline; print
+  would otherwise double it).
+  """
+  if leading_blank:
+    emit("")
+  emit(title.rstrip())
+  emit(body.rstrip("\n") if isinstance(body, str) else body)
+
+
 def emit_request_diff(
   analysis: RequestDiffAnalysis,
   *,
@@ -265,9 +283,7 @@ def emit_request_diff(
     )
 
   for title, body in sections:
-    emit("")
-    emit(title)
-    emit(body)
+    emit_labeled_diff(title, body, emit=emit)
 
 
 def print_request_diff(request_snapshot: Any, current_request: Any, *, full: bool = False, emit: bool = True) -> bool:
@@ -290,3 +306,15 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
     emit_request_diff(analysis, full=full, emit=out)
 
   return True
+
+
+__all__ = [
+  'RequestDiffAnalysis',
+  'analyze_request_diff',
+  'display_snapshot_path',
+  'emit_key_and_path',
+  'emit_labeled_diff',
+  'emit_request_diff',
+  'emit_request_diff_header',
+  'print_request_diff',
+]
