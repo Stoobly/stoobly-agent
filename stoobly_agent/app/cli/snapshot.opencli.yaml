@@ -55,6 +55,8 @@ command:
       arguments:
       - name: lifecycle_hooks_path
     - name: no-verify
+  - name: status
+    description: Show snapshots that differ from the DB and DB resources not yet snapshotted.
   - name: apply
     description: Apply snapshots.
     arguments:

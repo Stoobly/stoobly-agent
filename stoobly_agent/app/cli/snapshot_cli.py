@@ -34,6 +34,7 @@ from .helpers.snapshot_iter_service import (
   copy_scenario_snapshots,
 )
 from .helpers.snapshot_persist_service import persist_snapshots
+from .helpers.snapshot_status_service import print_snapshot_status, status_snapshots
 from .helpers.snapshot_update_service import update_snapshots
 
 SNAPSHOT_FORMAT_CHOICES = ['v1', 'v2']
@@ -87,6 +88,15 @@ def update(**kwargs):
       lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
       no_verify=kwargs.get('no_verify', False),
     )
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
+
+@snapshot.command(
+  help="Show snapshots that differ from the DB and DB resources not yet snapshotted.",
+)
+def status(**kwargs):
+  try:
+    print_snapshot_status(status_snapshots())
   except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
     __abort_with_error(e)
 
