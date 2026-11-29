@@ -112,17 +112,11 @@ def print_scenario_diff(
   request_diffs = [
     analysis for _, analysis in request_analyses if analysis and analysis.has_diff
   ]
-  has_request_output = (
-    len(request_diffs) > 0
-    or len(requests_missing_snapshot) > 0
-    or len(request_snapshots_missing_from_scenario) > 0
-    or len(requests_missing_resource) > 0
-  )
 
-  if full or has_request_output:
-    print()
-
+  # Leading blank comes from each section below — do not also blank after the
+  # header, or request blocks get a double gap (header blank + per-item blank).
   if full:
+    print()
     print('~ Description')
     print(diff_strings(str(snapshot_description or ''), str(current_description or '')))
 

@@ -138,7 +138,10 @@ def test_request_removed_from_scenario_is_shown():
         sys.stdout = old
 
     out = buf.getvalue()
-    assert "=== Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac" in out
-    assert "https://example.com/gone" in out
+    header = "=== Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
+    assert header in out
+    # One blank line between scenario header and first request — not two.
+    assert f"{header}\n\n--- Request https://example.com/gone" in out
+    assert f"{header}\n\n\n--- Request" not in out
     assert "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" in out
     assert "Request not found" in out
