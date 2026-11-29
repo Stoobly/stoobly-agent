@@ -70,6 +70,43 @@ command:
       - name: scenario_key
     - name: full
       description: Show full raw diffs.
+  - name: list
+    description: List snapshots.
+    options:
+    - name: resource
+      description: 'Defaults to request.'
+      arguments:
+      - name: resource
+        acceptedValues:
+        - request
+        - scenario
+    - name: format
+      description: Format output.
+      arguments:
+      - name: format
+        acceptedValues:
+        - json
+        - simple
+    - name: pending
+      description: Lists not yet processed snapshots.
+    - name: scenario-key
+      description: Only include snapshots for this scenario (scenario key).
+      arguments:
+      - name: scenario_key
+    - name: search
+      description: Regex pattern to filter snapshots by.
+      arguments:
+      - name: search
+    - name: select
+      description: Select column(s) to display.
+      arguments:
+      - name: select
+    - name: size
+      description: Number of rows to display.
+      arguments:
+      - name: size
+    - name: without-headers
+      description: Disable printing column headers.
   - name: apply
     description: Apply snapshots.
     arguments:

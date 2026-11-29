@@ -4,7 +4,7 @@
 opencli: '0.1'
 info:
   title: stoobly-agent request
-  summary: Manage requests, responses, snapshots, and intercepted request logs
+  summary: Manage requests, responses, and intercepted request logs
   description: |
     CLI contract for the `stoobly-agent request` command group.
     Invoked as `stoobly-agent request <command> …`.
@@ -368,72 +368,6 @@ command:
         description: HTTP status code.
         arguments:
         - name: status
-  - name: snapshot
-    description: Manage request snapshots
-    commands:
-    - name: create
-      description: Create request snapshot(s). Omit key to snapshot all without an existing snapshot.
-      arguments:
-      - name: request_key
-        required: false
-      options:
-      - name: action
-        description: Sets snapshot action.
-        arguments:
-        - name: action
-          acceptedValues:
-          - DELETE
-          - PUT
-      - name: decode
-        description: Toggles whether to decode response body.
-      - name: lifecycle-hooks-path
-        description: Path to lifecycle hooks script.
-        arguments:
-        - name: lifecycle_hooks_path
-      - name: no-verify
-    - name: update
-      description: Update request snapshot(s) that differ from the DB. Omit key to update all that differ.
-      arguments:
-      - name: request_key
-        required: false
-      options:
-      - name: decode
-        description: Toggles whether to decode response body.
-      - name: lifecycle-hooks-path
-        description: Path to lifecycle hooks script.
-        arguments:
-        - name: lifecycle_hooks_path
-      - name: no-verify
-    - name: list
-      description: List request snapshots
-      options:
-      - name: format
-        description: Format output.
-        arguments:
-        - name: format
-          acceptedValues:
-          - json
-          - simple
-      - name: pending
-        description: Lists not yet processed snapshots.
-      - name: scenario-key
-        description: Only include snapshots for this scenario (scenario key).
-        arguments:
-        - name: scenario_key
-      - name: search
-        description: Regex pattern to filter snapshots by.
-        arguments:
-        - name: search
-      - name: select
-        description: Select column(s) to display.
-        arguments:
-        - name: select
-      - name: size
-        description: Number of rows to display.
-        arguments:
-        - name: size
-      - name: without-headers
-        description: Disable printing column headers.
   - name: test
     description: Test a request
     arguments:

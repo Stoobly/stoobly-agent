@@ -9,6 +9,7 @@ stoobly-agent snapshot create [--request-key KEY]... [--scenario-key KEY]... [--
 stoobly-agent snapshot update [--request-key KEY]... [--scenario-key KEY]... [--decode]
 stoobly-agent snapshot status
 stoobly-agent snapshot diff [--request-key KEY]... [--scenario-key KEY]... [--full]
+stoobly-agent snapshot list [--resource request|scenario] ...
 ```
 
 - **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted requests and scenarios that have **no** existing snapshot.

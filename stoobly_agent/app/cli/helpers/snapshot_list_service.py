@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 def snapshot_list_options(func):
-    """Shared Click options for scenario/request snapshot list (same as former `snapshot list`, minus --resource)."""
+    """Shared Click options for `snapshot list` (excluding --resource)."""
 
     decorators = [
         click.option('--format', type=click.Choice(FORMATS), help='Format output.'),
