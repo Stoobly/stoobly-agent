@@ -46,6 +46,52 @@ class TestLogEventCreate:
     assert toks[3] == REQUEST_RESOURCE
     assert isinstance(event.created_at, int)
 
+  def test_hyphenated_slug_path_parses_as_created_at_not_locator(self):
+    """Regression: slug/<uuid> locators must not shift into created_at.
+
+    v2 lines are `uuid timestamp action resource locator`. Parsing them with
+    legacy offsets made toks[4] (the locator) look like created_at and raised:
+    ValueError: invalid literal for int() ... 'GET-dog-api/<uuid>'
+    """
+    locator = 'GET-dog-api/dd643aea-5923-42d1-8dd6-81e3ddeafa7b'
+    line = (
+      '11111111-1111-1111-1111-111111111111 2023-11-14T22:13:20Z PUT request '
+      f'{locator}'
+    )
+
+    for factory in (LogEvent.create, LogEvent):
+      event = factory(line)
+      assert event.resource_uuid == locator
+      assert event.resource_id == 'dd643aea-5923-42d1-8dd6-81e3ddeafa7b'
+      assert event.resource_slug == 'GET-dog-api'
+      assert event.action == PUT_ACTION
+      assert event.resource == REQUEST_RESOURCE
+      assert event.created_at == 1700000000000
+
+  def test_legacy_order_hyphenated_slug_still_parses(self):
+    locator = 'GET-dog-api/dd643aea-5923-42d1-8dd6-81e3ddeafa7b'
+    line = (
+      f'11111111-1111-1111-1111-111111111111 request {locator} '
+      f'{PUT_ACTION} 1700000000000'
+    )
+    event = LogEvent.create(line)
+    assert isinstance(event, LogEventV2)
+    assert event.resource_uuid == locator
+    assert event.created_at == 1700000000000
+
+  def test_legacy_order_spaced_scenario_name_joins_locator(self):
+    locator = 'My Cool Flow/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+    line = (
+      f'11111111-1111-1111-1111-111111111111 scenario {locator} '
+      f'{PUT_ACTION} 1700000000000'
+    )
+    event = LogEvent.create(line)
+    assert isinstance(event, LogEventV2)
+    assert event.resource_uuid == locator
+    assert event.resource_id == 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+    assert event.resource_slug == 'My Cool Flow'
+    assert event.created_at == 1700000000000
+
   def test_scenario_name_with_spaces_is_v2(self):
     locator = 'My Scenario/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     line = LogEventV2.serialize(SCENARIO_RESOURCE, locator, PUT_ACTION)

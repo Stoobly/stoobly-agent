@@ -81,22 +81,78 @@ class LogEvent():
 
   @classmethod
   def _parse_fields(cls, toks, line: str) -> _ParsedFields:
-    """Default / legacy: `uuid resource locator action [timestamp]`."""
+    """Parse history tokens.
+
+    Supports:
+    - v2 order: `uuid timestamp action resource resource_id`
+      (resource_id last so names/slugs may contain spaces; slugs often
+      contain hyphens and `slug/<uuid>` locators contain slashes)
+    - legacy order: `uuid resource locator action [timestamp]`
+      (locator may span multiple tokens when it contains spaces)
+    """
+    if cls._is_v2_field_order(toks):
+      return cls._parse_v2_fields(toks, line)
+    return cls._parse_legacy_fields(toks, line)
+
+  @classmethod
+  def _parse_v2_fields(cls, toks, line: str) -> _ParsedFields:
+    """Parse `uuid timestamp action resource resource_id`."""
+    event_uuid = toks[0]
+    try:
+      created_at = _parse_history_timestamp(toks[1])
+    except ValueError as e:
+      raise MalformedLogEventError(
+        line,
+        f"created_at must be an ISO-8601 or integer timestamp, got {toks[1]!r}",
+      ) from e
+    action = toks[2]
+    resource = toks[3]
+    resource_uuid = COLUMN_DELIMITTER.join(toks[4:])
+    if not resource_uuid:
+      raise MalformedLogEventError(line, "missing resource id")
+    return event_uuid, resource, resource_uuid, action, created_at
+
+  @classmethod
+  def _parse_legacy_fields(cls, toks, line: str) -> _ParsedFields:
+    """Parse `uuid resource locator action [timestamp]`.
+
+    Locator is everything between resource and action so spaced names
+    (and `name/<uuid>` / `slug/<uuid>` forms) do not shift created_at.
+    """
     event_uuid = toks[0]
     resource = toks[1]
-    resource_uuid = toks[2]
-    action = toks[3]
 
-    if len(toks) > 4:
+    if len(toks) >= 5 and toks[-2] in _ACTIONS:
+      action = toks[-2]
+      resource_uuid = COLUMN_DELIMITTER.join(toks[2:-2])
       try:
-        created_at = int(toks[4])
+        created_at = int(toks[-1])
       except ValueError as e:
         raise MalformedLogEventError(
           line,
-          f"created_at must be an integer timestamp, got {toks[4]!r}",
+          f"created_at must be an integer timestamp, got {toks[-1]!r}",
         ) from e
-    else:
+    elif toks[-1] in _ACTIONS:
+      action = toks[-1]
+      resource_uuid = COLUMN_DELIMITTER.join(toks[2:-1])
       created_at = None
+    else:
+      # Classic fixed offsets (may raise below if created_at is present but bad)
+      resource_uuid = toks[2]
+      action = toks[3]
+      if len(toks) > 4:
+        try:
+          created_at = int(toks[4])
+        except ValueError as e:
+          raise MalformedLogEventError(
+            line,
+            f"created_at must be an integer timestamp, got {toks[4]!r}",
+          ) from e
+      else:
+        created_at = None
+
+    if not resource_uuid:
+      raise MalformedLogEventError(line, "missing resource id")
 
     return event_uuid, resource, resource_uuid, action, created_at
 
@@ -108,6 +164,17 @@ class LogEvent():
       and toks[2] in _ACTIONS
       and toks[3] in _RESOURCES
     )
+
+  @classmethod
+  def _legacy_locator_from_toks(cls, toks) -> str:
+    """Recover the locator token(s) from a legacy-ordered line."""
+    if len(toks) < 4:
+      return ''
+    if len(toks) >= 5 and toks[-2] in _ACTIONS:
+      return COLUMN_DELIMITTER.join(toks[2:-2])
+    if toks[-1] in _ACTIONS:
+      return COLUMN_DELIMITTER.join(toks[2:-1])
+    return toks[2]
 
   @classmethod
   def _resolve_event_class(cls, format: int = None, data_dir: DataDir = None) -> Type['LogEvent']:
@@ -122,8 +189,8 @@ class LogEvent():
     if cls._is_v2_field_order(toks):
       return LogEventV2(event)
 
-    resource_uuid = toks[2] if len(toks) > 2 else ''
-    if '/' in resource_uuid:
+    # Legacy order: locator may include spaces, so '/' might not be toks[2]
+    if '/' in cls._legacy_locator_from_toks(toks):
       return LogEventV2(event)
     return LogEventV1(event)
 
@@ -334,27 +401,6 @@ class LogEventV2(LogEvent):
   """
 
   FORMAT = FORMAT_V2
-
-  @classmethod
-  def _parse_fields(cls, toks, line: str) -> _ParsedFields:
-    if cls._is_v2_field_order(toks):
-      event_uuid = toks[0]
-      try:
-        created_at = _parse_history_timestamp(toks[1])
-      except ValueError as e:
-        raise MalformedLogEventError(
-          line,
-          f"created_at must be an ISO-8601 or integer timestamp, got {toks[1]!r}",
-        ) from e
-      action = toks[2]
-      resource = toks[3]
-      resource_uuid = COLUMN_DELIMITTER.join(toks[4:])
-      if not resource_uuid:
-        raise MalformedLogEventError(line, "missing resource id")
-      return event_uuid, resource, resource_uuid, action, created_at
-
-    # Legacy v2 lines still routed here by create()
-    return super()._parse_fields(toks, line)
 
   @classmethod
   def format_line(
