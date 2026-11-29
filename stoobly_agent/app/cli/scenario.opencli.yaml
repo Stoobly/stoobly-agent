@@ -4,7 +4,7 @@
 opencli: '0.1'
 info:
   title: stoobly-agent scenario
-  summary: Manage scenarios and scenario snapshots
+  summary: Manage scenarios
   description: |
     CLI contract for the `stoobly-agent scenario` command group.
     Invoked as `stoobly-agent scenario <command> …`.
@@ -203,17 +203,6 @@ command:
       - name: select
     - name: without-headers
       description: Disable printing column headers.
-  - name: snapshot
-    description: Manage scenario snapshots
-    commands:
-    - name: reset
-      description: Reset a scenario to its snapshot state
-      arguments:
-      - name: scenario_key
-        required: true
-      options:
-      - name: force
-        description: Toggles whether resources are hard deleted.
   - name: test
     description: Replay and test a scenario
     arguments:

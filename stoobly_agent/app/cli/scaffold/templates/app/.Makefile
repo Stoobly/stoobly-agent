@@ -147,13 +147,13 @@ scenario/overwrite:
 # Overwrite a scenario
 	@export EXEC_COMMAND=scenario/.overwrite EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
-snapshot/reset:
-# Resets a scenario to its last snapshot
-	@export EXEC_COMMAND=scenario/.reset EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
-	$(stoobly_exec)
 snapshot/create:
 # Create snapshot files
 	@export EXEC_COMMAND=snapshot/.create EXEC_OPTIONS="$(options)" && \
+	$(stoobly_exec)
+snapshot/reset:
+# Reset snapshot files
+	@export EXEC_COMMAND=snapshot/.reset EXEC_OPTIONS="$(options)" EXEC_ARGS="$(key)" && \
 	$(stoobly_exec)
 snapshot/update:
 # Update snapshot files
