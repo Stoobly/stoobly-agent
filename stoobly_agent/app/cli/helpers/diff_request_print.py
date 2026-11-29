@@ -40,7 +40,7 @@ def emit_request_diff_header(
   status_code: Optional[str] = None,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Shared layout: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key."""
+  """Shared layout: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path."""
   request_parts = [part for part in (method, url_line, status_code) if part]
   emit(f"=== Request {' '.join(request_parts)}".rstrip())
   emit_key_and_path(request_key, display_snapshot_path(snapshot_path), emit=emit)
@@ -52,9 +52,9 @@ def emit_key_and_path(
   *,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Emit --- snapshot path (old) and +++ DB key (new)."""
-  emit(f"--- {path}")
-  emit(f"+++ {key}")
+  """Emit --- resource key and +++ snapshot path."""
+  emit(f"--- {key}")
+  emit(f"+++ {path}")
 
 
 def display_snapshot_path(snapshot_path: str) -> str:
@@ -290,7 +290,7 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
   """
   Print diffs for a single request, returning True if any diffs were printed.
   Follows formatting used by scenario diffs:
-    - Header: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key
+    - Header: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path
     - When full=True: ~ Request headers / ~ Request body / ~ Response headers / ~ Response body with unified diffs
   Snapshot is treated as previous, current as next.
   """

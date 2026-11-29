@@ -101,7 +101,7 @@ def print_scenario_diff(
   except Exception:
     scenario_key_str = snapshot.uuid
 
-  # Title: name, then --- snapshot path and +++ DB key.
+  # Title: name, then --- resource key and +++ snapshot path.
   print('### Scenario ', end='')
   if name_differs:
     name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
