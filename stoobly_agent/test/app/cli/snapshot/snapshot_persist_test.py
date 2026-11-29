@@ -54,6 +54,12 @@ class TestPersist():
       assert len(log.events) == 1
       assert log.events[0].uuid == put_event.uuid
 
+    def test_it_prints_no_snapshots_summary(self, runner: CliRunner, put_event: LogEvent):
+      persist_result = runner.invoke(snapshot, ['persist'])
+      assert persist_result.exit_code == 0
+      assert persist_result.stdout.strip() == 'No snapshots to persist.'
+      assert put_event.snapshot().path not in persist_result.stdout
+
   class TestEventColumns():
 
     @pytest.fixture(scope='class')
@@ -80,11 +86,16 @@ class TestPersist():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def updated_event(cls, runner: CliRunner, put_event: LogEvent):
+    def persist_result(cls, runner: CliRunner, put_event: LogEvent):
       time.sleep(1) # Simulate update at different time
 
-      persist_result = runner.invoke(snapshot, ['persist'])
-      assert persist_result.exit_code == 0
+      result = runner.invoke(snapshot, ['persist'])
+      assert result.exit_code == 0
+      return result
+
+    @pytest.fixture(autouse=True, scope='class')
+    @classmethod
+    def updated_event(cls, persist_result):
       log = Log()
       events = log.events
       assert len(events) == 2
@@ -104,6 +115,12 @@ class TestPersist():
 
     def test_it_has_different_created_at(self, updated_event: LogEvent, put_event: LogEvent):
       assert updated_event.created_at != put_event.created_at
+
+    def test_it_prints_result_summary_and_apply_tip(self, persist_result, put_event: LogEvent):
+      output = persist_result.stdout
+      assert 'Persisted 1 request(s) and 0 scenario(s).' in output
+      assert 'stoobly-agent snapshot apply' in output
+      assert put_event.snapshot().path not in output
 
   class TestVerifyOption():
 
@@ -187,19 +204,23 @@ class TestPersist():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def persisted_event(cls, runner: CliRunner, put_event: LogEvent):
+    def persist_result(cls, runner: CliRunner, put_event: LogEvent):
       time.sleep(1) # Simulate update at different time
 
       current_dir = os.path.dirname(os.path.abspath(__file__))
       lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_persist.py')
 
-      persist_result = runner.invoke(
+      result = runner.invoke(
         snapshot,
         ['persist', '--lifecycle-hooks-path', lifecycle_hooks_path],
         catch_exceptions=False,
       )
-      assert persist_result.exit_code == 0
+      assert result.exit_code == 0
+      return result
 
+    @pytest.fixture(autouse=True, scope='class')
+    @classmethod
+    def persisted_event(cls, persist_result, put_event: LogEvent):
       log = Log()
       events = log.events
       assert len(events) == 2
@@ -239,6 +260,12 @@ class TestPersist():
     def test_it_persists_response(self, persisted_request: Request):
       python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
+
+    def test_it_prints_result_summary_and_apply_tip(self, persist_result, put_event: LogEvent):
+      output = persist_result.stdout
+      assert 'Persisted 1 request(s) and 0 scenario(s).' in output
+      assert 'stoobly-agent snapshot apply' in output
+      assert put_event.snapshot().path not in output
 
   class TestWithLifecycleHooksAndScenario():
 
@@ -285,7 +312,7 @@ class TestPersist():
 
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
-    def persisted_events(
+    def persist_result(
       cls, runner: CliRunner, put_event: LogEvent, put_event_two: LogEvent, created_scenario: Scenario
     ):
       time.sleep(1) # Simulate update at different time
@@ -294,11 +321,15 @@ class TestPersist():
       lifecycle_hooks_path = os.path.join(current_dir, 'lifecycle_hooks_persist.py')
 
       # Persist walks all request snapshots first, then scenario metadata
-      persist_result = runner.invoke(snapshot,
+      result = runner.invoke(snapshot,
         ['persist', '--lifecycle-hooks-path', lifecycle_hooks_path]
       )
-      assert persist_result.exit_code == 0
+      assert result.exit_code == 0
+      return result
 
+    @pytest.fixture(autouse=True, scope='class')
+    @classmethod
+    def persisted_events(cls, persist_result, put_event: LogEvent, put_event_two: LogEvent):
       log = Log()
       events = log.events
 
@@ -349,3 +380,12 @@ class TestPersist():
     def test_it_persists_response(self, persisted_request: Request):
       python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
+
+    def test_it_prints_result_summary_and_apply_tip(
+      self, persist_result, put_event: LogEvent, put_event_two: LogEvent
+    ):
+      output = persist_result.stdout
+      assert 'Persisted 1 request(s) and 1 scenario(s).' in output
+      assert 'stoobly-agent snapshot apply' in output
+      assert put_event.snapshot().metadata_path not in output
+      assert put_event_two.snapshot().path not in output

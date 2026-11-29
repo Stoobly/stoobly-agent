@@ -10,8 +10,8 @@ from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
 from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
-  _apply_print,
   _apply_snapshot_persist_hook,
+  _build_snapshot_persists,
   _commit_snapshot_persist,
   _load_snapshot_persist_hook,
   _verify_request,
@@ -36,31 +36,53 @@ def persist_snapshots(
 
   For each resource: optional verify, lifecycle hook, commit dirty state, then
   append a PUT history event only when the snapshot differs from the DB.
+
+  Prints a result summary (counts of persisted resources) and recommends
+  `snapshot apply` when anything was persisted.
   """
   log = Log()
   snapshot_persist_hook = None
   if lifecycle_hooks_path:
     snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
 
+  requests_persisted = 0
+  scenarios_persisted = 0
+
   def _on_request(snapshot: RequestSnapshot, event: LogEvent):
-    _persist_request_snapshot(
+    nonlocal requests_persisted
+    if _persist_request_snapshot(
       snapshot,
       event,
       log=log,
       snapshot_persist_hook=snapshot_persist_hook,
       no_verify=no_verify,
-    )
+    ):
+      requests_persisted += 1
 
   def _on_scenario(snapshot: ScenarioSnapshot, event: LogEvent):
-    _persist_scenario_snapshot(
+    nonlocal scenarios_persisted
+    if _persist_scenario_snapshot(
       snapshot,
       event,
       log=log,
       snapshot_persist_hook=snapshot_persist_hook,
       no_verify=no_verify,
-    )
+    ):
+      scenarios_persisted += 1
 
   iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  _print_persist_summary(requests_persisted, scenarios_persisted)
+
+
+def _print_persist_summary(requests_persisted: int, scenarios_persisted: int):
+  if requests_persisted == 0 and scenarios_persisted == 0:
+    print('No snapshots to persist.')
+    return
+
+  print(
+    f"Persisted {requests_persisted} request(s) and {scenarios_persisted} scenario(s)."
+  )
+  print('  (use "stoobly-agent snapshot apply" to apply changes to the DB)')
 
 
 def _persist_request_snapshot(
@@ -70,20 +92,23 @@ def _persist_request_snapshot(
   log: Log,
   snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
-):
+) -> bool:
   if not no_verify:
     _verify_request(snapshot)
 
   persists = _run_hooks([(snapshot, event)], snapshot_persist_hook)
   snapshot_persist = persists.get(snapshot.uuid)
   if not snapshot_persist or snapshot_persist.skip:
-    return
+    return False
 
   if snapshot_persist.dirty:
     _commit_snapshot_persist(snapshot_persist)
 
   if request_snapshot_has_diff(snapshot):
     log.append(str(event.duplicate_as_put()))
+    return True
+
+  return False
 
 
 def _persist_scenario_snapshot(
@@ -93,7 +118,7 @@ def _persist_scenario_snapshot(
   log: Log,
   snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
-):
+) -> bool:
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
   updated_embeds: Dict = {}
 
@@ -126,6 +151,9 @@ def _persist_scenario_snapshot(
 
   if scenario_snapshot_has_diff(scenario_snapshot):
     log.append(str(event.duplicate_as_put()))
+    return True
+
+  return False
 
 
 def _run_hooks(
@@ -133,7 +161,7 @@ def _run_hooks(
   snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
 ) -> Dict[str, SnapshotPersist]:
   if not snapshot_persist_hook:
-    return _apply_print(request_snapshots)
+    return _build_snapshot_persists(request_snapshots)
   return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
 
