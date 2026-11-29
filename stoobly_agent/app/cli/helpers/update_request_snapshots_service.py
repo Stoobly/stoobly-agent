@@ -98,6 +98,10 @@ def update_request_snapshots(
     # Process request snapshots (for both request and scenario snapshots)
     if not lifecycle_hooks_path:
         snapshot_persists = _apply_print(request_snapshots)
+        # Scenario create/update: snapshot requests (verify above) but print the
+        # scenario metadata path once — not each embedded request path.
+        if scenario_snapshot and scenario_snapshot.metadata_path:
+            print(scenario_snapshot.metadata_path)
     else:
         snapshot_persists = _apply_lifecycle_hooks(
             request_snapshots,
@@ -181,11 +185,17 @@ def _apply_lifecycle_hooks(
     return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
 
 def _apply_print(request_snapshots: List[Tuple[RequestSnapshot, LogEvent]]):
+    """Build SnapshotPersist map; print standalone request paths only.
+
+    Scenario-contained requests are still snapshotted/verified by the caller,
+    but their paths are not printed (they have no standalone yaml to show).
+    """
     snapshot_persists: Dict[str, SnapshotPersist] = {}
 
-    """Print the path to each request snapshot."""
     for request_snapshot, event in request_snapshots:
         snapshot_persists[request_snapshot.uuid] = SnapshotPersist(request_snapshot, event)
+        if event.is_scenario():
+            continue
         print(request_snapshot.path)
 
     return snapshot_persists

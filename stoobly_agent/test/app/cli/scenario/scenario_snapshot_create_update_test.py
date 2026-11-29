@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from click.testing import CliRunner
 
@@ -5,6 +7,7 @@ from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION
+from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.cli import record
 from stoobly_agent.lib.orm.request import Request
@@ -46,10 +49,17 @@ class TestScenarioSnapshotCreateWithoutKey:
 
     result = runner.invoke(snapshot, ['create'])
     assert result.exit_code == 0, result.output
-    assert result.stdout.strip() != ''
 
     scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
     assert scenario_snapshot.exists
+    # Prints scenario metadata path, not embedded request paths.
+    assert scenario_snapshot.metadata_path in result.stdout
+    assert recorded_request.uuid not in result.stdout
+
+    # Scenario members are embedded — no standalone request yaml / history.
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    assert request_snapshot.exists
+    assert not (request_snapshot.path and os.path.isfile(request_snapshot.path))
 
   def test_create_without_key_skips_already_snapshotted(
     self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
@@ -66,6 +76,38 @@ class TestScenarioSnapshotCreateWithoutKey:
 
     log = Log()
     assert len(log.raw_events) == before
+
+  def test_create_without_key_does_not_snapshot_scenario_request_standalone(
+    self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
+  ):
+    log = Log()
+    before = len(log.raw_events)
+
+    result = runner.invoke(snapshot, ['create'])
+    assert result.exit_code == 0, result.output
+
+    log = Log()
+    # One scenario PUT only — not a standalone request PUT for the member.
+    assert len(log.raw_events) == before + 1
+    assert log.events[-1].is_scenario()
+    assert log.events[-1].resource_id == created_scenario.uuid
+
+
+class TestScenarioSnapshotCreateWithKey:
+  def test_create_snapshots_without_printing_request_path(
+    self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
+  ):
+    result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert result.exit_code == 0, result.output
+
+    scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
+    assert scenario_snapshot.exists
+    assert scenario_snapshot.metadata_path in result.stdout
+    assert recorded_request.uuid not in result.stdout
+
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    assert request_snapshot.exists
+    assert not (request_snapshot.path and os.path.isfile(request_snapshot.path))
 
 
 class TestScenarioSnapshotUpdate:
