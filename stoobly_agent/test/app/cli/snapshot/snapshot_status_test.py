@@ -265,6 +265,85 @@ class TestSnapshotStatusDiffers:
     ) not in output
     assert 'Unsnapshotted resources:' not in output
 
+  def test_outdated_request_after_snapshot_file_edit(self, runner: CliRunner, recorded_request: Request):
+    """Editing a standalone request yaml on disk must surface as outdated."""
+    import yaml
+
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    assert snap.exists and snap.path
+    with open(snap.path) as fp:
+      data = yaml.safe_load(fp)
+    data['response']['status'] = 418
+    with open(snap.path, 'w') as fp:
+      yaml.safe_dump(data, fp)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    locator = snap.slug or _request_slug(recorded_request)
+    assert _differ_line('outdated', 'request', recorded_request.key(), locator) in result.stdout
+
+  def test_outdated_scenario_after_embed_file_edit(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """Editing scenario YAML embed content on disk must surface as outdated."""
+    import yaml
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    snap = ScenarioSnapshot.create(created_scenario.uuid)
+    assert snap.exists and snap.metadata_path
+    with open(snap.metadata_path) as fp:
+      meta = yaml.safe_load(fp)
+    requests_field = meta.get('requests') or {}
+    assert requests_field
+    member_uuid = next(iter(requests_field))
+    requests_field[member_uuid]['response']['status'] = 418
+    with open(snap.metadata_path, 'w') as fp:
+      yaml.safe_dump(meta, fp)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    stem = _scenario_snapshot_stem(snap)
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
+    # Scenario members stay scenario-scoped (not request differs).
+    assert _differ_line(
+      'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
+    ) not in result.stdout
+
+  def test_outdated_scenario_after_member_standalone_file_edit(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """Regression (#925): on-disk member uuid.yaml edits must not be ignored."""
+    import yaml
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
+    with open(scenario_snap.metadata_path) as fp:
+      meta = yaml.safe_load(fp)
+    entry = meta['requests'][scenario_request.uuid]
+    divergent = yaml.safe_load(yaml.safe_dump(entry))
+    divergent['response']['status'] = 418
+
+    member_snap = RequestSnapshot.create(scenario_request.uuid)
+    assert member_snap.path
+    os.makedirs(os.path.dirname(member_snap.path), exist_ok=True)
+    with open(member_snap.path, 'w') as fp:
+      yaml.safe_dump(divergent, fp)
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    stem = _scenario_snapshot_stem(scenario_snap)
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
+    assert _differ_line(
+      'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
+    ) not in result.stdout
+
 
 class TestSnapshotStatusColumnAlignment:
   def test_request_and_scenario_slugs_share_column(
