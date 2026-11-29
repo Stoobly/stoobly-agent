@@ -82,9 +82,8 @@ class TestCliSubcommandsLoad:
         ['snapshot', 'update'],
         ['snapshot', 'diff'],
         ['request', 'snapshot', 'list'],
-        ['request', 'snapshot', 'reset'],
         ['scenario', 'snapshot', 'list'],
-        ['scenario', 'snapshot', 'reset'],
+        ['snapshot', 'reset'],
     ]
 
     @pytest.mark.parametrize('command', SUBCOMMANDS)

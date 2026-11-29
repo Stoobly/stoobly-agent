@@ -12,7 +12,7 @@ from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 from stoobly_agent.app.models.import_ import IMPORT_FORMATS, HAR_FORMAT
 
 from .handlers.scenario_cli_handler import (
-    create_handler, delete_handler, import_handler, list_handler, replay_handler, reset_handler, show_handler, test_handler, update_handler
+    create_handler, delete_handler, import_handler, list_handler, replay_handler, show_handler, test_handler, update_handler
 )
 from .helpers.feature_flags import is_local as feature_is_local, is_remote as feature_is_remote
 from .helpers.validations import *
@@ -143,15 +143,6 @@ if is_local:
     @click.pass_context
     def snapshot(ctx):
         pass
-
-    @snapshot.command(
-        name='reset',
-        help="Reset a scenario to its snapshot state"
-    )
-    @click.option('--force', default=False, is_flag=True, help="Toggles whether resources are hard deleted.")
-    @click.argument('scenario_key')
-    def reset(**kwargs):
-        reset_handler(kwargs)
 
     @snapshot.command(
         name='list',
