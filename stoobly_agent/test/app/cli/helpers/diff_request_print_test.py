@@ -193,11 +193,14 @@ def test_method_diff_printed_when_full(monkeypatch):
 
     assert any_diffs is True
     assert "~ Method" not in out
-    request_line = _strip_ansi(out.splitlines()[0])
+    lines = out.splitlines()
+    request_line = _strip_ansi(lines[0])
     assert request_line.startswith("=== Request ")
     assert "GET" in request_line
     assert "POST" in request_line
     assert "http://u" in request_line
+    assert lines[1] == "p0.i00000000000000000000000000000000"
+    assert lines[2] == os.path.relpath("/tmp/snap")
 
 
 def test_method_only_diff_detected_without_full(monkeypatch):
@@ -230,14 +233,15 @@ def test_method_only_diff_detected_without_full(monkeypatch):
     assert any_diffs is True
     assert "~ Snapshot Path" not in out
     assert "~ Method" not in out
-    # Absolute snapshot path is printed relative, directly under the request line
+    # Header: request line, then key, then relative snapshot path
     lines = out.splitlines()
     request_line = _strip_ansi(lines[0])
     assert request_line.startswith("=== Request ")
     assert "http://u" in request_line
     assert "GET" in request_line
     assert "PUT" in request_line
-    assert lines[1] == os.path.relpath("/tmp/snap")
+    assert lines[1] == "p0.i00000000000000000000000000000000"
+    assert lines[2] == os.path.relpath("/tmp/snap")
 
 
 def test_url_diff_sets_any_diffs_true_and_prints(monkeypatch):
@@ -269,8 +273,11 @@ def test_url_diff_sets_any_diffs_true_and_prints(monkeypatch):
     out = buf.getvalue()
 
     assert any_diffs is True
-    assert out.splitlines()[0].startswith("=== Request ")
-    assert "http://b" in out.splitlines()[0]
+    lines = out.splitlines()
+    assert lines[0].startswith("=== Request ")
+    assert "http://b" in lines[0]
+    assert lines[1] == "p0.i00000000000000000000000000000000"
+    assert lines[2] == os.path.relpath("/tmp/snap")
     assert "~ Snapshot Path" not in out
 
 

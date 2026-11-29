@@ -4,6 +4,7 @@ import sys
 
 from stoobly_agent.app.cli.helpers.diff_request_print import (
   analyze_request_diff,
+  display_snapshot_path,
   emit_request_diff,
   emit_request_diff_header,
 )
@@ -98,16 +99,17 @@ def print_scenario_diff(
   except Exception:
     scenario_key_str = snapshot.uuid
 
-  # Title line: inline colored diff for the scenario name when it changed; avoid repeating name in JSON below.
+  # Title: name on line 1, key on line 2, relative snapshot path on line 3.
   print('### Scenario ', end='')
   if name_differs:
     name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
     if '\n' in name_diff_text:
       name_diff_text = name_diff_text.replace('\n', ' ')
-    print(name_diff_text, end='')
+    print(name_diff_text)
   else:
-    print(current_name or snapshot_name or '', end='')
-  print(f' {scenario_key_str}')
+    print(current_name or snapshot_name or '')
+  print(scenario_key_str)
+  print(display_snapshot_path(snapshot.metadata_path or ''))
 
   request_diffs = [
     analysis for _, analysis in request_analyses if analysis and analysis.has_diff

@@ -1,4 +1,5 @@
 import io
+import os
 import sys
 
 from stoobly_agent.app.cli.helpers.diff_scenario_print import print_scenario_diff
@@ -67,11 +68,12 @@ def test_scenario_header_plain_name_when_only_description_differs():
         sys.stdout = old
 
     out = buf.getvalue()
-    first_line = out.split("\n", 1)[0]
-    assert first_line == "### Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
+    lines = out.splitlines()
+    assert lines[0] == "### Scenario Test2"
+    assert lines[1] == "p0.i15489e9e9f874953b3b7352e867979ac"
+    assert lines[2] == os.path.relpath("/tmp/scenario_snapshot_metadata")
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
-    assert "/tmp/scenario_snapshot_metadata" not in out
     assert '"description"' not in out
 
 
@@ -91,9 +93,10 @@ def test_name_diff_is_on_first_line_no_description_section():
     assert "~ Description" not in out
     assert "OldName" in out
     assert "Test2" in out
-    first_line = out.split("\n", 1)[0]
-    assert first_line.startswith("### Scenario ")
-    assert first_line.endswith(" p0.i15489e9e9f874953b3b7352e867979ac")
+    lines = out.splitlines()
+    assert lines[0].startswith("### Scenario ")
+    assert lines[1] == "p0.i15489e9e9f874953b3b7352e867979ac"
+    assert lines[2] == os.path.relpath("/tmp/scenario_snapshot_metadata")
 
 
 def test_name_and_description_diff_shows_description_section_only():
@@ -111,7 +114,7 @@ def test_name_and_description_diff_shows_description_section_only():
     out = buf.getvalue()
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
-    assert "/tmp/scenario_snapshot_metadata" not in out
+    assert os.path.relpath("/tmp/scenario_snapshot_metadata") in out
 
 
 def test_request_removed_from_scenario_is_shown():
@@ -138,7 +141,13 @@ def test_request_removed_from_scenario_is_shown():
         sys.stdout = old
 
     out = buf.getvalue()
-    header = "### Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
+    header = "\n".join(
+        [
+            "### Scenario Test2",
+            "p0.i15489e9e9f874953b3b7352e867979ac",
+            os.path.relpath("/tmp/scenario_snapshot_metadata"),
+        ]
+    )
     assert header in out
     # One blank line between scenario header and first request — not two.
     assert f"{header}\n\n=== Request https://example.com/gone" in out
