@@ -7,7 +7,6 @@ from stoobly_agent.app.cli.helpers.handle_test_service import SessionContext, ex
 from stoobly_agent.app.cli.helpers.print_service import print_scenarios, select_print_options
 from stoobly_agent.app.cli.helpers.test_facade import TestFacade
 from stoobly_agent.app.cli.helpers.context import ReplayContext
-from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import alias_resolve_strategy, env_vars
 from stoobly_agent.lib.logger import Logger
@@ -151,18 +150,6 @@ def replay_handler(kwargs):
   scenario.replay(kwargs.get('key'), kwargs)
 
   print_session(session)
-
-def reset_handler(kwargs):
-  scenario_key = kwargs['scenario_key']
-  _scenario_key = validate_scenario_key(scenario_key)
-
-  apply_service = Apply(force=kwargs['force']).with_logger(print)
-  resetted = apply_service.scenario(_scenario_key.id)
-
-  if not resetted:
-    print('Successfully reset the scenario!')
-  else:
-    print('Could not reset the scenario.')
 
 def show_handler(kwargs):
   print_options = select_print_options(kwargs)

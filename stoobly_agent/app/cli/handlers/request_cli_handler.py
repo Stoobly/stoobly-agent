@@ -13,7 +13,6 @@ from stoobly_agent.app.cli.helpers.handle_test_service import SessionContext, ex
 from stoobly_agent.app.cli.helpers.test_facade import TestFacade
 from stoobly_agent.app.models.adapters.raw_http_request_adapter import RawHttpRequestAdapter
 from stoobly_agent.app.models.adapters.raw_http_response_adapter import RawHttpResponseAdapter
-from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.app.proxy.replay.body_parser_service import decode_response
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import alias_resolve_strategy, env_vars
@@ -359,18 +358,6 @@ def replay_handler(kwargs):
   __replay(request.replay, kwargs)
 
   print_session(session)
-
-def reset_handler(kwargs):
-  request_key = kwargs['request_key']
-  _request_key = validate_request_key(request_key)
-
-  apply_service = Apply(force=kwargs['force']).with_logger(print)
-  resetted = apply_service.request(_request_key.id)
-
-  if not resetted:
-    print('Successfully reset the request!')
-  else:
-    print('Could not reset the request.')
 
 def test_handler(kwargs: RequestTestOptions):
   os.environ[env_vars.LOG_LEVEL] = kwargs['log_level']

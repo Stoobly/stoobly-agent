@@ -2,7 +2,6 @@ import pytest
 
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.request_cli import request
 from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.cli import record
@@ -155,4 +154,65 @@ class TestSnapshotResetHard():
     restored = Scenario.find_by(uuid=primary_scenario.uuid)
     assert restored is not None
     assert len(restored.requests) == 2
+
+class TestSnapshotResetRequestKey():
+  @pytest.fixture(scope='class')
+  @classmethod
+  def recorded_request(cls, runner: CliRunner):
+    record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+    assert record_result.exit_code == 0
+    return Request.last()
+
+  @pytest.fixture(scope='class', autouse=True)
+  @classmethod
+  def snapshot_result(cls, runner: CliRunner, recorded_request: Request):
+    snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert snapshot_result.exit_code == 0
+    return snapshot_result
+
+  def test_it_resets(self, runner: CliRunner, recorded_request: Request):
+    original_path = recorded_request.path
+    recorded_request.update(path='/test')
+
+    result = runner.invoke(snapshot, ['reset', '--request-key', recorded_request.key()])
+    assert result.exit_code == 0
+
+    _request = Request.find(recorded_request.id)
+    assert _request.path == original_path
+
+class TestSnapshotResetScenarioKey():
+  @pytest.fixture(scope='class')
+  @classmethod
+  def created_scenario(cls, runner: CliRunner):
+    create_result = runner.invoke(scenario, ['create', 'test-keyed'])
+    assert create_result.exit_code == 0
+    return Scenario.last()
+
+  @pytest.fixture(scope='class', autouse=True)
+  @classmethod
+  def recorded_requests(cls, runner: CliRunner, created_scenario: Scenario):
+    record_result = runner.invoke(record, ['--scenario-key', created_scenario.key(), DETERMINISTIC_GET_REQUEST_URL])
+    assert record_result.exit_code == 0
+    record_result = runner.invoke(record, ['--scenario-key', created_scenario.key(), NON_DETERMINISTIC_GET_REQUEST_URL])
+    assert record_result.exit_code == 0
+    return created_scenario.requests
+
+  @pytest.fixture(scope='class', autouse=True)
+  @classmethod
+  def snapshot_result(cls, runner: CliRunner, created_scenario: Scenario):
+    snapshot_result = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert snapshot_result.exit_code == 0
+    return snapshot_result
+
+  def test_it_resets(self, runner: CliRunner, created_scenario: Scenario):
+    requests = created_scenario.requests
+    assert len(requests) == 2
+
+    requests[1].delete()
+
+    result = runner.invoke(snapshot, ['reset', '--scenario-key', created_scenario.key()])
+    assert result.exit_code == 0
+
+    requests = Scenario.find(created_scenario.id).requests
+    assert len(requests) == 2
 

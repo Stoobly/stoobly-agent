@@ -434,14 +434,6 @@ command:
         - name: size
       - name: without-headers
         description: Disable printing column headers.
-    - name: reset
-      description: Reset a request to its snapshot state
-      arguments:
-      - name: request_key
-        required: true
-      options:
-      - name: force
-        description: Toggles whether request are hard deleted.
   - name: test
     description: Test a request
     arguments:
