@@ -6,6 +6,7 @@ from stoobly_agent.app.cli.helpers.diff_request_print import (
   analyze_request_diff,
   display_snapshot_path,
   emit_key_and_path,
+  emit_labeled_diff,
   emit_request_diff,
   emit_request_diff_header,
 )
@@ -100,7 +101,7 @@ def print_scenario_diff(
   except Exception:
     scenario_key_str = snapshot.uuid
 
-  # Title: name, then --- snapshot path and +++ DB key.
+  # Title: name, then --- resource key and +++ snapshot path.
   print('### Scenario ', end='')
   if name_differs:
     name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
@@ -120,10 +121,11 @@ def print_scenario_diff(
 
   # Leading blank comes from each section below — do not also blank after the
   # header, or request blocks get a double gap (header blank + per-item blank).
-  if full:
-    print()
-    print('~ Description')
-    print(diff_strings(str(snapshot_description or ''), str(current_description or '')))
+  if full and description_differs:
+    emit_labeled_diff(
+      '~ Description',
+      diff_strings(str(snapshot_description or ''), str(current_description or '')),
+    )
 
   for analysis in request_diffs:
     print()

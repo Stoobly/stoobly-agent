@@ -40,7 +40,7 @@ def emit_request_diff_header(
   status_code: Optional[str] = None,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Shared layout: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key."""
+  """Shared layout: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path."""
   request_parts = [part for part in (method, url_line, status_code) if part]
   emit(f"=== Request {' '.join(request_parts)}".rstrip())
   emit_key_and_path(request_key, display_snapshot_path(snapshot_path), emit=emit)
@@ -52,9 +52,9 @@ def emit_key_and_path(
   *,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Emit --- snapshot path (old) and +++ DB key (new)."""
-  emit(f"--- {path}")
-  emit(f"+++ {key}")
+  """Emit --- resource key and +++ snapshot path."""
+  emit(f"--- {key}")
+  emit(f"+++ {path}")
 
 
 def display_snapshot_path(snapshot_path: str) -> str:
@@ -219,6 +219,24 @@ def _status_code_str(python_response: Any) -> Optional[str]:
   return str(status_code)
 
 
+def emit_labeled_diff(
+  title: str,
+  body: str,
+  *,
+  emit: Callable[[str], None] = print,
+  leading_blank: bool = True,
+) -> None:
+  """
+  Emit a labeled diff section without trailing label whitespace or an extra
+  blank line after the body (diff_strings often ends with a newline; print
+  would otherwise double it).
+  """
+  if leading_blank:
+    emit("")
+  emit(title.rstrip())
+  emit(body.rstrip("\n") if isinstance(body, str) else body)
+
+
 def emit_request_diff(
   analysis: RequestDiffAnalysis,
   *,
@@ -265,16 +283,14 @@ def emit_request_diff(
     )
 
   for title, body in sections:
-    emit("")
-    emit(title)
-    emit(body)
+    emit_labeled_diff(title, body, emit=emit)
 
 
 def print_request_diff(request_snapshot: Any, current_request: Any, *, full: bool = False, emit: bool = True) -> bool:
   """
   Print diffs for a single request, returning True if any diffs were printed.
   Follows formatting used by scenario diffs:
-    - Header: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key
+    - Header: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path
     - When full=True: ~ Request headers / ~ Request body / ~ Response headers / ~ Response body with unified diffs
   Snapshot is treated as previous, current as next.
   """
@@ -290,3 +306,15 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
     emit_request_diff(analysis, full=full, emit=out)
 
   return True
+
+
+__all__ = [
+  'RequestDiffAnalysis',
+  'analyze_request_diff',
+  'display_snapshot_path',
+  'emit_key_and_path',
+  'emit_labeled_diff',
+  'emit_request_diff',
+  'emit_request_diff_header',
+  'print_request_diff',
+]

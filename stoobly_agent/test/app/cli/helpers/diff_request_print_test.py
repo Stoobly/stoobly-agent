@@ -7,7 +7,10 @@ import types
 import pytest
 
 from stoobly_agent.app.cli.helpers.diff_request_print import (
+    RequestDiffAnalysis,
     analyze_request_diff,
+    emit_labeled_diff,
+    emit_request_diff,
     print_request_diff,
 )
 
@@ -201,7 +204,7 @@ def test_method_diff_printed_when_full(monkeypatch):
     assert "http://u" in request_line
     key = "p0.i00000000000000000000000000000000"
     path = os.path.relpath("/tmp/snap")
-    assert lines[1:3] == [f"--- {path}", f"+++ {key}"]
+    assert lines[1:3] == [f"--- {key}", f"+++ {path}"]
 
 
 def test_method_only_diff_detected_without_full(monkeypatch):
@@ -234,7 +237,7 @@ def test_method_only_diff_detected_without_full(monkeypatch):
     assert any_diffs is True
     assert "~ Snapshot Path" not in out
     assert "~ Method" not in out
-    # Header: request line, then --- snapshot path and +++ DB key
+    # Header: request line, then --- resource key and +++ snapshot path
     lines = out.splitlines()
     request_line = _strip_ansi(lines[0])
     assert request_line.startswith("=== Request ")
@@ -243,7 +246,7 @@ def test_method_only_diff_detected_without_full(monkeypatch):
     assert "PUT" in request_line
     key = "p0.i00000000000000000000000000000000"
     path = os.path.relpath("/tmp/snap")
-    assert lines[1:3] == [f"--- {path}", f"+++ {key}"]
+    assert lines[1:3] == [f"--- {key}", f"+++ {path}"]
 
 
 def test_url_diff_sets_any_diffs_true_and_prints(monkeypatch):
@@ -280,7 +283,7 @@ def test_url_diff_sets_any_diffs_true_and_prints(monkeypatch):
     assert "http://b" in lines[0]
     key = "p0.i00000000000000000000000000000000"
     path = os.path.relpath("/tmp/snap")
-    assert lines[1:3] == [f"--- {path}", f"+++ {key}"]
+    assert lines[1:3] == [f"--- {key}", f"+++ {path}"]
     assert "~ Snapshot Path" not in out
 
 
@@ -510,3 +513,54 @@ def test_error_status_response_body_diff_not_skipped(monkeypatch):
     assert "~ Response body" in out
     assert "Bad Gateway" in out
     assert "nope" in out
+
+
+def test_emit_labeled_diff_strips_trailing_space_on_label_and_body_newline():
+    lines = []
+    emit_labeled_diff("~ Request body ", "old\nnew\n", emit=lines.append)
+    assert lines == ["", "~ Request body", "old\nnew"]
+
+
+def test_request_sections_have_no_label_trailing_space_or_final_blank():
+    """Bodies that already end with \\n must not create a trailing blank after the last section."""
+    analysis = RequestDiffAnalysis(
+        request_key_str="key",
+        url_line="http://u",
+        snapshot_path="/tmp/snap",
+        snapshot_method="GET",
+        current_method="GET",
+        snapshot_status_code="200",
+        current_status_code="200",
+        snapshot_req_body="old\n",
+        current_req_body="new\n",
+        snapshot_res_body="oldres\n",
+        current_res_body="newres\n",
+        snapshot_req_headers_str="A: 1",
+        current_req_headers_str="A: 2",
+        snapshot_res_headers_str=None,
+        current_res_headers_str=None,
+        method_has_diff=False,
+        status_code_has_diff=False,
+        request_headers_has_diff=True,
+        response_headers_has_diff=False,
+        request_body_has_diff=True,
+        response_body_has_diff=True,
+        has_diff=True,
+    )
+
+    buf = io.StringIO()
+    old = sys.stdout
+    sys.stdout = buf
+    try:
+        emit_request_diff(analysis, full=True, emit=print)
+    finally:
+        sys.stdout = old
+    out = buf.getvalue()
+
+    for line in out.splitlines():
+        if line.startswith("~ "):
+            assert not line.endswith(" "), repr(line)
+    # Single blank between sections — not a doubled blank from body\\n + print.
+    assert "\n\n\n~ " not in out
+    assert out.endswith("\n")
+    assert not out.endswith("\n\n")

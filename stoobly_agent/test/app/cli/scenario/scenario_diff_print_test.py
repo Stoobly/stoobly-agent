@@ -65,8 +65,8 @@ def _scenario_header(name="Test2", key="p0.i15489e9e9f874953b3b7352e867979ac"):
     return "\n".join(
         [
             f"### Scenario {name}",
-            f"--- {path}",
-            f"+++ {key}",
+            f"--- {key}",
+            f"+++ {path}",
         ]
     )
 
@@ -90,8 +90,8 @@ def test_scenario_header_plain_name_when_only_description_differs():
     lines = out.splitlines()
     assert lines[0] == "### Scenario Test2"
     assert lines[1:3] == [
-        f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}",
-        "+++ p0.i15489e9e9f874953b3b7352e867979ac",
+        "--- p0.i15489e9e9f874953b3b7352e867979ac",
+        f"+++ {os.path.relpath('/tmp/scenario_snapshot_metadata')}",
     ]
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
@@ -116,8 +116,8 @@ def test_name_diff_is_on_first_line_no_description_section():
     assert "Test2" in out
     lines = out.splitlines()
     assert lines[0].startswith("### Scenario ")
-    assert lines[1] == f"--- {os.path.relpath('/tmp/scenario_snapshot_metadata')}"
-    assert lines[2] == "+++ p0.i15489e9e9f874953b3b7352e867979ac"
+    assert lines[1] == "--- p0.i15489e9e9f874953b3b7352e867979ac"
+    assert lines[2] == f"+++ {os.path.relpath('/tmp/scenario_snapshot_metadata')}"
 
 
 def test_name_and_description_diff_shows_description_section_only():
@@ -168,6 +168,93 @@ def test_request_removed_from_scenario_is_shown():
     # One blank line between scenario header and first request — not two.
     assert f"{header}\n\n=== Request https://example.com/gone" in out
     assert f"{header}\n\n\n=== Request" not in out
-    # --- = snapshot path, +++ = DB key (missing → Request not found)
-    assert f"--- {os.path.relpath('/tmp/request_snap.yaml')}" in out
-    assert "+++ Request not found" in out
+    # --- = resource key (missing → Request not found), +++ = snapshot path
+    assert "--- Request not found" in out
+    assert f"+++ {os.path.relpath('/tmp/request_snap.yaml')}" in out
+
+
+def test_description_label_has_no_trailing_space_or_blank_after_last_section():
+    current = _FakeScenario(
+        "Test2", "current-desc", "p0.i15489e9e9f874953b3b7352e867979ac"
+    )
+    snap = _FakeSnapshot({"name": "Test2", "description": "snapshot-desc"}, current)
+
+    buf = io.StringIO()
+    old = sys.stdout
+    sys.stdout = buf
+    try:
+        print_scenario_diff(snap, full=True, strict=True)
+    finally:
+        sys.stdout = old
+
+    out = buf.getvalue()
+    assert "~ Description\n" in out
+    assert "~ Description \n" not in out
+    # Diff body must not leave a trailing blank line after the last section.
+    assert out.endswith("\n")
+    assert not out.endswith("\n\n")
+
+
+def test_full_skips_description_section_when_unchanged():
+    """--full should not emit an empty ~ Description section (blank line after label)."""
+    current = _FakeScenario(
+        "Test2", "same", "p0.i15489e9e9f874953b3b7352e867979ac"
+    )
+    snap = _FakeSnapshot(
+        {"name": "Test2", "description": "same"},
+        current,
+        request_snapshots=[
+            _FakeRequestSnapshot(
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                url="https://example.com/gone",
+                path="/tmp/request_snap.yaml",
+            )
+        ],
+    )
+
+    buf = io.StringIO()
+    old = sys.stdout
+    sys.stdout = buf
+    try:
+        print_scenario_diff(snap, full=True, strict=True)
+    finally:
+        sys.stdout = old
+
+    out = _strip_ansi(buf.getvalue())
+    assert "~ Description" not in out
+    header = _scenario_header()
+    assert f"{header}\n\n=== Request" in out
+    assert not out.endswith("\n\n")
+
+
+def test_description_then_request_has_single_blank_between_sections():
+    current = _FakeScenario(
+        "Test2", "current-desc\n", "p0.i15489e9e9f874953b3b7352e867979ac"
+    )
+    snap = _FakeSnapshot(
+        {"name": "Test2", "description": "snapshot-desc\n"},
+        current,
+        request_snapshots=[
+            _FakeRequestSnapshot(
+                "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                url="https://example.com/gone",
+                path="/tmp/request_snap.yaml",
+            )
+        ],
+    )
+
+    buf = io.StringIO()
+    old = sys.stdout
+    sys.stdout = buf
+    try:
+        print_scenario_diff(snap, full=True, strict=True)
+    finally:
+        sys.stdout = old
+
+    out = _strip_ansi(buf.getvalue())
+    # Label has no trailing space; exactly one blank line before the request block.
+    assert "~ Description\n" in out
+    assert "~ Description \n" not in out
+    assert "\n\n\n=== Request" not in out
+    assert "\n\n=== Request" in out
+    assert not out.endswith("\n\n")
