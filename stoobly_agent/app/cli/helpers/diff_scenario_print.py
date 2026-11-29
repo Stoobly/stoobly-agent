@@ -126,25 +126,47 @@ def print_scenario_diff(
 
   for request in requests_missing_snapshot:
     print()
+    method = getattr(request, 'method', None)
+    if method:
+      method = str(method).upper()
+    status = getattr(request, 'status', None)
+    status_code = str(status) if status is not None else None
     emit_request_diff_header(
       request.url or "",
       request.key(),
       f"{bcolors.FAIL}No snapshot found{bcolors.ENDC}",
+      method=method,
+      status_code=status_code,
     )
 
   for request_snapshot in request_snapshots_missing_from_scenario + requests_missing_resource:
     print()
     url_line = ''
+    method = None
+    status_code = None
     try:
       py_req = request_snapshot.python_request
       if py_req is not None:
         url_line = getattr(py_req, 'url', None) or ''
+        req_method = getattr(py_req, 'method', None)
+        if req_method:
+          method = str(req_method).upper()
+    except Exception:
+      pass
+    try:
+      py_res = request_snapshot.python_response
+      if py_res is not None:
+        code = getattr(py_res, 'status_code', None)
+        if code is not None:
+          status_code = str(code)
     except Exception:
       pass
     emit_request_diff_header(
       url_line,
       request_snapshot.uuid,
       f"{bcolors.FAIL}Request not found{bcolors.ENDC}",
+      method=method,
+      status_code=status_code,
     )
 
   return True
