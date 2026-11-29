@@ -71,12 +71,12 @@ def _scenario_snapshot_stem(snapshot: ScenarioSnapshot) -> str:
   return basename
 
 
-def _differ_line(kind: str, resource: str, locator: str) -> str:
-  return f"\t{kind:<8} {resource:<8} {locator}"
+def _differ_line(kind: str, resource: str, key: str, locator: str) -> str:
+  return f"\t{kind:<8} {resource:<8} {key} {locator}"
 
 
-def _unsnapshotted_line(resource: str, locator: str) -> str:
-  return f"\t{resource:<8} {locator}"
+def _unsnapshotted_line(resource: str, locator: str, key: str) -> str:
+  return f"\t{resource:<8} {locator} {key}"
 
 
 class TestSnapshotStatusEmpty:
@@ -102,7 +102,9 @@ class TestSnapshotStatusUnsnapshotted:
     output = result.stdout
     assert 'Unsnapshotted resources:' in output
     assert 'Snapshots that differ from the DB:' not in output
-    assert _unsnapshotted_line('request', _request_slug(recorded_request)) in output
+    assert _unsnapshotted_line(
+      'request', _request_slug(recorded_request), recorded_request.key()
+    ) in output
 
   def test_shows_unsnapshotted_scenario_stem(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -112,9 +114,13 @@ class TestSnapshotStatusUnsnapshotted:
 
     output = result.stdout
     assert 'Unsnapshotted resources:' in output
-    assert _unsnapshotted_line('scenario', _scenario_stem(created_scenario)) in output
+    assert _unsnapshotted_line(
+      'scenario', _scenario_stem(created_scenario), created_scenario.key()
+    ) in output
     # Scenario members are snapshotted with the scenario — not listed separately.
-    assert _unsnapshotted_line('request', _request_slug(scenario_request)) not in output
+    assert _unsnapshotted_line(
+      'request', _request_slug(scenario_request), scenario_request.key()
+    ) not in output
     assert '.yaml' not in output.split('Unsnapshotted resources:')[1]
 
   def test_unsnapshotted_gone_after_create(self, runner: CliRunner, recorded_request: Request):
@@ -150,7 +156,7 @@ class TestSnapshotStatusDiffers:
     assert 'Snapshots that differ from the DB:' in output
     assert 'Unsnapshotted resources:' not in output
     locator = snap.slug or _request_slug(recorded_request)
-    assert _differ_line('outdated', 'request', locator) in output
+    assert _differ_line('outdated', 'request', recorded_request.key(), locator) in output
 
   def test_deleted_request_when_soft_deleted(self, runner: CliRunner, recorded_request: Request):
     create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
@@ -158,6 +164,7 @@ class TestSnapshotStatusDiffers:
 
     snap = RequestSnapshot.create(recorded_request.uuid)
     locator = snap.slug or _request_slug(recorded_request)
+    request_key = recorded_request.key()
 
     recorded_request.update({'is_deleted': True})
 
@@ -166,7 +173,7 @@ class TestSnapshotStatusDiffers:
 
     output = result.stdout
     assert 'Snapshots that differ from the DB:' in output
-    assert _differ_line('deleted', 'request', locator) in output
+    assert _differ_line('deleted', 'request', request_key, locator) in output
 
   def test_outdated_scenario_after_rename(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -177,6 +184,7 @@ class TestSnapshotStatusDiffers:
     snap = ScenarioSnapshot.create(created_scenario.uuid)
     assert snap.exists
     stem = _scenario_snapshot_stem(snap)
+    scenario_key = created_scenario.key()
 
     created_scenario.update({'name': 'status-scenario-renamed'})
 
@@ -185,8 +193,8 @@ class TestSnapshotStatusDiffers:
 
     output = result.stdout
     assert 'Snapshots that differ from the DB:' in output
-    assert _differ_line('outdated', 'scenario', stem) in output
-    assert _differ_line('outdated', 'scenario', f"{stem}.yaml") not in output
+    assert _differ_line('outdated', 'scenario', scenario_key, stem) in output
+    assert _differ_line('outdated', 'scenario', scenario_key, f"{stem}.yaml") not in output
 
   def test_scenario_member_not_listed_after_create(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -223,8 +231,12 @@ class TestSnapshotStatusDiffers:
     assert result.exit_code == 0
     output = result.stdout
     assert output.strip() == ''
-    assert _differ_line('outdated', 'request', _request_slug(scenario_request)) not in output
-    assert _unsnapshotted_line('request', _request_slug(scenario_request)) not in output
+    assert _differ_line(
+      'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
+    ) not in output
+    assert _unsnapshotted_line(
+      'request', _request_slug(scenario_request), scenario_request.key()
+    ) not in output
     assert 'outdated' not in output
 
   def test_new_scenario_member_shows_scenario_outdated_only(
@@ -244,9 +256,13 @@ class TestSnapshotStatusDiffers:
     assert result.exit_code == 0
     output = result.stdout
     stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
-    assert _differ_line('outdated', 'scenario', stem) in output
-    assert _unsnapshotted_line('request', _request_slug(new_member)) not in output
-    assert _differ_line('outdated', 'request', _request_slug(new_member)) not in output
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in output
+    assert _unsnapshotted_line(
+      'request', _request_slug(new_member), new_member.key()
+    ) not in output
+    assert _differ_line(
+      'outdated', 'request', new_member.key(), _request_slug(new_member)
+    ) not in output
     assert 'Unsnapshotted resources:' not in output
 
 
@@ -279,6 +295,35 @@ class TestSnapshotStatusColumnAlignment:
     assert len(slug_cols) >= 2
     assert len(set(slug_cols)) == 1
 
+  def test_key_is_third_column_in_differs_and_unsnapshotted(
+    self, runner: CliRunner, recorded_request: Request, created_scenario: Scenario, scenario_request: Request
+  ):
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    current = Request.find(recorded_request.id)
+    assert current.response is not None
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    locator = snap.slug or _request_slug(recorded_request)
+    differ = _differ_line('outdated', 'request', recorded_request.key(), locator)
+    unsnap = _unsnapshotted_line(
+      'scenario', _scenario_stem(created_scenario), created_scenario.key()
+    )
+    assert differ in result.stdout
+    assert unsnap in result.stdout
+
+    # Columns after the leading tab: kind/resource/key/... and resource/locator/key
+    differ_cols = differ.lstrip('\t').split()
+    unsnap_cols = unsnap.lstrip('\t').split()
+    assert differ_cols[2] == recorded_request.key()
+    assert unsnap_cols[2] == created_scenario.key()
+
 
 class TestSnapshotStatusSectionOrder:
   def test_differs_section_before_unsnapshotted(
@@ -303,4 +348,6 @@ class TestSnapshotStatusSectionOrder:
     assert unsnap_idx != -1
     assert differs_idx < unsnap_idx
     assert 'outdated' in output
-    assert _unsnapshotted_line('scenario', _scenario_stem(created_scenario)) in output
+    assert _unsnapshotted_line(
+      'scenario', _scenario_stem(created_scenario), created_scenario.key()
+    ) in output
