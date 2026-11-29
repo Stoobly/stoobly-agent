@@ -352,6 +352,70 @@ def test_response_headers_diff_printed_when_full(monkeypatch):
     assert "~ Response headers" in out
 
 
+def test_status_code_diff_printed_when_full(monkeypatch):
+    snapshot = _StubSnapshot(
+        py_req=_StubPythonRequest(url="http://u", data="same", headers={"H": "v"}),
+        py_res=_StubPythonResponse(content=b"same", headers={"H": "v"}),
+    )
+    # Override stub response status via a real-ish object with status_code
+    snap_res = _StubPythonResponse(content=b"same", headers={"H": "v"})
+    snap_res.status_code = 200
+    snapshot._py_res = snap_res
+
+    current = _StubCurrentReq(
+        url="http://u",
+        body="same",
+        headers={"H": "v"},
+        res_content=b"same",
+        res_headers={"H": "v"},
+    )
+    current.raw = b"X"
+
+    cur_res = _StubPythonResponse(content=b"same", headers={"H": "v"})
+    cur_res.status_code = 502
+
+    class _FakeRespAdapter:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def python_response(self):
+            return cur_res
+
+    monkeypatch.setattr(
+        "stoobly_agent.app.models.adapters.orm.OrmResponseAdapterFactory",
+        _FakeRespAdapter,
+    )
+
+    class _FakeRawReqAdapter:
+        def __init__(self, raw):
+            self.body = "same"
+            self.headers = {"H": "v"}
+            self.url = "http://u"
+
+    monkeypatch.setattr(
+        "stoobly_agent.app.models.adapters.raw_http_request_adapter.RawHttpRequestAdapter",
+        _FakeRawReqAdapter,
+    )
+
+    analysis = analyze_request_diff(snapshot, current)
+    assert analysis is not None
+    assert analysis.status_code_has_diff is True
+    assert analysis.snapshot_status_code == "200"
+    assert analysis.current_status_code == "502"
+
+    buf = io.StringIO()
+    old = sys.stdout
+    sys.stdout = buf
+    try:
+        any_diffs = print_request_diff(snapshot, current, full=True)
+    finally:
+        sys.stdout = old
+    out = buf.getvalue()
+
+    assert any_diffs is True
+    assert "~ Status code" in out
+
+
 def test_error_status_response_body_diff_not_skipped(monkeypatch):
     """requests.Response is falsy for status >= 400; body diffs must still compare."""
     import requests

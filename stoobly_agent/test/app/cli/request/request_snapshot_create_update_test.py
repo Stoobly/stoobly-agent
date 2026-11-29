@@ -1,7 +1,6 @@
 import pytest
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.request_cli import request
 from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION
@@ -86,7 +85,7 @@ class TestRequestSnapshotUpdate:
     log = Log()
     assert len(log.raw_events) == before + 1
 
-    result = runner.invoke(request, ['snapshot', 'diff', '--request-key', recorded_request.key(), '--full'])
+    result = runner.invoke(snapshot, ['diff', '--request-key', recorded_request.key(), '--full'])
     assert result.exit_code == 0
     assert '~ Response body' not in result.output
 

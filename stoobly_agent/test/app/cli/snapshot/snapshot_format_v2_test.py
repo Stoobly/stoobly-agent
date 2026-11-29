@@ -874,21 +874,21 @@ class TestSnapshotFormatV2:
       recorded_request.response.save()
 
       request_diff = runner.invoke(
-        request,
-        ['snapshot', 'diff', '--request-key', recorded_request.key(), '--full'],
+        snapshot,
+        ['diff', '--request-key', recorded_request.key(), '--full'],
       )
       assert request_diff.exit_code == 0
       assert '~ Response body' in request_diff.output
       assert 'nope' in request_diff.output
 
-      # scenario-only history: unscoped request diff still expands scenario requests
-      all_diff = runner.invoke(request, ['snapshot', 'diff', '--full'])
+      # scenario-only history: unkeyed diff covers scenario-contained requests via scenario output
+      all_diff = runner.invoke(snapshot, ['diff', '--full'])
       assert all_diff.exit_code == 0
       assert '~ Response body' in all_diff.output
 
       scenario_diff = runner.invoke(
-        scenario,
-        ['snapshot', 'diff', '--scenario-key', created_scenario.key(), '--full'],
+        snapshot,
+        ['diff', '--scenario-key', created_scenario.key(), '--full'],
       )
       assert scenario_diff.exit_code == 0
       assert 'list diff flow' in scenario_diff.output

@@ -57,6 +57,19 @@ command:
     - name: no-verify
   - name: status
     description: Show snapshots that differ from the DB and DB resources not yet snapshotted.
+  - name: diff
+    description: Show content diffs between snapshots and the DB.
+    options:
+    - name: request-key
+      description: Request key to diff.
+      arguments:
+      - name: request_key
+    - name: scenario-key
+      description: Scenario key to diff.
+      arguments:
+      - name: scenario_key
+    - name: full
+      description: Show full raw diffs.
   - name: apply
     description: Apply snapshots.
     arguments:

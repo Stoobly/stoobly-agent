@@ -11,6 +11,8 @@ class RequestDiffAnalysis:
   snapshot_path: str
   snapshot_method: Optional[str]
   current_method: Optional[str]
+  snapshot_status_code: Optional[str]
+  current_status_code: Optional[str]
   snapshot_req_body: Any
   current_req_body: Any
   snapshot_res_body: Any
@@ -20,6 +22,7 @@ class RequestDiffAnalysis:
   snapshot_res_headers_str: Optional[str]
   current_res_headers_str: Optional[str]
   method_has_diff: bool
+  status_code_has_diff: bool
   request_headers_has_diff: bool
   response_headers_has_diff: bool
   request_body_has_diff: bool
@@ -66,6 +69,7 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
     snapshot_method = str(snapshot_py_req.method).upper()
   snapshot_req_body = snapshot_py_req.data if snapshot_py_req is not None else None
   snapshot_res_body = snapshot_py_res.content if snapshot_py_res is not None else None
+  snapshot_status_code = _status_code_str(snapshot_py_res)
   snapshot_req_headers = None
   snapshot_res_headers = None
   if snapshot_py_req is not None and hasattr(snapshot_py_req, "headers"):
@@ -94,6 +98,7 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
 
   current_py_res = OrmResponseAdapterFactory(current_request.response).python_response()
   current_res_body = current_py_res.content if current_py_res is not None else None
+  current_status_code = _status_code_str(current_py_res)
   current_res_headers = (
     current_py_res.headers
     if current_py_res is not None and hasattr(current_py_res, "headers")
@@ -116,6 +121,7 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
   url_has_diff = url_before != url_after
 
   method_has_diff = (snapshot_method or "") != (current_method or "")
+  status_code_has_diff = (snapshot_status_code or "") != (current_status_code or "")
 
   snapshot_req_headers_str = headers_to_string(snapshot_req_headers)
   current_req_headers_str = headers_to_string(current_req_headers)
@@ -130,6 +136,7 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
   has_diff = (
     url_has_diff
     or method_has_diff
+    or status_code_has_diff
     or request_headers_has_diff
     or request_body_has_diff
     or response_headers_has_diff
@@ -144,6 +151,8 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
     snapshot_path=request_snapshot.path,
     snapshot_method=snapshot_method,
     current_method=current_method,
+    snapshot_status_code=snapshot_status_code,
+    current_status_code=current_status_code,
     snapshot_req_body=snapshot_req_body,
     current_req_body=current_req_body,
     snapshot_res_body=snapshot_res_body,
@@ -153,12 +162,22 @@ def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optiona
     snapshot_res_headers_str=snapshot_res_headers_str,
     current_res_headers_str=current_res_headers_str,
     method_has_diff=method_has_diff,
+    status_code_has_diff=status_code_has_diff,
     request_headers_has_diff=request_headers_has_diff,
     response_headers_has_diff=response_headers_has_diff,
     request_body_has_diff=request_body_has_diff,
     response_body_has_diff=response_body_has_diff,
     has_diff=has_diff,
   )
+
+
+def _status_code_str(python_response: Any) -> Optional[str]:
+  if python_response is None:
+    return None
+  status_code = getattr(python_response, "status_code", None)
+  if status_code is None:
+    return None
+  return str(status_code)
 
 
 def emit_request_diff(
@@ -196,6 +215,13 @@ def emit_request_diff(
     sections.append(
       ("~ Request body", diff_strings(analysis.snapshot_req_body or "", analysis.current_req_body or ""))
     )
+  if full and analysis.status_code_has_diff:
+    sections.append(
+      (
+        "~ Status code",
+        diff_strings(analysis.snapshot_status_code or "", analysis.current_status_code or ""),
+      )
+    )
   if full and analysis.response_headers_has_diff:
     sections.append(
       (
@@ -219,7 +245,7 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
   Print diffs for a single request, returning True if any diffs were printed.
   Follows formatting used by scenario diffs:
     - Header: --- URL, ~ Request Key, ~ Snapshot Path
-    - When full=True: ~ Method / ~ Request headers / ~ Request body / ~ Response headers / ~ Response body with unified diffs
+    - When full=True: ~ Method / ~ Request headers / ~ Request body / ~ Status code / ~ Response headers / ~ Response body with unified diffs
   Snapshot is treated as previous, current as next.
   """
   analysis = analyze_request_diff(request_snapshot, current_request)

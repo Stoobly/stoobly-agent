@@ -71,6 +71,14 @@ def _scenario_snapshot_stem(snapshot: ScenarioSnapshot) -> str:
   return basename
 
 
+def _differ_line(kind: str, resource: str, locator: str) -> str:
+  return f"\t{kind:<8} {resource:<8} {locator}"
+
+
+def _unsnapshotted_line(resource: str, locator: str) -> str:
+  return f"\t{resource:<8} {locator}"
+
+
 class TestSnapshotStatusEmpty:
   def test_empty_when_nothing_recorded(self, runner: CliRunner):
     result = runner.invoke(snapshot, ['status'])
@@ -94,7 +102,7 @@ class TestSnapshotStatusUnsnapshotted:
     output = result.stdout
     assert 'Unsnapshotted resources:' in output
     assert 'Snapshots that differ from the DB:' not in output
-    assert f"\trequest\t{_request_slug(recorded_request)}" in output
+    assert _unsnapshotted_line('request', _request_slug(recorded_request)) in output
 
   def test_shows_unsnapshotted_scenario_stem(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -104,7 +112,7 @@ class TestSnapshotStatusUnsnapshotted:
 
     output = result.stdout
     assert 'Unsnapshotted resources:' in output
-    assert f"\tscenario\t{_scenario_stem(created_scenario)}" in output
+    assert _unsnapshotted_line('scenario', _scenario_stem(created_scenario)) in output
     assert '.yaml' not in output.split('Unsnapshotted resources:')[1]
 
   def test_unsnapshotted_gone_after_create(self, runner: CliRunner, recorded_request: Request):
@@ -140,7 +148,7 @@ class TestSnapshotStatusDiffers:
     assert 'Snapshots that differ from the DB:' in output
     assert 'Unsnapshotted resources:' not in output
     locator = snap.slug or _request_slug(recorded_request)
-    assert f"\toutdated\trequest\t{locator}" in output
+    assert _differ_line('outdated', 'request', locator) in output
 
   def test_deleted_request_when_soft_deleted(self, runner: CliRunner, recorded_request: Request):
     create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
@@ -156,7 +164,7 @@ class TestSnapshotStatusDiffers:
 
     output = result.stdout
     assert 'Snapshots that differ from the DB:' in output
-    assert f"\tdeleted\trequest\t{locator}" in output
+    assert _differ_line('deleted', 'request', locator) in output
 
   def test_outdated_scenario_after_rename(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -175,8 +183,38 @@ class TestSnapshotStatusDiffers:
 
     output = result.stdout
     assert 'Snapshots that differ from the DB:' in output
-    assert f"\toutdated\tscenario\t{stem}" in output
-    assert f"\toutdated\tscenario\t{stem}.yaml" not in output
+    assert _differ_line('outdated', 'scenario', stem) in output
+    assert _differ_line('outdated', 'scenario', f"{stem}.yaml") not in output
+
+
+class TestSnapshotStatusColumnAlignment:
+  def test_request_and_scenario_slugs_share_column(
+    self, runner: CliRunner, recorded_request: Request, created_scenario: Scenario, scenario_request: Request
+  ):
+    create = runner.invoke(snapshot, ['create'])
+    assert create.exit_code == 0
+
+    current = Request.find(recorded_request.id)
+    assert current.response is not None
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+    created_scenario.update({'name': 'status-scenario-renamed'})
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+
+    request_slug = _request_slug(recorded_request)
+    scenario_stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
+    slug_cols = []
+    for line in result.stdout.splitlines():
+      expanded = line.expandtabs(8)
+      for locator in (request_slug, scenario_stem):
+        idx = expanded.rfind(locator)
+        if idx != -1:
+          slug_cols.append(idx)
+
+    assert len(slug_cols) >= 2
+    assert len(set(slug_cols)) == 1
 
 
 class TestSnapshotStatusSectionOrder:
@@ -202,4 +240,4 @@ class TestSnapshotStatusSectionOrder:
     assert unsnap_idx != -1
     assert differs_idx < unsnap_idx
     assert 'outdated' in output
-    assert f"\tscenario\t{_scenario_stem(created_scenario)}" in output
+    assert _unsnapshotted_line('scenario', _scenario_stem(created_scenario)) in output

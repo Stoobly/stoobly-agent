@@ -13,18 +13,6 @@ from stoobly_agent.app.cli.helpers.handle_test_service import SessionContext, ex
 from stoobly_agent.app.cli.helpers.test_facade import TestFacade
 from stoobly_agent.app.models.adapters.raw_http_request_adapter import RawHttpRequestAdapter
 from stoobly_agent.app.models.adapters.raw_http_response_adapter import RawHttpResponseAdapter
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
-  MalformedLogEventError,
-  PUT_ACTION,
-  REQUEST_RESOURCE,
-  SCENARIO_RESOURCE,
-)
-from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
-  MalformedRequestSnapshotError,
-  RequestSnapshot,
-)
-from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.app.proxy.replay.body_parser_service import decode_response
 from stoobly_agent.app.settings import Settings
@@ -40,7 +28,6 @@ from ..helpers.request_facade import RequestFacade, RequestNotFoundError
 from ..helpers.response_facade import ResponseFacade, ResponseNotFoundError
 from ..helpers.validations import *
 from ..types.request import RequestTestOptions
-from ..helpers.diff_request_print import print_request_diff
 
 
 UPDATE_URL_KEYS = ['url', 'method', 'scheme', 'host', 'port', 'path']
@@ -500,73 +487,3 @@ def __assign_default_origin(kwargs):
 
     if not kwargs.get('scheme'):
         kwargs['scheme'] = os.environ.get(env_vars.AGENT_REPLAY_SCHEME)
-
-def diff_handler(kwargs):
-  request_key = kwargs.get('request_key')
-  full = kwargs.get('full', False)
-
-  if request_key:
-    _request_key = validate_request_key(request_key)
-    request_uuid = _request_key.id
-
-    snapshot = RequestSnapshot.create(request_uuid)
-    if not snapshot.exists:
-      print('Error: Snapshot not found for this request.', file=sys.stderr)
-      sys.exit(1)
-
-    try:
-      snapshot_raw = snapshot.request
-    except MalformedRequestSnapshotError as e:
-      print(f"Error: {e}", file=sys.stderr)
-      sys.exit(1)
-
-    if snapshot_raw is None:
-      print('Error: Snapshot file is empty or unreadable.', file=sys.stderr)
-      sys.exit(1)
-
-    current_request = snapshot.find_resource()
-    if not current_request or not current_request.response:
-      print('Error: Current request or response not found.', file=sys.stderr)
-      sys.exit(1)
-
-    print_request_diff(snapshot, current_request, full=full)
-    return
-
-  try:
-    log = Log()
-    visited_request_ids = set()
-
-    def _diff_request_snapshot(snapshot: RequestSnapshot):
-      if snapshot.uuid in visited_request_ids:
-        return
-      if not snapshot.exists:
-        return
-      try:
-        if snapshot.request is None:
-          return
-      except MalformedRequestSnapshotError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
-
-      current_request = snapshot.find_resource()
-      if not current_request or not current_request.response:
-        return
-
-      visited_request_ids.add(snapshot.uuid)
-      print_request_diff(snapshot, current_request, full=full)
-
-    for event in log.target_events:
-      if event.action != PUT_ACTION:
-        continue
-
-      if event.resource == REQUEST_RESOURCE:
-        _diff_request_snapshot(event.snapshot())
-      elif event.resource == SCENARIO_RESOURCE:
-        # Match request snapshot list: expand scenario-contained v1/v2 requests
-        scenario_snapshot: ScenarioSnapshot = event.snapshot()
-        if not scenario_snapshot.exists:
-          continue
-        scenario_snapshot.iter_request_snapshots(_diff_request_snapshot)
-  except MalformedLogEventError as e:
-    print(f"Error: {e}", file=sys.stderr)
-    sys.exit(1)

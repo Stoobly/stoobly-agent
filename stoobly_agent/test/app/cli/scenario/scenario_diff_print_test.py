@@ -1,7 +1,7 @@
 import io
 import sys
 
-from stoobly_agent.app.cli.handlers.scenario_cli_handler import _print_scenario_diff
+from stoobly_agent.app.cli.helpers.diff_scenario_print import print_scenario_diff
 
 
 class _FakeScenario:
@@ -61,8 +61,8 @@ def test_scenario_header_plain_name_when_only_description_differs():
     old = sys.stdout
     sys.stdout = buf
     try:
-        # Description diff is emitted only when full=True (see _print_scenario_diff).
-        _print_scenario_diff(snap, full=True, strict=True)
+        # Description diff is emitted only when full=True (see print_scenario_diff).
+        print_scenario_diff(snap, full=True, strict=True)
     finally:
         sys.stdout = old
 
@@ -83,7 +83,7 @@ def test_name_diff_is_on_first_line_no_description_section():
     old = sys.stdout
     sys.stdout = buf
     try:
-        _print_scenario_diff(snap, full=False, strict=True)
+        print_scenario_diff(snap, full=False, strict=True)
     finally:
         sys.stdout = old
 
@@ -104,7 +104,7 @@ def test_name_and_description_diff_shows_description_section_only():
     old = sys.stdout
     sys.stdout = buf
     try:
-        _print_scenario_diff(snap, full=True, strict=True)
+        print_scenario_diff(snap, full=True, strict=True)
     finally:
         sys.stdout = old
 
@@ -133,7 +133,7 @@ def test_request_removed_from_scenario_is_shown():
     old = sys.stdout
     sys.stdout = buf
     try:
-        _print_scenario_diff(snap, full=False, strict=True)
+        print_scenario_diff(snap, full=False, strict=True)
     finally:
         sys.stdout = old
 

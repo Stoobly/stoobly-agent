@@ -12,7 +12,7 @@ from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 from stoobly_agent.app.models.import_ import IMPORT_FORMATS, HAR_FORMAT
 
 from .handlers.scenario_cli_handler import (
-    create_handler, delete_handler, import_handler, list_handler, replay_handler, reset_handler, show_handler, test_handler, diff_handler, update_handler
+    create_handler, delete_handler, import_handler, list_handler, replay_handler, reset_handler, show_handler, test_handler, update_handler
 )
 from .helpers.feature_flags import is_local as feature_is_local, is_remote as feature_is_remote
 from .helpers.validations import *
@@ -152,15 +152,6 @@ if is_local:
     @click.argument('scenario_key')
     def reset(**kwargs):
         reset_handler(kwargs)
-
-    @snapshot.command(
-        name='diff',
-        help="Show diff between current scenario and its snapshot"
-    )
-    @click.option('--full', is_flag=True, default=False, help='Show full raw diffs for each request.')
-    @click.option('--scenario-key', help='Show diffs only for this scenario key.')
-    def diff(**kwargs):
-        diff_handler(kwargs)
 
     @snapshot.command(
         name='list',

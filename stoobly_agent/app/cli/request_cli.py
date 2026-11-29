@@ -14,7 +14,7 @@ from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 from stoobly_agent.app.models.import_ import IMPORT_FORMATS, GOR_FORMAT, HAR_FORMAT
 
 from .handlers.request_cli_handler import (
-  create_handler, delete_handler, export_handler, get_handler, import_handler, list_handler, query_handler, replay_handler, reset_handler, test_handler, diff_handler, update_handler, response_update_handler
+  create_handler, delete_handler, export_handler, get_handler, import_handler, list_handler, query_handler, replay_handler, reset_handler, test_handler, update_handler, response_update_handler
 )
 from .helpers.feature_flags import is_local as feature_is_local, is_remote as feature_is_remote
 from .helpers.log_options import build_log_filters, log_list_options
@@ -177,15 +177,6 @@ if is_local:
   @click.argument('request_key')
   def snapshot_reset(**kwargs):
     reset_handler(kwargs)
-
-  @snapshot.command(
-    name='diff',
-    help="Show diff between current request and its snapshot"
-  )
-  @click.option('--full', is_flag=True, default=False, help='Show full raw diff.')
-  @click.option('--request-key', help='Show diffs only for this request key.')
-  def snapshot_diff(**kwargs):
-    diff_handler(kwargs)
 
   @snapshot.command(
     name='list',

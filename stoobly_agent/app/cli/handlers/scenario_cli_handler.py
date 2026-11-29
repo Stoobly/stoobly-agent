@@ -7,24 +7,14 @@ from stoobly_agent.app.cli.helpers.handle_test_service import SessionContext, ex
 from stoobly_agent.app.cli.helpers.print_service import print_scenarios, select_print_options
 from stoobly_agent.app.cli.helpers.test_facade import TestFacade
 from stoobly_agent.app.cli.helpers.context import ReplayContext
-from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import MalformedRequestSnapshotError
-from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.helpers.apply import Apply
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
-  MalformedLogEventError,
-  PUT_ACTION,
-  SCENARIO_RESOURCE,
-)
-from stoobly_agent.app.proxy.test.helpers.diff_service import diff as diff_strings
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import alias_resolve_strategy, env_vars
-from stoobly_agent.lib.logger import bcolors, Logger
+from stoobly_agent.lib.logger import Logger
 
 from ..helpers.scenario_facade import ScenarioFacade
 from ..helpers.validations import *
 from ..types.scenario import ScenarioTestOptions
-from ..helpers.diff_request_print import analyze_request_diff, emit_request_diff, emit_request_diff_header
 
 def create_handler(kwargs):
   print_options = select_print_options(kwargs)
@@ -280,158 +270,3 @@ def __assign_default_origin(kwargs):
     if not kwargs.get('scheme'):
         kwargs['scheme'] = os.environ.get(env_vars.AGENT_REPLAY_SCHEME)
 
-def diff_handler(kwargs):
-  scenario_key = kwargs.get('scenario_key')
-  full = kwargs.get('full', False)
-
-  if scenario_key:
-    resolved_scenario_key = validate_scenario_key(scenario_key)
-    snapshot = ScenarioSnapshot.create(resolved_scenario_key.id)
-    if not snapshot.exists:
-      print('Error: Snapshot not found for this scenario.', file=sys.stderr)
-      sys.exit(1)
-
-    _print_scenario_diff(snapshot=snapshot, full=full, strict=True)
-    return
-
-  try:
-    log = Log()
-    visited_scenario_ids = set()
-    for event in log.target_events:
-      if event.action != PUT_ACTION:
-        continue
-      if event.resource != SCENARIO_RESOURCE:
-        continue
-      if event.resource_id in visited_scenario_ids:
-        continue
-
-      visited_scenario_ids.add(event.resource_id)
-      snapshot = event.snapshot()
-      if not snapshot.exists:
-        continue
-
-      _print_scenario_diff(snapshot=snapshot, full=full, strict=False)
-  except MalformedLogEventError as e:
-    print(f"Error: {e}", file=sys.stderr)
-    sys.exit(1)
-
-def _print_scenario_diff(snapshot: ScenarioSnapshot, full: bool, strict: bool):
-  # Diff scenario metadata (name/description) if possible
-  current_scenario = snapshot.find_resource()
-  if not current_scenario:
-    if strict:
-      print('Error: Current scenario not found.', file=sys.stderr)
-      sys.exit(1)
-    return
-
-  snapshot_meta = snapshot.metadata
-
-  snapshot_name = snapshot_meta.get('name')
-  snapshot_description = snapshot_meta.get('description')
-  current_name = getattr(current_scenario, 'name', None)
-  current_description = getattr(current_scenario, 'description', None)
-
-  name_differs = (snapshot_name or '') != (current_name or '')
-  description_differs = (snapshot_description or '') != (current_description or '')
-  metadata_has_diff = name_differs or description_differs
-
-  request_snapshots = []
-  snapshot.iter_request_snapshots(lambda request_snapshot: request_snapshots.append(request_snapshot))
-
-  snapshot_request_uuids = {request_snapshot.uuid for request_snapshot in request_snapshots}
-  current_requests = current_scenario.requests or []
-  current_request_uuids = {request.uuid for request in current_requests}
-
-  requests_missing_snapshot = [
-    request for request in current_requests if request.uuid not in snapshot_request_uuids
-  ]
-  request_snapshots_missing_from_scenario = [
-    request_snapshot
-    for request_snapshot in request_snapshots
-    if request_snapshot.uuid not in current_request_uuids
-  ]
-
-  request_analyses = []
-  requests_missing_resource = []
-  for request_snapshot in request_snapshots:
-    if request_snapshot.uuid not in current_request_uuids:
-      continue
-    current_request = request_snapshot.find_resource()
-    if not current_request or not current_request.response:
-      requests_missing_resource.append(request_snapshot)
-      continue
-    try:
-      request_analyses.append((request_snapshot, analyze_request_diff(request_snapshot, current_request)))
-    except MalformedRequestSnapshotError as e:
-      print(f"Error: {e}", file=sys.stderr)
-      sys.exit(1)
-
-  has_any_diff = (
-    metadata_has_diff
-    or any(analysis and analysis.has_diff for _, analysis in request_analyses)
-    or len(requests_missing_snapshot) > 0
-    or len(request_snapshots_missing_from_scenario) > 0
-    or len(requests_missing_resource) > 0
-  )
-  if not has_any_diff:
-    return
-
-  try:
-    scenario_key_str = current_scenario.key()
-  except Exception:
-    scenario_key_str = snapshot.uuid
-
-  # Title line: inline colored diff for the scenario name when it changed; avoid repeating name in JSON below.
-  print('=== Scenario ', end='')
-  if name_differs:
-    name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
-    if '\n' in name_diff_text:
-      name_diff_text = name_diff_text.replace('\n', ' ')
-    print(name_diff_text, end='')
-  else:
-    print(current_name or snapshot_name or '', end='')
-  print(f' {scenario_key_str}')
-
-  request_diffs = [
-    analysis for _, analysis in request_analyses if analysis and analysis.has_diff
-  ]
-  has_request_output = (
-    len(request_diffs) > 0
-    or len(requests_missing_snapshot) > 0
-    or len(request_snapshots_missing_from_scenario) > 0
-    or len(requests_missing_resource) > 0
-  )
-
-  if full or has_request_output:
-    print()
-
-  if full:
-    print('~ Description')
-    print(diff_strings(str(snapshot_description or ''), str(current_description or '')))
-
-  for analysis in request_diffs:
-    print()
-    emit_request_diff(analysis, full=full)
-
-  for request in requests_missing_snapshot:
-    print()
-    emit_request_diff_header(
-      request.url or "",
-      request.key(),
-      f"{bcolors.FAIL}No snapshot found{bcolors.ENDC}",
-    )
-
-  for request_snapshot in request_snapshots_missing_from_scenario + requests_missing_resource:
-    print()
-    url_line = ''
-    try:
-      py_req = request_snapshot.python_request
-      if py_req is not None:
-        url_line = getattr(py_req, 'url', None) or ''
-    except Exception:
-      pass
-    emit_request_diff_header(
-      url_line,
-      request_snapshot.uuid,
-      f"{bcolors.FAIL}Request not found{bcolors.ENDC}",
-    )
