@@ -13,8 +13,8 @@ stoobly-agent snapshot list [--resource request|scenario] ...
 ```
 
 - **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted **standalone** requests and scenarios that have **no** existing snapshot. Requests that belong to a scenario are snapshotted with that scenario (not as standalone request snapshots) and are not listed under unsnapshotted requests.
-- **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs, or append a DELETE event if the DB resource is missing / `is_deleted`.
-- **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update.
+- **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs, or append a DELETE event if the DB resource is missing / `is_deleted`. Prints a result summary (request/scenario counts) and recommends `snapshot apply` when anything changed; does not dump snapshot paths.
+- **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update. Same result-summary output as keyed update (`No snapshots to update.` when nothing changed).
 - **`status`**: read-only summary. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources (standalone requests and scenarios only; scenario members are not listed as request differs or unsnapshotted — membership/content changes surface as scenario `outdated`). Differ columns: `kind`, `resource`, `key`, `locator`. Unsnapshotted columns: `resource`, `locator`, `key`. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Use `update` / `create` to resolve each section.
 - **`diff`**: read-only content diffs (request payloads / scenario metadata and membership). With keys: those resources (strict). Without keys: standalone request snapshots, then scenario snapshots (scenario-contained request content appears under scenario output). `--full` includes method, headers, bodies, status code, and scenario description.
 
@@ -253,13 +253,14 @@ Apply passes the full locator into `ScenarioSnapshot.create(...)` for O(1) path 
 
 Typical flow: `scenario delete <key>` then `snapshot update --scenario-key <key>`.
 
-## After create: verify / hooks
+## After create / update: verify / hooks
 
 Both CLIs call `update_request_snapshots` with the written path and `with_snapshot=False` (does not append another history event). That path:
 
 - Resolves request vs scenario from the file path and builds the matching V1/V2 snapshot via `.create(..., format=...)`.
 - Optionally verifies/normalizes raw joined content (V2 always re-externalizes on rewrite).
 - Optionally runs lifecycle hooks when `--lifecycle-hooks-path` is set.
+- **Create** prints the standalone request snapshot path or scenario metadata path. **Update** passes `print_paths=False` and prints a result summary instead (mirroring `snapshot persist`).
 
 ## Related paths
 

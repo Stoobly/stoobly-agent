@@ -116,12 +116,15 @@ class TestScenarioSnapshotUpdate:
   ):
     snap = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snap.exit_code == 0
+    metadata_path = ScenarioSnapshot.create(created_scenario.uuid).metadata_path
 
     log = Log()
     before = len(log.raw_events)
 
     result = runner.invoke(snapshot, ['update'])
     assert result.exit_code == 0
+    assert result.stdout.strip() == 'No snapshots to update.'
+    assert metadata_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before
@@ -141,6 +144,10 @@ class TestScenarioSnapshotUpdate:
 
     result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
     assert result.exit_code == 0
+    assert 'Updated 0 request(s) and 1 scenario(s).' in result.stdout
+    assert 'stoobly-agent snapshot apply' in result.stdout
+    # Renamed scenario moves the metadata file; assert no yaml path dump.
+    assert '.yaml' not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
@@ -153,6 +160,7 @@ class TestScenarioSnapshotUpdate:
   ):
     snap = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert snap.exit_code == 0
+    metadata_path = ScenarioSnapshot.create(created_scenario.uuid).metadata_path
 
     created_scenario.update({'is_deleted': True})
 
@@ -161,6 +169,9 @@ class TestScenarioSnapshotUpdate:
 
     result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
     assert result.exit_code == 0
+    assert 'Updated 0 request(s) and 1 scenario(s).' in result.stdout
+    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert metadata_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1

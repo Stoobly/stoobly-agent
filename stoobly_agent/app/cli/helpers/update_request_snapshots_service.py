@@ -17,6 +17,7 @@ def update_request_snapshots(
     no_verify: bool = False,
     with_snapshot: bool = True,
     resource_uuid: Optional[str] = None,
+    print_paths: bool = True,
 ):
     """
     Update request snapshots given a file path.
@@ -26,6 +27,9 @@ def update_request_snapshots(
         lifecycle_hooks_path: Path to lifecycle hooks script
         with_snapshot: Whether to clone the event before updating
         no_verify: Whether to skip verification of requests
+        print_paths: When True (default), print standalone request / scenario
+            metadata paths. Callers that print their own result summary
+            (e.g. snapshot update) should pass False.
     """
     if file_path is None:
         print("Error: No file path provided", file=sys.stderr)
@@ -97,11 +101,14 @@ def update_request_snapshots(
 
     # Process request snapshots (for both request and scenario snapshots)
     if not lifecycle_hooks_path:
-        snapshot_persists = _apply_print(request_snapshots)
-        # Scenario create/update: snapshot requests (verify above) but print the
-        # scenario metadata path once — not each embedded request path.
-        if scenario_snapshot and scenario_snapshot.metadata_path:
-            print(scenario_snapshot.metadata_path)
+        if print_paths:
+            snapshot_persists = _apply_print(request_snapshots)
+            # Scenario create: snapshot requests (verify above) but print the
+            # scenario metadata path once — not each embedded request path.
+            if scenario_snapshot and scenario_snapshot.metadata_path:
+                print(scenario_snapshot.metadata_path)
+        else:
+            snapshot_persists = _build_snapshot_persists(request_snapshots)
     else:
         snapshot_persists = _apply_lifecycle_hooks(
             request_snapshots,

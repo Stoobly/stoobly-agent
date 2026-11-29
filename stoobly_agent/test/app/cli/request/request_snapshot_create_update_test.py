@@ -63,6 +63,8 @@ class TestRequestSnapshotUpdate:
 
     result = runner.invoke(snapshot, ['update'])
     assert result.exit_code == 0
+    assert result.stdout.strip() == 'No snapshots to update.'
+    assert RequestSnapshot.create(recorded_request.uuid).path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before
@@ -70,6 +72,7 @@ class TestRequestSnapshotUpdate:
   def test_update_with_diff_rewrites_snapshot(self, runner: CliRunner, recorded_request: Request):
     snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert snap.exit_code == 0
+    request_path = RequestSnapshot.create(recorded_request.uuid).path
 
     current = Request.find(recorded_request.id)
     assert current.response is not None
@@ -81,6 +84,9 @@ class TestRequestSnapshotUpdate:
 
     result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
     assert result.exit_code == 0
+    assert 'Updated 1 request(s) and 0 scenario(s).' in result.stdout
+    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert request_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
@@ -92,6 +98,7 @@ class TestRequestSnapshotUpdate:
   def test_update_emits_delete_when_resource_is_deleted(self, runner: CliRunner, recorded_request: Request):
     snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
     assert snap.exit_code == 0
+    request_path = RequestSnapshot.create(recorded_request.uuid).path
 
     recorded_request.update({'is_deleted': True})
 
@@ -100,6 +107,9 @@ class TestRequestSnapshotUpdate:
 
     result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
     assert result.exit_code == 0
+    assert 'Updated 1 request(s) and 0 scenario(s).' in result.stdout
+    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert request_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1

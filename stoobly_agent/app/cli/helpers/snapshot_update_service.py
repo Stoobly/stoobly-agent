@@ -55,6 +55,9 @@ def update_snapshots(
   - Missing or is_deleted DB resource → DELETE history event (+ remove files when safe)
   - Alive and differs → PUT refresh
   - Alive and same → no-op
+
+  Prints a result summary (counts of updated resources) and recommends
+  `snapshot apply` when anything was updated.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
@@ -66,15 +69,30 @@ def update_snapshots(
 
   try:
     if request_keys or scenario_keys:
-      _update_keyed(request_keys, scenario_keys, write_kwargs, prompt=prompt)
+      requests_updated, scenarios_updated = _update_keyed(
+        request_keys, scenario_keys, write_kwargs, prompt=prompt
+      )
     else:
-      _update_all(write_kwargs, prompt=prompt)
+      requests_updated, scenarios_updated = _update_all(write_kwargs, prompt=prompt)
   except MalformedLogEventError as e:
     print(f"Error: {e}", file=sys.stderr)
     sys.exit(1)
   except MalformedRequestSnapshotError as e:
     print(f"Error: {e}", file=sys.stderr)
     sys.exit(1)
+
+  _print_update_summary(requests_updated, scenarios_updated)
+
+
+def _print_update_summary(requests_updated: int, scenarios_updated: int):
+  if requests_updated == 0 and scenarios_updated == 0:
+    print('No snapshots to update.')
+    return
+
+  print(
+    f"Updated {requests_updated} request(s) and {scenarios_updated} scenario(s)."
+  )
+  print('  (use "stoobly-agent snapshot apply" to apply changes to the DB)')
 
 
 def _update_keyed(
@@ -87,6 +105,8 @@ def _update_keyed(
   """
   Keyed update resolves snapshots via .create() so scenario-contained request
   snapshots are included (iter_request_snapshots is standalone-only).
+
+  Returns (requests_updated, scenarios_updated).
   """
   log = Log()
   pending_requests = []
@@ -118,10 +138,15 @@ def _update_keyed(
       write_format = get_snapshot_format(prompt=prompt)
     return write_format
 
+  requests_updated = 0
+  scenarios_updated = 0
   for snap, event in pending_requests:
-    _sync_request(snap, event, write_kwargs, ensure_format=_ensure_format)
+    if _sync_request(snap, event, write_kwargs, ensure_format=_ensure_format):
+      requests_updated += 1
   for snap, event in pending_scenarios:
-    _sync_scenario(snap, event, write_kwargs, ensure_format=_ensure_format)
+    if _sync_scenario(snap, event, write_kwargs, ensure_format=_ensure_format):
+      scenarios_updated += 1
+  return requests_updated, scenarios_updated
 
 
 def _find_latest_put_event(log: Log, resource: str, resource_uuid: str) -> Optional[LogEvent]:
@@ -134,6 +159,7 @@ def _find_latest_put_event(log: Log, resource: str, resource_uuid: str) -> Optio
 
 
 def _update_all(write_kwargs: dict, *, prompt: bool):
+  """Returns (requests_updated, scenarios_updated)."""
   pending_requests = []
   pending_scenarios = []
 
@@ -146,7 +172,7 @@ def _update_all(write_kwargs: dict, *, prompt: bool):
   iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario)
 
   if not pending_requests and not pending_scenarios:
-    return
+    return 0, 0
 
   write_format = None
 
@@ -156,10 +182,15 @@ def _update_all(write_kwargs: dict, *, prompt: bool):
       write_format = get_snapshot_format(prompt=prompt)
     return write_format
 
+  requests_updated = 0
+  scenarios_updated = 0
   for snapshot, event in pending_requests:
-    _sync_request(snapshot, event, write_kwargs, ensure_format=_ensure_format)
+    if _sync_request(snapshot, event, write_kwargs, ensure_format=_ensure_format):
+      requests_updated += 1
   for snapshot, event in pending_scenarios:
-    _sync_scenario(snapshot, event, write_kwargs, ensure_format=_ensure_format)
+    if _sync_scenario(snapshot, event, write_kwargs, ensure_format=_ensure_format):
+      scenarios_updated += 1
+  return requests_updated, scenarios_updated
 
 
 def _resource_is_deleted(resource) -> bool:
@@ -174,14 +205,15 @@ def _sync_request(
   write_kwargs: dict,
   *,
   ensure_format,
-):
+) -> bool:
   resource = snapshot.find_resource()
   if _resource_is_deleted(resource):
     _delete_request(snapshot, event, resource, write_kwargs, ensure_format=ensure_format)
-    return
+    return True
   if not request_snapshot_has_diff(snapshot):
-    return
+    return False
   _refresh_request(resource, write_kwargs, ensure_format=ensure_format)
+  return True
 
 
 def _sync_scenario(
@@ -190,14 +222,15 @@ def _sync_scenario(
   write_kwargs: dict,
   *,
   ensure_format,
-):
+) -> bool:
   resource = snapshot.find_resource()
   if _resource_is_deleted(resource):
     _delete_scenario(snapshot, event, resource, write_kwargs, ensure_format=ensure_format)
-    return
+    return True
   if not scenario_snapshot_has_diff(snapshot):
-    return
+    return False
   _refresh_scenario(resource, write_kwargs, ensure_format=ensure_format)
+  return True
 
 
 def _refresh_request(resource: Request, write_kwargs: dict, *, ensure_format):
@@ -217,6 +250,7 @@ def _refresh_request(resource: Request, write_kwargs: dict, *, ensure_format):
     no_verify=write_kwargs.get('no_verify', False),
     with_snapshot=False,
     resource_uuid=resource.uuid,
+    print_paths=False,
   )
 
 
@@ -237,6 +271,7 @@ def _refresh_scenario(resource: Scenario, write_kwargs: dict, *, ensure_format):
     no_verify=write_kwargs.get('no_verify', False),
     with_snapshot=False,
     resource_uuid=resource.uuid,
+    print_paths=False,
   )
 
 
@@ -273,6 +308,7 @@ def _delete_request(
     no_verify=write_kwargs.get('no_verify', False),
     with_snapshot=False,
     resource_uuid=snapshot.uuid,
+    print_paths=False,
   )
 
 
@@ -309,6 +345,7 @@ def _delete_scenario(
     no_verify=write_kwargs.get('no_verify', False),
     with_snapshot=False,
     resource_uuid=snapshot.uuid,
+    print_paths=False,
   )
 
 
