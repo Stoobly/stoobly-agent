@@ -86,7 +86,9 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
     print('Snapshots that differ from the DB:')
     print('  (use "stoobly-agent snapshot update" to sync)')
     for entry in differs:
-      print(f"\t{entry['kind']}\t{entry['resource']}\t{entry['locator']}")
+      # Fixed widths so request/scenario slugs share a column (tabs alone misalign:
+      # "request" is 7 chars, "scenario" is 8).
+      print(f"\t{entry['kind']:<8} {entry['resource']:<8} {entry['locator']}")
 
   if unsnapshotted:
     if differs:
@@ -94,7 +96,7 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
     print('Unsnapshotted resources:')
     print('  (use "stoobly-agent snapshot create" to snapshot)')
     for entry in unsnapshotted:
-      print(f"\t{entry['resource']}\t{entry['locator']}")
+      print(f"\t{entry['resource']:<8} {entry['locator']}")
 
 
 def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:

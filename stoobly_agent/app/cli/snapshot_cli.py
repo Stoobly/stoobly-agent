@@ -29,6 +29,7 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
 from .helpers.snapshot_create_service import create_snapshots
+from .helpers.snapshot_diff_service import diff_snapshots
 from .helpers.snapshot_iter_service import (
   copy_request_snapshots,
   copy_scenario_snapshots,
@@ -97,6 +98,22 @@ def update(**kwargs):
 def status(**kwargs):
   try:
     print_snapshot_status(status_snapshots())
+  except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
+    __abort_with_error(e)
+
+@snapshot.command(
+  help="Show content diffs between snapshots and the DB.",
+)
+@click.option('--request-key', multiple=True, help='Request key to diff.')
+@click.option('--scenario-key', multiple=True, help='Scenario key to diff.')
+@click.option('--full', is_flag=True, default=False, help='Show full raw diffs.')
+def diff(**kwargs):
+  try:
+    diff_snapshots(
+      request_keys=kwargs.get('request_key') or (),
+      scenario_keys=kwargs.get('scenario_key') or (),
+      full=kwargs.get('full', False),
+    )
   except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
     __abort_with_error(e)
 

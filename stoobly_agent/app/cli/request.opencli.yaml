@@ -404,15 +404,6 @@ command:
         arguments:
         - name: lifecycle_hooks_path
       - name: no-verify
-    - name: diff
-      description: Show diff between current request and its snapshot
-      options:
-      - name: full
-        description: Show full raw diff.
-      - name: request-key
-        description: Show diffs only for this request key.
-        arguments:
-        - name: request_key
     - name: list
       description: List request snapshots
       options:

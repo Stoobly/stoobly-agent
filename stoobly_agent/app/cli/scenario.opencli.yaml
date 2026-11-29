@@ -239,15 +239,6 @@ command:
         arguments:
         - name: lifecycle_hooks_path
       - name: no-verify
-    - name: diff
-      description: Show diff between current scenario and its snapshot
-      options:
-      - name: full
-        description: Show full raw diffs for each request.
-      - name: scenario-key
-        description: Show diffs only for this scenario key.
-        arguments:
-        - name: scenario_key
     - name: list
       description: List scenario snapshots
       options:

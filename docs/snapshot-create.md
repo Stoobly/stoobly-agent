@@ -8,12 +8,14 @@ How `snapshot create` and `snapshot update` write snapshot files under `.stoobly
 stoobly-agent snapshot create [--request-key KEY]... [--scenario-key KEY]... [--decode]
 stoobly-agent snapshot update [--request-key KEY]... [--scenario-key KEY]... [--decode]
 stoobly-agent snapshot status
+stoobly-agent snapshot diff [--request-key KEY]... [--scenario-key KEY]... [--full]
 ```
 
 - **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted requests and scenarios that have **no** existing snapshot.
 - **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs, or append a DELETE event if the DB resource is missing / `is_deleted`.
 - **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update.
-- **`status`**: read-only. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Use `update` / `create` to resolve each section.
+- **`status`**: read-only summary. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Use `update` / `create` to resolve each section.
+- **`diff`**: read-only content diffs (request payloads / scenario metadata and membership). With keys: those resources (strict). Without keys: standalone request snapshots, then scenario snapshots (scenario-contained request content appears under scenario output). `--full` includes method, headers, bodies, status code, and scenario description.
 
 ## High-level flow
 

@@ -80,10 +80,9 @@ class TestCliSubcommandsLoad:
         ['scenario', 'import'],
         ['snapshot', 'create'],
         ['snapshot', 'update'],
-        ['request', 'snapshot', 'diff'],
+        ['snapshot', 'diff'],
         ['request', 'snapshot', 'list'],
         ['request', 'snapshot', 'reset'],
-        ['scenario', 'snapshot', 'diff'],
         ['scenario', 'snapshot', 'list'],
         ['scenario', 'snapshot', 'reset'],
     ]
