@@ -4,6 +4,8 @@ import sys
 
 from stoobly_agent.app.cli.helpers.diff_request_print import (
   analyze_request_diff,
+  display_snapshot_path,
+  emit_key_and_path,
   emit_request_diff,
   emit_request_diff_header,
 )
@@ -98,16 +100,19 @@ def print_scenario_diff(
   except Exception:
     scenario_key_str = snapshot.uuid
 
-  # Title line: inline colored diff for the scenario name when it changed; avoid repeating name in JSON below.
-  print('=== Scenario ', end='')
+  # Title: name, then --- snapshot path and +++ DB key.
+  print('### Scenario ', end='')
   if name_differs:
     name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
     if '\n' in name_diff_text:
       name_diff_text = name_diff_text.replace('\n', ' ')
-    print(name_diff_text, end='')
+    print(name_diff_text)
   else:
-    print(current_name or snapshot_name or '', end='')
-  print(f' {scenario_key_str}')
+    print(current_name or snapshot_name or '')
+  emit_key_and_path(
+    scenario_key_str,
+    display_snapshot_path(snapshot.metadata_path or ''),
+  )
 
   request_diffs = [
     analysis for _, analysis in request_analyses if analysis and analysis.has_diff
@@ -126,25 +131,48 @@ def print_scenario_diff(
 
   for request in requests_missing_snapshot:
     print()
+    method = getattr(request, 'method', None)
+    if method:
+      method = str(method).upper()
+    status = getattr(request, 'status', None)
+    status_code = str(status) if status is not None else None
     emit_request_diff_header(
       request.url or "",
       request.key(),
       f"{bcolors.FAIL}No snapshot found{bcolors.ENDC}",
+      method=method,
+      status_code=status_code,
     )
 
   for request_snapshot in request_snapshots_missing_from_scenario + requests_missing_resource:
     print()
     url_line = ''
+    method = None
+    status_code = None
+    snapshot_path = getattr(request_snapshot, 'path', None) or ''
     try:
       py_req = request_snapshot.python_request
       if py_req is not None:
         url_line = getattr(py_req, 'url', None) or ''
+        req_method = getattr(py_req, 'method', None)
+        if req_method:
+          method = str(req_method).upper()
+    except Exception:
+      pass
+    try:
+      py_res = request_snapshot.python_response
+      if py_res is not None:
+        code = getattr(py_res, 'status_code', None)
+        if code is not None:
+          status_code = str(code)
     except Exception:
       pass
     emit_request_diff_header(
       url_line,
-      request_snapshot.uuid,
       f"{bcolors.FAIL}Request not found{bcolors.ENDC}",
+      snapshot_path,
+      method=method,
+      status_code=status_code,
     )
 
   return True

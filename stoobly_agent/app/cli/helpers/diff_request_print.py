@@ -1,3 +1,4 @@
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -35,13 +36,51 @@ def emit_request_diff_header(
   request_key: str,
   snapshot_path: str,
   *,
+  method: Optional[str] = None,
+  status_code: Optional[str] = None,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Shared layout for request URL, key, and snapshot path."""
-  emit(f"--- Request {url_line} {request_key}")
-  emit("")
-  emit("~ Snapshot Path")
-  emit(snapshot_path)
+  """Shared layout: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key."""
+  request_parts = [part for part in (method, url_line, status_code) if part]
+  emit(f"=== Request {' '.join(request_parts)}".rstrip())
+  emit_key_and_path(request_key, display_snapshot_path(snapshot_path), emit=emit)
+
+
+def emit_key_and_path(
+  key: str,
+  path: str,
+  *,
+  emit: Callable[[str], None] = print,
+) -> None:
+  """Emit --- snapshot path (old) and +++ DB key (new)."""
+  emit(f"--- {path}")
+  emit(f"+++ {key}")
+
+
+def display_snapshot_path(snapshot_path: str) -> str:
+  """Return a cwd-relative path when possible; leave non-path messages unchanged."""
+  if not snapshot_path or not os.path.isabs(snapshot_path):
+    return snapshot_path
+  try:
+    return os.path.relpath(snapshot_path)
+  except ValueError:
+    return snapshot_path
+
+
+def _inline_token_diff(before: Optional[str], after: Optional[str]) -> str:
+  """Single-token display: current value, or full-token colored replace when it changed."""
+  before_s = before or ""
+  after_s = after or ""
+  if before_s == after_s:
+    return after_s
+  if not before_s:
+    return after_s
+  if not after_s:
+    return before_s
+  # Prefer whole-token coloring over char-level diffs (avoids GEPOST for GET→POST).
+  from stoobly_agent.app.proxy.test.helpers.diff_service import endgreen, endred, green, red
+
+  return f"{red}{before_s}{endred}{green}{after_s}{endgreen}"
 
 
 def analyze_request_diff(request_snapshot: Any, current_request: Any) -> Optional[RequestDiffAnalysis]:
@@ -196,14 +235,12 @@ def emit_request_diff(
     analysis.url_line,
     analysis.request_key_str,
     analysis.snapshot_path,
+    method=_inline_token_diff(analysis.snapshot_method, analysis.current_method),
+    status_code=_inline_token_diff(analysis.snapshot_status_code, analysis.current_status_code),
     emit=emit,
   )
 
   sections = []
-  if full and analysis.method_has_diff:
-    sections.append(
-      ("~ Method", diff_strings(analysis.snapshot_method or "", analysis.current_method or ""))
-    )
   if full and analysis.request_headers_has_diff:
     sections.append(
       (
@@ -214,13 +251,6 @@ def emit_request_diff(
   if full and analysis.request_body_has_diff:
     sections.append(
       ("~ Request body", diff_strings(analysis.snapshot_req_body or "", analysis.current_req_body or ""))
-    )
-  if full and analysis.status_code_has_diff:
-    sections.append(
-      (
-        "~ Status code",
-        diff_strings(analysis.snapshot_status_code or "", analysis.current_status_code or ""),
-      )
     )
   if full and analysis.response_headers_has_diff:
     sections.append(
@@ -244,8 +274,8 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
   """
   Print diffs for a single request, returning True if any diffs were printed.
   Follows formatting used by scenario diffs:
-    - Header: --- URL, ~ Request Key, ~ Snapshot Path
-    - When full=True: ~ Method / ~ Request headers / ~ Request body / ~ Status code / ~ Response headers / ~ Response body with unified diffs
+    - Header: === Request METHOD URL STATUS, then --- snapshot path and +++ DB key
+    - When full=True: ~ Request headers / ~ Request body / ~ Response headers / ~ Response body with unified diffs
   Snapshot is treated as previous, current as next.
   """
   analysis = analyze_request_diff(request_snapshot, current_request)
