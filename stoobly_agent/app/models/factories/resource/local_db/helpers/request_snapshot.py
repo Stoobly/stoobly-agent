@@ -2,7 +2,7 @@ import glob
 import os
 import re
 import shutil
-from typing import List, Optional, Union
+from typing import Iterable, List, Optional, Set, Tuple, Union
 from urllib.parse import urlparse
 
 import yaml
@@ -16,9 +16,9 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.logger import Logger
 from stoobly_agent.lib.orm.request import Request
 
-from .body_ref import is_body_ref, resolve_body_path
-from .chunk_ref import is_chunk_ref, resolve_chunk_path, write_chunks
-from .header_ref import is_header_ref, resolve_header_path
+from .body_ref import bodies_dir_path, is_body_ref, resolve_body_path
+from .chunk_ref import chunks_dir_path, is_chunk_ref, resolve_chunk_path, write_chunks
+from .header_ref import headers_dir_path, is_header_ref, resolve_header_path
 from .snapshot import Snapshot
 from .snapshot_format import (
   FORMAT_V1,
@@ -585,6 +585,7 @@ class RequestSnapshotV2(RequestSnapshot):
     with open(path, 'w') as fp:
       dump_snapshot_yaml(entry, fp)
     self._remove_uuid_orphans(path)
+    self.gc_unreferenced_refs(os.path.dirname(path))
 
   def write(self, request: Request, **options: RequestSnapshotOptions):
     # Cannot reuse super().write: that path ends in write_raw(joined bytes),
@@ -599,6 +600,7 @@ class RequestSnapshotV2(RequestSnapshot):
     with open(path, 'w') as fp:
       dump_snapshot_yaml(entry, fp)
     self._remove_uuid_orphans(path)
+    self.gc_unreferenced_refs(os.path.dirname(path))
 
   def _externalize_response_chunks(self, request: Request, entry: dict, slug_dir: str):
     response = request.response
@@ -734,12 +736,18 @@ class RequestSnapshotV2(RequestSnapshot):
 
   def _slug_has_scenario_embeds(self, slug: str) -> bool:
     """True if any scenario YAML embed still targets this request slug dir."""
+    for _ in self._iter_scenario_embeds_for_slug(slug):
+      return True
+    return False
+
+  def _iter_scenario_embeds_for_slug(self, slug: str) -> Iterable[dict]:
+    """Yield structured scenario embed entries that target this request slug."""
     # Lazy import: scenario_snapshot imports RequestSnapshot.
     from .scenario_snapshot import ScenarioSnapshot
 
     scenarios_dir = self.data_dir.snapshots_scenarios_dir_path
     if not slug or not os.path.isdir(scenarios_dir):
-      return False
+      return
 
     for name in os.listdir(scenarios_dir):
       if not (name.endswith('.yaml') or name.endswith('.yml')):
@@ -761,18 +769,128 @@ class RequestSnapshotV2(RequestSnapshot):
         url = entry.get('url') or '/'
         path_part = urlparse(url).path or '/'
         if self.build_request_slug(method, path_part) == slug:
-          return True
+          yield entry
 
-      # Legacy v2: list of relative path strings slug/<uuid>.yaml
+      # Legacy v2: list of relative path strings slug/<uuid>.yaml — no entry
+      # payloads, but still counts as a live slug reference for cleanup checks.
       if isinstance(requests_field, list):
         for item in requests_field:
           if not isinstance(item, str):
             continue
           parsed = self.parse_request_relative_path(item)
           if parsed and parsed[0] == slug:
-            return True
+            # Yield empty dict so _slug_has_scenario_embeds stays True; GC
+            # collects no hashes from it (standalone yaml still holds refs).
+            yield {}
 
-    return False
+  @staticmethod
+  def _classify_ref_hash(ref: str) -> Optional[Tuple[str, str]]:
+    """Return (kind, hash) for a Body/Header/Chunk-Ref, or None if invalid."""
+    value = str(ref or '').strip()
+    if not value:
+      return None
+    if is_body_ref(value):
+      return 'bodies', value.replace('\\', '/').rsplit('/', 1)[-1]
+    if is_header_ref(value):
+      return 'headers', value.replace('\\', '/').rsplit('/', 1)[-1]
+    if is_chunk_ref(value):
+      return 'chunks', value.replace('\\', '/').rsplit('/', 1)[-1]
+    return None
+
+  def _live_ref_hashes(self, slug_dir: str) -> Tuple[Set[str], Set[str], Set[str]]:
+    """
+    Collect content-hash filenames still referenced under this slug.
+
+    Sources: every standalone *.yaml in slug_dir, plus scenario embeds whose
+    method+path slug matches basename(slug_dir).
+    """
+    bodies: Set[str] = set()
+    headers: Set[str] = set()
+    chunks: Set[str] = set()
+
+    def _add_from_entry(entry: dict):
+      for ref in self.entry_ref_paths(entry):
+        classified = self._classify_ref_hash(ref)
+        if not classified:
+          continue
+        kind, hash_value = classified
+        if kind == 'bodies':
+          bodies.add(hash_value)
+        elif kind == 'headers':
+          headers.add(hash_value)
+        else:
+          chunks.add(hash_value)
+
+    if os.path.isdir(slug_dir):
+      for name in os.listdir(slug_dir):
+        if not (name.endswith('.yaml') or name.endswith('.yml')):
+          continue
+        path = os.path.join(slug_dir, name)
+        if not os.path.isfile(path):
+          continue
+        try:
+          with open(path, 'r') as fp:
+            data = yaml.safe_load(fp) or {}
+        except Exception:
+          continue
+        if isinstance(data, dict):
+          _add_from_entry(data)
+
+    slug = os.path.basename(os.path.normpath(slug_dir))
+    for entry in self._iter_scenario_embeds_for_slug(slug):
+      if isinstance(entry, dict) and entry:
+        _add_from_entry(entry)
+
+    return bodies, headers, chunks
+
+  @staticmethod
+  def _delete_unreferenced_files(kind_dir: str, live_hashes: Set[str]) -> int:
+    """Delete regular files in kind_dir whose names are not in live_hashes."""
+    if not os.path.isdir(kind_dir):
+      return 0
+
+    deleted = 0
+    real_kind = os.path.realpath(kind_dir)
+    for name in os.listdir(kind_dir):
+      if name in live_hashes or '/' in name or '\\' in name or name in ('.', '..'):
+        continue
+      path = os.path.join(kind_dir, name)
+      try:
+        if not os.path.isfile(path) and not os.path.islink(path):
+          continue
+        real_path = os.path.realpath(path)
+        # Refuse to delete outside kind_dir (e.g. planted symlink escape).
+        if real_path != real_kind and not real_path.startswith(real_kind + os.sep):
+          continue
+        if os.path.isdir(real_path):
+          continue
+        os.remove(path)
+        deleted += 1
+      except OSError:
+        continue
+    return deleted
+
+  def gc_unreferenced_refs(self, slug_dir: str = None) -> int:
+    """
+    Delete bodies/headers/chunks blobs under slug_dir that no standalone YAML
+    or matching scenario embed still references.
+
+    Call after Body-Ref / Header-Ref / Chunk-Ref updates (write, write_raw,
+    scenario write_requests / update_request_entries). Shared content-addressed
+    hashes referenced by another UUID or embed are kept.
+
+    Returns the number of files deleted.
+    """
+    target = slug_dir or self.slug_dir
+    if not target or not os.path.isdir(target):
+      return 0
+
+    live_bodies, live_headers, live_chunks = self._live_ref_hashes(target)
+    deleted = 0
+    deleted += self._delete_unreferenced_files(bodies_dir_path(target), live_bodies)
+    deleted += self._delete_unreferenced_files(headers_dir_path(target), live_headers)
+    deleted += self._delete_unreferenced_files(chunks_dir_path(target), live_chunks)
+    return deleted
 
   def _cleanup_empty_slug_dir(self, slug_dir: str):
     if not os.path.isdir(slug_dir):
@@ -789,6 +907,8 @@ class RequestSnapshotV2(RequestSnapshot):
     # bodies/headers under this shared method+path slug.
     slug = os.path.basename(slug_dir)
     if self._slug_has_scenario_embeds(slug):
+      # Embeds remain: drop only per-hash orphans, not the whole blob dirs.
+      self.gc_unreferenced_refs(slug_dir)
       return
 
     bodies_dir = os.path.join(slug_dir, 'bodies')

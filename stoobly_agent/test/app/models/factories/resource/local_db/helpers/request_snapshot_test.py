@@ -652,3 +652,207 @@ class TestRequestSnapshotEntryRefPaths:
       },
     }
     assert RequestSnapshot.entry_ref_paths(entry) == ['headers/def']
+
+
+def _joined_with_bodies(
+  request_body: bytes,
+  response_body: bytes = b'',
+  uuid: str = UUID,
+  path: str = '/api',
+  user_agent: str = 'stoobly-test',
+) -> bytes:
+  """Joined request/response that externalizes body and (via User-Agent) header blobs."""
+  request = (
+    f'GET {path} HTTP/1.1\r\n'
+    f'Host: example.com\r\n'
+    f'User-Agent: {user_agent}\r\n'
+    f'Content-Type: text/plain\r\n'
+    f'Content-Length: {len(request_body)}\r\n'
+    f'\r\n'
+  ).encode() + request_body
+  response = (
+    f'HTTP/1.1 200 OK\r\n'
+    f'Server: test\r\n'
+    f'Content-Type: text/plain\r\n'
+    f'Content-Length: {len(response_body)}\r\n'
+    f'\r\n'
+  ).encode() + response_body
+  return REQUEST_DELIMITTER.join([
+    f'1 {uuid} 1\r\n'.encode() + request,
+    f'2 {uuid} 1 1\r\n'.encode() + response,
+  ])
+
+
+def _body_hashes_on_disk(slug_dir: str):
+  bodies_dir = os.path.join(slug_dir, 'bodies')
+  if not os.path.isdir(bodies_dir):
+    return set()
+  return {n for n in os.listdir(bodies_dir) if os.path.isfile(os.path.join(bodies_dir, n))}
+
+
+def _header_hashes_on_disk(slug_dir: str):
+  headers_dir = os.path.join(slug_dir, 'headers')
+  if not os.path.isdir(headers_dir):
+    return set()
+  return {n for n in os.listdir(headers_dir) if os.path.isfile(os.path.join(headers_dir, n))}
+
+
+class TestRequestSnapshotGcUnreferencedRefs:
+  def test_write_raw_deletes_orphaned_body_and_header_blobs(self):
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import content_hash
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.header_ref import content_hash as header_content_hash
+
+    snap = RequestSnapshotV2(UUID, slug='GET-api-gc')
+    snap.write_raw(_joined_with_bodies(b'body-v1', b'resp-v1', user_agent='agent-v1'))
+    slug_dir = snap.slug_dir
+    old_bodies = _body_hashes_on_disk(slug_dir)
+    assert old_bodies
+    assert _header_hashes_on_disk(slug_dir)
+
+    # Request Header-Ref payload includes User-Agent; response Header-Ref is
+    # identical across v1/v2 (Server + Content-Type) so that hash is shared.
+    v1_request_headers = b'User-Agent: agent-v1\r\nContent-Type: text/plain'
+    v2_request_headers = b'User-Agent: agent-v2\r\nContent-Type: text/plain'
+    v1_req_hash = header_content_hash(v1_request_headers)
+    v2_req_hash = header_content_hash(v2_request_headers)
+    assert v1_req_hash in _header_hashes_on_disk(slug_dir)
+
+    snap.write_raw(_joined_with_bodies(b'body-v2', b'resp-v2', user_agent='agent-v2'))
+    new_bodies = _body_hashes_on_disk(slug_dir)
+    new_headers = _header_hashes_on_disk(slug_dir)
+
+    assert content_hash(b'body-v1') not in new_bodies
+    assert content_hash(b'resp-v1') not in new_bodies
+    assert content_hash(b'body-v2') in new_bodies
+    assert content_hash(b'resp-v2') in new_bodies
+    assert old_bodies.isdisjoint(new_bodies)
+    assert v1_req_hash not in new_headers
+    assert v2_req_hash in new_headers
+    assert new_headers
+
+  def test_keeps_shared_body_referenced_by_sibling_standalone(self):
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import content_hash
+
+    shared = b'shared-sibling-body'
+    first = RequestSnapshotV2(UUID, slug='GET-api-shared-gc')
+    second = RequestSnapshotV2(UUID_B, slug='GET-api-shared-gc')
+    first.write_raw(_joined_with_bodies(shared, uuid=UUID))
+    second.write_raw(_joined_with_bodies(shared, uuid=UUID_B))
+    slug_dir = first.slug_dir
+    shared_hash = content_hash(shared)
+    assert shared_hash in _body_hashes_on_disk(slug_dir)
+
+    first.write_raw(_joined_with_bodies(b'first-only', uuid=UUID))
+    bodies = _body_hashes_on_disk(slug_dir)
+    assert shared_hash in bodies
+    assert content_hash(b'first-only') in bodies
+
+  def test_keeps_body_while_scenario_embed_still_references(self):
+    import yaml
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import content_hash
+
+    slug = 'GET-api-embed-gc'
+    shared_body = b'embed-shared-body'
+    snap = RequestSnapshotV2(UUID, slug=slug)
+    snap.write_raw(_joined_with_bodies(shared_body, uuid=UUID, path='/api/embed-gc'))
+    slug_dir = snap.slug_dir
+    shared_hash = content_hash(shared_body)
+    header_hashes = _header_hashes_on_disk(slug_dir)
+    assert shared_hash in _body_hashes_on_disk(slug_dir)
+    assert header_hashes
+
+    # Plant a scenario embed that still points at the original body/header hashes.
+    entry = dict(snap.entry)
+    data_dir = DataDir.instance()
+    scenarios_dir = data_dir.snapshots_scenarios_dir_path
+    os.makedirs(scenarios_dir, exist_ok=True)
+    with open(os.path.join(scenarios_dir, 'embed-gc.yaml'), 'w') as fp:
+      yaml.safe_dump({
+        'uuid': 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        'description': '',
+        'requests': {UUID_B: entry},
+      }, fp)
+
+    snap.write_raw(_joined_with_bodies(b'standalone-new', uuid=UUID, path='/api/embed-gc'))
+    bodies = _body_hashes_on_disk(slug_dir)
+    assert shared_hash in bodies
+    assert content_hash(b'standalone-new') in bodies
+    # Original header blob(s) still referenced by the embed entry
+    for h in header_hashes:
+      assert h in _header_hashes_on_disk(slug_dir)
+
+  def test_gc_removes_stray_unreferenced_blob(self):
+    snap = RequestSnapshotV2(UUID, slug='GET-api-stray-gc')
+    snap.write_raw(_joined_with_bodies(b'live-body'))
+    slug_dir = snap.slug_dir
+    stray = os.path.join(slug_dir, 'bodies', 'f' * 16)
+    with open(stray, 'wb') as fp:
+      fp.write(b'stray')
+
+    deleted = snap.gc_unreferenced_refs(slug_dir)
+    assert deleted >= 1
+    assert not os.path.isfile(stray)
+    assert _body_hashes_on_disk(slug_dir)
+
+  def test_update_request_entries_gcs_orphaned_embed_blobs(self):
+    import yaml
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+      content_hash,
+      relative_body_ref,
+      write_body,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
+      ScenarioSnapshotV2,
+    )
+    from stoobly_agent.config.constants.custom_headers import BODY_REF
+
+    data_dir = DataDir.instance()
+    slug = 'GET-api-embed-update-gc'
+    slug_dir = os.path.join(data_dir.snapshots_requests_dir_path, slug)
+    os.makedirs(os.path.join(slug_dir, 'bodies'), exist_ok=True)
+
+    old_hash = write_body(slug_dir, b'embed-old')
+    new_hash = write_body(slug_dir, b'embed-new')
+    assert old_hash != new_hash
+
+    def _entry(body_hash: str):
+      return {
+        'method': 'GET',
+        'url': 'https://example.com/api/embed-update-gc',
+        'http_version': '1.1',
+        'timestamp': 1,
+        'headers': {
+          BODY_REF: relative_body_ref(slug, body_hash),
+        },
+        'response': {
+          'status': 200,
+          'latency': 0,
+          'http_version': '1.1',
+          'timestamp': 1,
+          'headers': {},
+        },
+      }
+
+    scenarios_dir = data_dir.snapshots_scenarios_dir_path
+    os.makedirs(scenarios_dir, exist_ok=True)
+    scenario_stem = 'embed-update-gc'
+    with open(os.path.join(scenarios_dir, f'{scenario_stem}.yaml'), 'w') as fp:
+      yaml.safe_dump({
+        'uuid': 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+        'description': '',
+        'requests': {UUID: _entry(old_hash)},
+      }, fp)
+
+    scenario = ScenarioSnapshotV2(
+      'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+      data_dir,
+      name=scenario_stem,
+    )
+    scenario.update_request_entries({UUID: _entry(new_hash)})
+
+    bodies = _body_hashes_on_disk(slug_dir)
+    assert old_hash not in bodies
+    assert new_hash in bodies
+    assert content_hash(b'embed-new') == new_hash
