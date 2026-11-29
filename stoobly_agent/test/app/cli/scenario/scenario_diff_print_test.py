@@ -68,7 +68,7 @@ def test_scenario_header_plain_name_when_only_description_differs():
 
     out = buf.getvalue()
     first_line = out.split("\n", 1)[0]
-    assert first_line == "=== Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
+    assert first_line == "### Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
     assert "~ Description" in out
     assert "=== Scenario metadata" not in out
     assert "/tmp/scenario_snapshot_metadata" not in out
@@ -92,7 +92,7 @@ def test_name_diff_is_on_first_line_no_description_section():
     assert "OldName" in out
     assert "Test2" in out
     first_line = out.split("\n", 1)[0]
-    assert first_line.startswith("=== Scenario ")
+    assert first_line.startswith("### Scenario ")
     assert first_line.endswith(" p0.i15489e9e9f874953b3b7352e867979ac")
 
 
@@ -138,10 +138,10 @@ def test_request_removed_from_scenario_is_shown():
         sys.stdout = old
 
     out = buf.getvalue()
-    header = "=== Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
+    header = "### Scenario Test2 p0.i15489e9e9f874953b3b7352e867979ac"
     assert header in out
     # One blank line between scenario header and first request — not two.
-    assert f"{header}\n\n--- Request https://example.com/gone" in out
-    assert f"{header}\n\n\n--- Request" not in out
+    assert f"{header}\n\n=== Request https://example.com/gone" in out
+    assert f"{header}\n\n\n=== Request" not in out
     assert "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" in out
     assert "Request not found" in out

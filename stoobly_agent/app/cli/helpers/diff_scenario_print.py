@@ -99,7 +99,7 @@ def print_scenario_diff(
     scenario_key_str = snapshot.uuid
 
   # Title line: inline colored diff for the scenario name when it changed; avoid repeating name in JSON below.
-  print('=== Scenario ', end='')
+  print('### Scenario ', end='')
   if name_differs:
     name_diff_text = diff_strings(str(snapshot_name or ''), str(current_name or '')).rstrip('\n')
     if '\n' in name_diff_text:
