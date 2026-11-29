@@ -1,11 +1,13 @@
-"""Tests for snapshot list search matching."""
+"""Tests for snapshot list search matching and list defaults."""
 
 import uuid
 from unittest.mock import MagicMock
 
 import pytest
 
+from stoobly_agent.app.cli.helpers.print_service import print_snapshots
 from stoobly_agent.app.cli.helpers.snapshot_list_service import (
+    _format_events,
     _resolve_scenario_uuid,
     _scenario_key_filter_matches,
     _scenario_snapshot_search_matches,
@@ -73,3 +75,85 @@ def test_scenario_key_filter_matches_v2_name_uuid_locator():
     assert event.resource_id == su
     assert _scenario_key_filter_matches(event, encoded) is True
     assert _scenario_key_filter_matches(event, str(uuid.uuid4())) is False
+
+
+def _scenario_event(name: str, created_at_ms: int, event_uuid: str = None):
+    resource_uuid = str(uuid.uuid4())
+    event_uuid = event_uuid or str(uuid.uuid4())
+    line = f"{event_uuid} {SCENARIO_RESOURCE} {resource_uuid} {PUT_ACTION} {created_at_ms}"
+    event = LogEvent(line)
+    snapshot = MagicMock()
+    snapshot.metadata = {'name': name, 'description': ''}
+    snapshot.metadata_path = f'/tmp/scenarios/{name}.yaml'
+    event.snapshot = MagicMock(return_value=snapshot)
+    return event
+
+
+def test_format_events_scenario_latest_first():
+    older = _scenario_event('older', 1_700_000_000_000)
+    newer = _scenario_event('newer', 1_700_000_100_000)
+    rows = _format_events(
+        [older, newer],
+        resource=SCENARIO_RESOURCE,
+        scenario_key=None,
+        search=None,
+        size=10,
+    )
+    assert [row['name'] for row in rows] == ['newer', 'older']
+    assert 'snapshot' in rows[0]
+    assert 'uuid' in rows[0]
+
+
+def test_format_events_scenario_size_keeps_latest():
+    older = _scenario_event('older', 1_700_000_000_000)
+    newer = _scenario_event('newer', 1_700_000_100_000)
+    rows = _format_events(
+        [older, newer],
+        resource=SCENARIO_RESOURCE,
+        scenario_key=None,
+        search=None,
+        size=1,
+    )
+    assert [row['name'] for row in rows] == ['newer']
+
+
+def test_print_snapshots_hides_uuid_and_snapshot_by_default(capsys):
+    rows = [
+        {
+            'name': 'flow',
+            'description': '',
+            'snapshot': 'scenarios/flow.yaml',
+            'uuid': 'event-uuid',
+            'action': 'PUT',
+            'created_at': '2024-01-01 00:00:00',
+        }
+    ]
+    print_snapshots(rows, format=None, select=(), without_headers=False)
+    out = capsys.readouterr().out
+    assert 'event-uuid' not in out
+    assert 'scenarios/flow.yaml' not in out
+    assert 'flow' in out
+    assert 'PUT' in out
+
+
+def test_print_snapshots_select_can_show_uuid_and_snapshot(capsys):
+    rows = [
+        {
+            'name': 'flow',
+            'description': '',
+            'snapshot': 'scenarios/flow.yaml',
+            'uuid': 'event-uuid',
+            'action': 'PUT',
+            'created_at': '2024-01-01 00:00:00',
+        }
+    ]
+    print_snapshots(
+        rows,
+        format=None,
+        select=('name', 'uuid', 'snapshot'),
+        without_headers=True,
+    )
+    out = capsys.readouterr().out
+    assert 'event-uuid' in out
+    assert 'scenarios/flow.yaml' in out
+    assert 'flow' in out

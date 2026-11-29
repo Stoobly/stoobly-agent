@@ -851,14 +851,23 @@ class TestSnapshotFormatV2:
       recorded_request: Request,
     ):
       slug = RequestSnapshotV2.build_request_slug(recorded_request.method, recorded_request.path)
-      result = runner.invoke(snapshot, ['list', '--resource', 'request', '--size', '20'])
+      # snapshot path is hidden by default; opt in with --select
+      result = runner.invoke(
+        snapshot,
+        ['list', '--resource', 'request', '--size', '20', '--select', 'snapshot', '--select', 'scenario'],
+      )
       assert result.exit_code == 0
       assert f'{slug}/{recorded_request.uuid}.yaml' in result.output
       assert 'list diff flow' in result.output
 
       filtered = runner.invoke(
         snapshot,
-        ['list', '--resource', 'request', '--scenario-key', created_scenario.key()],
+        [
+          'list',
+          '--resource', 'request',
+          '--scenario-key', created_scenario.key(),
+          '--select', 'snapshot',
+        ],
       )
       assert filtered.exit_code == 0
       assert f'{slug}/{recorded_request.uuid}.yaml' in filtered.output

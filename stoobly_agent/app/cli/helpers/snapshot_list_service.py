@@ -91,6 +91,8 @@ def _format_events(
     count = 0
     formatted_events: List[dict] = []
     limit = 10 if size is None else size
+    # Latest first (log / collapse order is chronological ascending).
+    events = list(reversed(events))
 
     if resource == SCENARIO_RESOURCE:
         for event in events:
@@ -107,8 +109,13 @@ def _format_events(
             if not _scenario_snapshot_search_matches(snapshot, search):
                 continue
 
+            path = ''
+            if snapshot.metadata_path:
+                path = os.path.relpath(snapshot.metadata_path)
+
             formatted_events.append({
                 **_transform_scenario(snapshot),
+                'snapshot': path,
                 **_transform_event(event),
             })
 

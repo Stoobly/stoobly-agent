@@ -19,12 +19,11 @@ def tabulate_print(records: List[dict], **kwargs: TabulatePrintOptions):
 
     row = []
     for key, val in record.items():
-      # If exclude list is provided, check if key is excluded
-      if key in filter:
-        continue
-      
-      # If include list is provided, check if key is included
-      if len(select) > 0 and key not in select:
+      # --select is an explicit include list (overrides default filter excludes).
+      if len(select) > 0:
+        if key not in select:
+          continue
+      elif key in filter:
         continue
 
       if build_header:
