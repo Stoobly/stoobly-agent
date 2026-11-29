@@ -816,6 +816,31 @@ class TestRequestSnapshotGcUnreferencedRefs:
     assert os.path.isfile(stray)
     assert live_bodies <= _body_hashes_on_disk(slug_dir)
 
+  def test_cleanup_empty_slug_dir_aborts_when_scenario_yaml_unreadable(self):
+    """Unreadable scenario YAML must not look like 'no embeds' and rmtree blobs."""
+    data_dir = DataDir.instance()
+    slug = 'GET-api-cleanup-abort'
+    body_hash = 'd' * 16
+
+    scenarios_dir = data_dir.snapshots_scenarios_dir_path
+    os.makedirs(scenarios_dir, exist_ok=True)
+    # Only an unreadable scenario file — soft skip would treat that as "no embeds"
+    # and rmtree; strict abort must leave blobs in place.
+    with open(os.path.join(scenarios_dir, 'cleanup-abort-bad.yaml'), 'wb') as fp:
+      fp.write(b'\x00\x01not-yaml{{{')
+
+    standalone = RequestSnapshotV2(UUID, data_dir, slug=slug)
+    _write_v2_file(standalone)
+    slug_dir = os.path.dirname(standalone.path)
+    body_path = os.path.join(slug_dir, 'bodies', body_hash)
+    os.makedirs(os.path.dirname(body_path), exist_ok=True)
+    with open(body_path, 'wb') as fp:
+      fp.write(b'keep-across-cleanup')
+
+    standalone.remove()
+    assert os.path.isfile(body_path)
+    assert os.path.isdir(slug_dir)
+
   def test_update_request_entries_gcs_orphaned_embed_blobs(self):
     import yaml
 

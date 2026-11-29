@@ -2,7 +2,7 @@ import glob
 import os
 import re
 import shutil
-from typing import Iterable, List, Optional, Set, Tuple, Union
+from typing import List, Optional, Set, Tuple, Union
 from urllib.parse import urlparse
 
 import yaml
@@ -735,53 +735,16 @@ class RequestSnapshotV2(RequestSnapshot):
         continue
 
   def _slug_has_scenario_embeds(self, slug: str) -> bool:
-    """True if any scenario YAML embed still targets this request slug dir."""
-    for _ in self._iter_scenario_embeds_for_slug(slug):
+    """
+    True if any scenario YAML embed still targets this request slug dir.
+
+    Fail closed: if any scenario YAML cannot be loaded, return True so callers
+    (e.g. _cleanup_empty_slug_dir) do not rmtree blobs that may still be live.
+    """
+    embeds = self._collect_scenario_embeds_for_slug_strict(slug)
+    if embeds is None:
       return True
-    return False
-
-  def _iter_scenario_embeds_for_slug(self, slug: str) -> Iterable[dict]:
-    """Yield structured scenario embed entries that target this request slug."""
-    # Lazy import: scenario_snapshot imports RequestSnapshot.
-    from .scenario_snapshot import ScenarioSnapshot
-
-    scenarios_dir = self.data_dir.snapshots_scenarios_dir_path
-    if not slug or not os.path.isdir(scenarios_dir):
-      return
-
-    for name in os.listdir(scenarios_dir):
-      if not (name.endswith('.yaml') or name.endswith('.yml')):
-        continue
-      path = os.path.join(scenarios_dir, name)
-      if not os.path.isfile(path):
-        continue
-      try:
-        with open(path, 'r') as fp:
-          data = yaml.safe_load(fp) or {}
-      except Exception:
-        continue
-      if not isinstance(data, dict):
-        continue
-
-      requests_field = data.get('requests')
-      for _request_uuid, entry in ScenarioSnapshot.iter_request_entries(requests_field):
-        method = entry.get('method') or 'GET'
-        url = entry.get('url') or '/'
-        path_part = urlparse(url).path or '/'
-        if self.build_request_slug(method, path_part) == slug:
-          yield entry
-
-      # Legacy v2: list of relative path strings slug/<uuid>.yaml — no entry
-      # payloads, but still counts as a live slug reference for cleanup checks.
-      if isinstance(requests_field, list):
-        for item in requests_field:
-          if not isinstance(item, str):
-            continue
-          parsed = self.parse_request_relative_path(item)
-          if parsed and parsed[0] == slug:
-            # Yield empty dict so _slug_has_scenario_embeds stays True; GC
-            # collects no hashes from it (standalone yaml still holds refs).
-            yield {}
+    return len(embeds) > 0
 
   @staticmethod
   def _classify_ref_hash(ref: str) -> Optional[Tuple[str, str]]:
@@ -965,7 +928,11 @@ class RequestSnapshotV2(RequestSnapshot):
     # No standalone yaml left, but scenario embeds may still reference
     # bodies/headers under this shared method+path slug.
     slug = os.path.basename(slug_dir)
-    if self._slug_has_scenario_embeds(slug):
+    embeds = self._collect_scenario_embeds_for_slug_strict(slug)
+    if embeds is None:
+      # Unreadable scenario YAML — cannot safely wipe or GC blobs.
+      return
+    if embeds:
       # Embeds remain: drop only per-hash orphans, not the whole blob dirs.
       self.gc_unreferenced_refs(slug_dir)
       return
