@@ -2,6 +2,7 @@ import json
 import os
 import re
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlparse
 
 import yaml
 
@@ -676,23 +677,55 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
     self._resolved_metadata_path = dest_path
     self._remove_uuid_orphans(dest_path)
 
-  def write_requests(self, scenario: Scenario, **options: RequestSnapshotOptions):
-    entries = {}
-    for request in scenario.requests:
-      slug = RequestSnapshotV2.build_request_slug(request.method, request.path)
-      request_snapshot = RequestSnapshotV2(request.uuid, self.data_dir, slug=slug)
-      entries[request.uuid] = request_snapshot.build_entry(request, **options)
-      # Members are embed-only: drop leftover standalone uuid.yaml (bodies/headers stay).
-      standalone_path = request_snapshot.path
-      if standalone_path and os.path.exists(standalone_path):
-        os.remove(standalone_path)
+  @staticmethod
+  def _slug_dirs_from_request_entries(data_dir: DataDir, requests_field) -> set:
+    """Collect request slug dirs referenced by a scenario requests map/list."""
+    slug_dirs = set()
+    requests_dir = data_dir.snapshots_requests_dir_path
+    for _request_uuid, entry in ScenarioSnapshot.iter_request_entries(requests_field):
+      if not isinstance(entry, dict):
+        continue
+      method = entry.get('method') or 'GET'
+      url = entry.get('url') or '/'
+      path_part = urlparse(url).path or '/'
+      slug = RequestSnapshotV2.build_request_slug(method, path_part)
+      slug_dirs.add(os.path.join(requests_dir, slug))
+    return slug_dirs
 
+  def write_requests(self, scenario: Scenario, **options: RequestSnapshotOptions):
     self._name = scenario.name
     if scenario.uuid and UUID_RE.match(str(scenario.uuid)):
       self._resolved_uuid = str(scenario.uuid)
     self._resolved_metadata_path = None
 
+    # Prior embeds may reference slug dirs that disappear on this rewrite —
+    # union those with the new set so GC runs for dropped members too.
     existing_path = self._find_uuid_metadata_path()
+    slug_dirs = set()
+    if existing_path and os.path.exists(existing_path):
+      try:
+        with open(existing_path, 'r') as fp:
+          prior = yaml.safe_load(fp) or {}
+        if isinstance(prior, dict):
+          slug_dirs |= self._slug_dirs_from_request_entries(
+            self.data_dir, prior.get('requests')
+          )
+      except Exception:
+        pass
+
+    entries = {}
+    for request in scenario.requests:
+      slug = RequestSnapshotV2.build_request_slug(request.method, request.path)
+      request_snapshot = RequestSnapshotV2(request.uuid, self.data_dir, slug=slug)
+      entries[request.uuid] = request_snapshot.build_entry(request, **options)
+      if request_snapshot.slug_dir:
+        slug_dirs.add(request_snapshot.slug_dir)
+      # Members are embed-only: drop leftover standalone uuid.yaml (bodies/headers stay
+      # until gc_unreferenced_refs after embeds are written).
+      standalone_path = request_snapshot.path
+      if standalone_path and os.path.exists(standalone_path):
+        os.remove(standalone_path)
+
     dest_path = self._destination_metadata_path(scenario.name, existing_path)
     os.makedirs(self._scenarios_dir_path, exist_ok=True)
     with open(dest_path, 'w') as fp:
@@ -705,12 +738,19 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
     self._resolved_metadata_path = dest_path
     self._remove_uuid_orphans(dest_path)
 
+    # Drop body/header/chunk blobs no longer referenced by embeds (or siblings),
+    # including slug dirs only referenced by members removed on this rewrite.
+    cleaner = RequestSnapshotV2('', self.data_dir)
+    for slug_dir in slug_dirs:
+      cleaner.gc_unreferenced_refs(slug_dir)
+
   def update_request_entries(self, entries: Dict[str, dict]):
     """
     Merge updated request embeds into the scenario YAML and write.
 
     Only updates the current uuid-keyed `requests` map. No-op when the
-    metadata file is missing or `requests` is not a dict.
+    metadata file is missing or `requests` is not a dict. After write, GC
+    unreferenced bodies/headers/chunks under affected request slug dirs.
     """
     path = self.metadata_path
     if not path or not os.path.exists(path) or not entries:
@@ -725,13 +765,23 @@ class ScenarioSnapshotV2(ScenarioSnapshot):
     if not isinstance(requests_field, dict):
       return
 
+    slug_dirs = set()
     for request_uuid, entry in entries.items():
       if not isinstance(entry, dict):
         continue
       requests_field[str(request_uuid)] = entry
+      method = entry.get('method') or 'GET'
+      url = entry.get('url') or '/'
+      path_part = urlparse(url).path or '/'
+      slug = RequestSnapshotV2.build_request_slug(method, path_part)
+      slug_dirs.add(os.path.join(self.data_dir.snapshots_requests_dir_path, slug))
 
     with open(path, 'w') as fp:
       dump_snapshot_yaml(data, fp)
+
+    cleaner = RequestSnapshotV2('', self.data_dir)
+    for slug_dir in slug_dirs:
+      cleaner.gc_unreferenced_refs(slug_dir)
 
   def _find_uuid_metadata_path(self) -> Optional[str]:
     """Locate scenarios/*.yaml whose embedded uuid matches, ignoring name/stem."""

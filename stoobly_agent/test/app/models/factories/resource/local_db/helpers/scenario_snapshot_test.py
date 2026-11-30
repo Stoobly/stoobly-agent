@@ -826,3 +826,66 @@ class TestScenarioSnapshotPutDropsRequest:
     assert second.uuid in data['requests']
     assert first.uuid not in data['requests']
     assert ScenarioSnapshot.create(scenario.uuid).request_snapshots[0].uuid == second.uuid
+
+
+class TestScenarioSnapshotWriteRequestsGcRemovedMember:
+  def test_write_requests_gcs_slug_dir_of_dropped_member(self):
+    """Prior embed slug dirs are unioned so removed members' orphan blobs are GC'd."""
+    from unittest.mock import MagicMock
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+      content_hash,
+      write_body,
+    )
+
+    data_dir = DataDir.instance()
+    kept_slug = 'GET-api-kept-gc'
+    dropped_slug = 'GET-api-dropped-gc'
+    kept_hash = write_body(
+      os.path.join(data_dir.snapshots_requests_dir_path, kept_slug),
+      b'kept-body',
+    )
+    dropped_hash = write_body(
+      os.path.join(data_dir.snapshots_requests_dir_path, dropped_slug),
+      b'dropped-body',
+    )
+    dropped_body_path = os.path.join(
+      data_dir.snapshots_requests_dir_path, dropped_slug, 'bodies', dropped_hash
+    )
+    assert os.path.isfile(dropped_body_path)
+
+    _write_scenario_yaml(
+      data_dir,
+      'drop-member-gc',
+      UUID,
+      {
+        REQUEST_UUID: _minimal_entry(
+          'https://example.com/api/kept-gc', kept_slug, body_hash=kept_hash
+        ),
+        REQUEST_UUID_B: _minimal_entry(
+          'https://example.com/api/dropped-gc', dropped_slug, body_hash=dropped_hash
+        ),
+      },
+    )
+
+    kept_entry = _minimal_entry(
+      'https://example.com/api/kept-gc', kept_slug, body_hash=kept_hash
+    )
+    kept_request = MagicMock()
+    kept_request.uuid = REQUEST_UUID
+    kept_request.method = 'GET'
+    kept_request.path = '/api/kept-gc'
+
+    scenario = MagicMock()
+    scenario.uuid = UUID
+    scenario.name = 'drop-member-gc'
+    scenario.description = ''
+    scenario.requests = [kept_request]
+
+    snap = ScenarioSnapshotV2(UUID, data_dir, name='drop-member-gc')
+    with patch.object(RequestSnapshotV2, 'build_entry', return_value=kept_entry):
+      snap.write_requests(scenario)
+
+    assert not os.path.isfile(dropped_body_path)
+    kept_bodies = os.path.join(data_dir.snapshots_requests_dir_path, kept_slug, 'bodies')
+    assert content_hash(b'kept-body') in os.listdir(kept_bodies)
