@@ -6,6 +6,7 @@ from typing import Optional, Sequence
 from stoobly_agent.app.cli.helpers.request_facade import RequestFacade
 from stoobly_agent.app.cli.helpers.scenario_facade import ScenarioFacade
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.apply_service import apply_pending_snapshots
 from stoobly_agent.app.cli.snapshot.bulk_service import (
   MalformedLogEventError,
@@ -20,6 +21,7 @@ from stoobly_agent.app.cli.snapshot.create_service import (
 from stoobly_agent.app.cli.snapshot.format_service import get_snapshot_format
 from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_FILE,
@@ -68,6 +70,7 @@ def update_snapshots(
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
+  snapshot_gates.reject_standalone_request_keys(request_keys, verb='Updating')
   write_kwargs = {
     'decode': decode,
     'lifecycle_hooks_path': lifecycle_hooks_path,
@@ -178,7 +181,10 @@ def _update_all(write_kwargs: dict, *, prompt: bool):
   def _on_scenario(snapshot: ScenarioSnapshot, event: LogEvent):
     pending_scenarios.append((snapshot, event))
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  else:
+    iter_scenario_snapshots(_on_scenario, log=log)
 
   if not pending_requests and not pending_scenarios:
     return 0, 0

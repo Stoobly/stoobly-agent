@@ -590,7 +590,9 @@ class TestSnapshotStatusSectionOrder:
 
 
 class TestStandaloneRequestReportingGateOff:
-  """Production default: create/status/diff omit standalone requests."""
+  """Production default: standalone requests gated for create/status/diff/update/reset/copy."""
+
+  _FAKE_REQUEST_KEY = 'p0.iBADBADBADBADBADBADBADBADBADBADB'
 
   def test_create_skips_standalone_requests(self, runner: CliRunner, recorded_request: Request, monkeypatch):
     monkeypatch.setattr(
@@ -621,6 +623,26 @@ class TestStandaloneRequestReportingGateOff:
     assert result.stdout.strip() == ''
     assert 'outdated' not in result.stdout
     assert 'Unsnapshotted' not in result.stdout
+
+  @pytest.mark.parametrize(
+    'command,verb',
+    [
+      (['diff', '--request-key', _FAKE_REQUEST_KEY], 'Diffing'),
+      (['update', '--request-key', _FAKE_REQUEST_KEY], 'Updating'),
+      (['reset', '--request-key', _FAKE_REQUEST_KEY], 'Resetting'),
+      (['copy', '/tmp', '--request-key', _FAKE_REQUEST_KEY], 'Copying'),
+    ],
+  )
+  def test_request_key_rejected_when_gated_off(
+    self, runner: CliRunner, monkeypatch, command, verb
+  ):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      False,
+    )
+    result = runner.invoke(snapshot, command)
+    assert result.exit_code == 1
+    assert f'{verb} standalone requests is disabled' in result.output
 
   def test_status_still_shows_scenario(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request, monkeypatch

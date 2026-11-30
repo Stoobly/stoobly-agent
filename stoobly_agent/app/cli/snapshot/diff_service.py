@@ -54,14 +54,7 @@ def diff_snapshots(
 
 
 def _diff_keyed(request_keys: Sequence[str], scenario_keys: Sequence[str], *, full: bool):
-  if request_keys and not snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
-    print(
-      'Error: Diffing standalone requests is disabled. '
-      'Use --scenario-key for scenario members, or enable '
-      'INCLUDE_STANDALONE_REQUESTS.',
-      file=sys.stderr,
-    )
-    sys.exit(1)
+  snapshot_gates.reject_standalone_request_keys(request_keys, verb='Diffing')
 
   emitted = False
   for key in request_keys:

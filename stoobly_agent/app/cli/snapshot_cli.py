@@ -24,6 +24,7 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
 from .helpers.print_service import print_snapshots, select_print_options
+from .snapshot import gates as snapshot_gates
 from .snapshot.apply_service import (
   APPLY_LOCK_TIMEOUT_MESSAGE,
   apply_pending_snapshots,
@@ -200,7 +201,9 @@ def reset(**kwargs):
 def copy(**kwargs):
   try:
     destination = kwargs['destination']
-    request_ids = [RequestKey(key).id for key in kwargs['request_key']]
+    request_keys = kwargs['request_key'] or ()
+    snapshot_gates.reject_standalone_request_keys(request_keys, verb='Copying')
+    request_ids = [RequestKey(key).id for key in request_keys]
     scenario_ids = [ScenarioKey(key).id for key in kwargs['scenario_key']]
     copy_scenario_snapshots(destination, scenario_ids)
     copy_request_snapshots(destination, request_ids)

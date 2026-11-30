@@ -8,6 +8,7 @@ import click
 from filelock import FileLock, Timeout
 
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.apply_service import (
   APPLY_LOCK_TIMEOUT_MESSAGE,
   snapshot_apply_lock,
@@ -52,6 +53,7 @@ def reset_snapshots(
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
+  snapshot_gates.reject_standalone_request_keys(request_keys, verb='Resetting')
 
   if (request_keys or scenario_keys) and hard:
     print(
@@ -135,7 +137,8 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
     if event.action != PUT_ACTION:
       continue
     if event.resource == REQUEST_RESOURCE:
-      request_ids.add(event.resource_id)
+      if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+        request_ids.add(event.resource_id)
     elif event.resource == SCENARIO_RESOURCE:
       scenario_ids.add(event.resource_id)
 
@@ -170,6 +173,8 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
       continue
 
     if event.resource == REQUEST_RESOURCE:
+      if not snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+        continue
       uuid = event.resource_id
       if uuid in processed_requests:
         continue

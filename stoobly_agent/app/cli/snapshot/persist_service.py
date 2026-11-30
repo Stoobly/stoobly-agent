@@ -2,6 +2,7 @@
 
 from typing import Callable, Dict, List, Optional, Tuple
 
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.apply_service import apply_pending_snapshots
 from stoobly_agent.app.cli.snapshot.bulk_service import (
   request_snapshot_has_diff,
@@ -9,6 +10,7 @@ from stoobly_agent.app.cli.snapshot.bulk_service import (
 )
 from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
@@ -47,7 +49,7 @@ def persist_snapshots(
   no_verify: bool = False,
 ):
   """
-  Iterate all standalone request snapshots, then scenario metadata.
+  Iterate standalone request snapshots (when enabled), then scenario metadata.
 
   For each resource: optional verify, lifecycle hook, commit dirty state, then
   append a PUT history event only when the snapshot differs from the DB and the
@@ -90,7 +92,10 @@ def persist_snapshots(
     ):
       scenarios_persisted += 1
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  else:
+    iter_scenario_snapshots(_on_scenario, log=log)
   _print_persist_summary(requests_persisted, scenarios_persisted)
   if requests_persisted > 0 or scenarios_persisted > 0:
     apply_pending_snapshots()

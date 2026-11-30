@@ -5,13 +5,33 @@ settles. Prefer removing the gate (and the False branch) once the default is
 permanent.
 """
 
+import sys
+from typing import Sequence
+
+
 # When False, standalone requests (not in a scenario) are omitted from:
 # - `snapshot create` (bulk; only unsnapshotted scenarios are created)
 # - `snapshot status` (differs + unsnapshotted)
-# - `snapshot diff` (bulk and `--request-key`)
-# Scenario create/status/diff is unchanged; scenario members stay under their
-# scenario.
+# - `snapshot diff` / `update` / `reset` / `persist` (bulk)
+# - `--request-key` on `diff` / `update` / `reset` / `copy`
+# Scenario create/status/diff/update/reset/copy is unchanged; scenario members
+# stay under their scenario.
 INCLUDE_STANDALONE_REQUESTS = False
 
-# Back-compat alias while call sites migrate.
-INCLUDE_STANDALONE_REQUESTS_IN_STATUS_AND_DIFF = INCLUDE_STANDALONE_REQUESTS
+
+def reject_standalone_request_keys(request_keys: Sequence[str], *, verb: str) -> None:
+  """Exit if `--request-key` was passed while standalone requests are gated off."""
+  if request_keys and not INCLUDE_STANDALONE_REQUESTS:
+    print(
+      f'Error: {verb} standalone requests is disabled. '
+      'Use --scenario-key for scenario members, or enable '
+      'INCLUDE_STANDALONE_REQUESTS.',
+      file=sys.stderr,
+    )
+    sys.exit(1)
+
+
+__all__ = [
+  'INCLUDE_STANDALONE_REQUESTS',
+  'reject_standalone_request_keys',
+]

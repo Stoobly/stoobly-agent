@@ -24,6 +24,7 @@ class TestSnapshotDiffCli:
     res = runner.invoke(snapshot, ['diff', '--request-key', 'p0.iBADBADBADBADBADBADBADBADBADBADB'])
     assert res.exit_code == 1
     assert 'Diffing standalone requests is disabled' in res.output
+    assert 'INCLUDE_STANDALONE_REQUESTS' in res.output
 
   def test_it_gracefully_errors_on_bad_request_key_when_gate_on(
     self, runner: CliRunner, monkeypatch
