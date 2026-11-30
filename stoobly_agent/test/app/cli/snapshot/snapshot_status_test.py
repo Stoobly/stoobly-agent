@@ -291,6 +291,7 @@ class TestSnapshotStatusDiffers:
     locator = snap.slug or _request_slug(recorded_request)
     assert _differ_line('outdated', 'request', recorded_request.key(), locator) in result.stdout
     assert 'snapshot persist' in result.stdout
+    assert 'snapshot apply' not in result.stdout
     assert 'snapshot update' not in result.stdout
 
   def test_outdated_scenario_after_embed_file_edit(
@@ -322,6 +323,7 @@ class TestSnapshotStatusDiffers:
       'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
     ) not in result.stdout
     assert 'snapshot persist' in result.stdout
+    assert 'snapshot apply' not in result.stdout
     assert 'snapshot update' not in result.stdout
 
   def test_outdated_scenario_after_member_standalone_file_edit(
