@@ -79,6 +79,29 @@ def _unsnapshotted_line(resource: str, locator: str, key: str) -> str:
   return f"\t{resource:<8} {locator} {key}"
 
 
+def _member_body_blob_path(scenario_snap: ScenarioSnapshot, member_uuid: str):
+  from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+    is_body_ref,
+    resolve_body_path,
+  )
+
+  body_path = None
+
+  def _find(request_snapshot: RequestSnapshot):
+    nonlocal body_path
+    if request_snapshot.uuid != member_uuid:
+      return
+    entry = request_snapshot.entry
+    for ref in RequestSnapshot.entry_ref_paths(entry or {}):
+      if is_body_ref(ref):
+        path = resolve_body_path(request_snapshot.slug_dir, ref)
+        if os.path.isfile(path):
+          body_path = path
+
+  scenario_snap.iter_request_snapshots(_find)
+  return body_path
+
+
 class TestSnapshotStatusEmpty:
   def test_empty_when_nothing_recorded(self, runner: CliRunner):
     result = runner.invoke(snapshot, ['status'])
@@ -300,29 +323,12 @@ class TestSnapshotStatusDiffers:
     """In-place bodies/<hash> edit must tip persist even if DB is newer than yaml."""
     import time
 
-    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
-      is_body_ref,
-      resolve_body_path,
-    )
-
     create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert create.exit_code == 0
 
-    scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
-    body_path = None
-
-    def _find(request_snapshot: RequestSnapshot):
-      nonlocal body_path
-      if request_snapshot.uuid != scenario_request.uuid:
-        return
-      entry = request_snapshot.entry
-      for ref in RequestSnapshot.entry_ref_paths(entry or {}):
-        if is_body_ref(ref):
-          path = resolve_body_path(request_snapshot.slug_dir, ref)
-          if os.path.isfile(path):
-            body_path = path
-
-    scenario_snap.iter_request_snapshots(_find)
+    body_path = _member_body_blob_path(
+      ScenarioSnapshot.create(created_scenario.uuid), scenario_request.uuid
+    )
     assert body_path
 
     # DB ahead of yaml (without touching bodies/) so a yaml-only recency check
@@ -339,6 +345,69 @@ class TestSnapshotStatusDiffers:
     result = runner.invoke(snapshot, ['status'])
     assert result.exit_code == 0
     stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
+    assert 'snapshot persist' in result.stdout
+    assert 'snapshot update' not in result.stdout
+
+  def test_mixed_member_file_and_db_edits_follow_newer_side(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """
+    Same scenario, two members: file edit on one, DB edit on the other.
+
+    Scenario recency is a single max(file) vs max(DB) comparison, so status tips
+    only the newer side (not both).
+    """
+    import time
+
+    # Second member with a distinct response body so body blobs are not shared.
+    record_two = runner.invoke(
+      record, ['--scenario-key', created_scenario.key(), DETERMINISTIC_GET_REQUEST_URL]
+    )
+    assert record_two.exit_code == 0
+    member_file = scenario_request
+    member_db = Request.last()
+    assert member_db.id != member_file.id
+    member_db.response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nmember-db'
+    member_db.response.save()
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+    apply = runner.invoke(snapshot, ['apply'])
+    assert apply.exit_code == 0
+
+    body_path = _member_body_blob_path(
+      ScenarioSnapshot.create(created_scenario.uuid), member_file.uuid
+    )
+    assert body_path
+
+    # File-side edit on member_file, then a later DB edit on member_db → update.
+    time.sleep(0.05)
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-file')
+    time.sleep(0.05)
+    current_db = Request.find(member_db.id)
+    current_db.response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nmember-db-v2'
+    current_db.response.save()
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
+    assert 'snapshot update' in result.stdout
+    assert 'snapshot persist' not in result.stdout
+
+    # Reverse: DB edit first, then a later file edit → persist.
+    time.sleep(0.05)
+    current_db = Request.find(member_db.id)
+    current_db.response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nmember-db-v3'
+    current_db.response.save()
+    time.sleep(0.05)
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-again')
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
     assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
     assert 'snapshot persist' in result.stdout
     assert 'snapshot update' not in result.stdout

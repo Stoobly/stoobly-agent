@@ -5,7 +5,7 @@ from datetime import datetime
 from stoobly_agent.app.api.simple_http_request_handler import SimpleHTTPRequestHandler
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.helpers.create_request_service import InvalidRequestFormatError
-from stoobly_agent.app.models.import_ import IMPORT_FORMATS, get_importer
+from stoobly_agent.app.models.importers import IMPORT_FORMATS, get_importer
 from stoobly_agent.app.models.scenario_model import ScenarioModel
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.lib.orm.scenario import Scenario

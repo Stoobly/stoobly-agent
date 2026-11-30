@@ -79,6 +79,20 @@ class Log():
     return self.build_scenario_inverted_index(self.target_events)
 
   @property
+  def processed_events(self) -> List[LogEvent]:
+    """
+    Collapsed events at or before the version diverge point (already applied).
+    """
+    events = self.events
+    if not events:
+      return []
+
+    version = self.version.strip()
+    version_uuids = version.split(EVENT_DELIMITTER) if version else []
+    diverge = self.__diverge_point(events, version_uuids)
+    return self.collapse(events[0:diverge])
+
+  @property
   def unprocessed_events(self) -> List[LogEvent]:
     """
     Returns events that have not yet been processed according to the current

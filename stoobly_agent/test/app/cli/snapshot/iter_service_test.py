@@ -1,4 +1,4 @@
-from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots,
   iter_request_snapshots_then_scenario_metadata,
   iter_scenario_snapshots,

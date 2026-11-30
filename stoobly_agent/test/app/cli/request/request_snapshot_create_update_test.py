@@ -92,11 +92,13 @@ class TestRequestSnapshotUpdate:
     result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
     assert result.exit_code == 0
     assert 'Updated 1 request(s) and 0 scenario(s).' in result.stdout
-    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert 'Processing Event' in result.stdout
+    assert 'stoobly-agent snapshot apply' not in result.stdout
     assert request_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
+    assert len(log.unprocessed_events) == 0
 
     result = runner.invoke(snapshot, ['diff', '--request-key', recorded_request.key(), '--full'])
     assert result.exit_code == 0
@@ -161,12 +163,13 @@ class TestRequestSnapshotUpdate:
     result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
     assert result.exit_code == 0
     assert 'Updated 1 request(s) and 0 scenario(s).' in result.stdout
-    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert 'stoobly-agent snapshot apply' not in result.stdout
     assert request_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
     assert log.events[-1].action == DELETE_ACTION
+    assert len(log.unprocessed_events) == 0
 
   def test_update_skips_when_snapshot_file_is_newer(self, runner: CliRunner, recorded_request: Request):
     import yaml

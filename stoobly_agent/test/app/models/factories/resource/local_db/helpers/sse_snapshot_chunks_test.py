@@ -125,6 +125,17 @@ class TestSseSnapshotChunks:
     assert ResponseChunk.where('response_id', response.id).count() == 0
     assert b'{"ok":true}' in (response.raw or b'')
 
+  def test_apply_response_chunks_noop_for_v1(self):
+    """v1 raw snapshots have no YAML entry; chunk restore must not AttributeError."""
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+      RequestSnapshotV1,
+    )
+
+    snapshot = RequestSnapshotV1('00000000-0000-4000-8000-000000000001')
+    assert snapshot.entry is None
+    assert snapshot.slug_dir is None
+    Apply()._Apply__apply_response_chunks(snapshot)
+
   def test_apply_preserves_chunks_when_chunk_file_missing(self, sse_request: Request, settings):
     snapshot = RequestSnapshot.create(sse_request.uuid)
     snapshot.write(sse_request)

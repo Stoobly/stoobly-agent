@@ -2,19 +2,24 @@
 
 from typing import Callable, Dict, List, Optional, Tuple
 
-from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
+from stoobly_agent.app.cli.snapshot.apply_service import apply_pending_snapshots
+from stoobly_agent.app.cli.snapshot.bulk_service import (
   request_snapshot_has_diff,
   scenario_snapshot_has_diff,
 )
-from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
-from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
+  SOURCE_FILE,
+  pending_put_covers_files,
   request_snapshot_diff_source,
+  request_snapshot_file_mtime,
   scenario_snapshot_diff_source,
+  scenario_snapshot_file_mtime,
 )
-from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
+from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import (
   _apply_snapshot_persist_hook,
   _build_snapshot_persists,
   _commit_snapshot_persist,
@@ -23,7 +28,11 @@ from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
 )
 from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
-from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import LogEvent
+from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
+  LogEvent,
+  REQUEST_RESOURCE,
+  SCENARIO_RESOURCE,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
 )
@@ -44,8 +53,8 @@ def persist_snapshots(
   snapshot file(s) are more recent than the request/response/scenario
   `updated_at` time(s). DB-newer diffs are left for `snapshot update`.
 
-  Prints a result summary (counts of persisted resources) and recommends
-  `snapshot apply` when anything was persisted.
+  When anything is persisted, runs `snapshot apply` so the DB picks up the
+  new history events.
   """
   log = Log()
   snapshot_persist_hook = None
@@ -79,6 +88,8 @@ def persist_snapshots(
 
   iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
   _print_persist_summary(requests_persisted, scenarios_persisted)
+  if requests_persisted > 0 or scenarios_persisted > 0:
+    apply_pending_snapshots()
 
 
 def _print_persist_summary(requests_persisted: int, scenarios_persisted: int):
@@ -89,7 +100,6 @@ def _print_persist_summary(requests_persisted: int, scenarios_persisted: int):
   print(
     f"Persisted {requests_persisted} request(s) and {scenarios_persisted} scenario(s)."
   )
-  print('  (use "stoobly-agent snapshot apply" to apply changes to the DB)')
 
 
 def _persist_request_snapshot(
@@ -104,7 +114,7 @@ def _persist_request_snapshot(
   # without representing a user file edit.
   pre_source = None
   if request_snapshot_has_diff(snapshot):
-    pre_source = request_snapshot_diff_source(snapshot)
+    pre_source = request_snapshot_diff_source(snapshot, log=log)
 
   if not no_verify:
     _verify_request(snapshot)
@@ -119,11 +129,19 @@ def _persist_request_snapshot(
 
   if not request_snapshot_has_diff(snapshot):
     return False
-  # DB was already ahead before verify/hooks → leave for snapshot update.
+  # DB-newer wins. Equal/unknown without a file-side signal → leave for update.
+  # Hooks may introduce the first diff (pre_source unset); live SOURCE_FILE counts.
   if pre_source == SOURCE_DB:
     return False
-  # Still refuse if the live comparison says DB is newer (e.g. equal→db).
-  if request_snapshot_diff_source(snapshot) == SOURCE_DB:
+  live_source = request_snapshot_diff_source(snapshot, log=log)
+  if live_source == SOURCE_DB:
+    return False
+  if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:
+    return False
+  # Already awaiting apply with no newer file edits — do not append another PUT.
+  if pending_put_covers_files(
+    log, REQUEST_RESOURCE, snapshot.uuid, request_snapshot_file_mtime(snapshot)
+  ):
     return False
   log.append(str(event.duplicate_as_put()))
   return True
@@ -140,7 +158,7 @@ def _persist_scenario_snapshot(
   # Capture recency before verify/hooks rewrite embeds / member files.
   pre_source = None
   if scenario_snapshot_has_diff(scenario_snapshot):
-    pre_source = scenario_snapshot_diff_source(scenario_snapshot)
+    pre_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
 
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
   updated_embeds: Dict = {}
@@ -176,7 +194,17 @@ def _persist_scenario_snapshot(
     return False
   if pre_source == SOURCE_DB:
     return False
-  if scenario_snapshot_diff_source(scenario_snapshot) == SOURCE_DB:
+  live_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
+  if live_source == SOURCE_DB:
+    return False
+  if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:
+    return False
+  if pending_put_covers_files(
+    log,
+    SCENARIO_RESOURCE,
+    scenario_snapshot.uuid,
+    scenario_snapshot_file_mtime(scenario_snapshot),
+  ):
     return False
   log.append(str(event.duplicate_as_put()))
   return True

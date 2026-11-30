@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from stoobly_agent.app.cli.helpers.snapshot_update_service import (
+from stoobly_agent.app.cli.snapshot.update_service import (
   _delete_scenario_without_resource,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
@@ -82,7 +82,7 @@ class TestDeleteScenarioWithoutResourceRollback:
     event = LogEvent.create(put_line)
 
     with patch(
-      'stoobly_agent.app.cli.helpers.snapshot_update_service.Log.append',
+      'stoobly_agent.app.cli.snapshot.update_service.Log.append',
       side_effect=OSError('disk full'),
     ):
       with pytest.raises(OSError, match='disk full'):

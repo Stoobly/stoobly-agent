@@ -5,7 +5,7 @@ from pathlib import Path
 from stoobly_agent.app.cli.helpers.iterate_group_by import iterate_group_by
 from stoobly_agent.app.cli.helpers.replay_facade import ReplayCliOptions, ReplayFacade, TestCliOptions
 from stoobly_agent.app.models.helpers.create_request_service import InvalidRequestFormatError
-from stoobly_agent.app.models.import_ import get_importer
+from stoobly_agent.app.models.importers import get_importer
 from stoobly_agent.app.models.request_model import RequestModel
 from stoobly_agent.app.models.scenario_model import ScenarioModel
 from stoobly_agent.app.proxy.replay.replay_scenario_service import inject_replay

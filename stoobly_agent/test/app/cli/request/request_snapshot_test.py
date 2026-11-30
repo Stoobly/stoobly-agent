@@ -133,13 +133,13 @@ class TestRequestSnapshot():
 
         events = log.raw_events
         assert len(events) == 3
+        assert log.events[-1].action == DELETE_ACTION
+        assert log.events[-1].resource_id == recorded_request_one.uuid
 
+        # update auto-applies: sibling PUT is processed; dangling DELETE is not applied
         unprocessed_events = log.unprocessed_events
-        assert len(unprocessed_events) == 1
-
-        event = unprocessed_events[0]
-        assert event.resource_id == recorded_request_two.uuid
-        assert event.action == PUT_ACTION
+        assert len(unprocessed_events) == 0
+        assert Request.find_by(uuid=recorded_request_two.uuid) is not None
 
     class TestWhenDeleteFirst():
 

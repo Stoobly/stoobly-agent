@@ -4,7 +4,7 @@ import pytest
 
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_builder import RequestBuilder
-from stoobly_agent.app.models.import_.har_importer import HarImporter, looks_like_gor
+from stoobly_agent.app.models.importers.har_importer import HarImporter, looks_like_gor
 from stoobly_agent.app.proxy.record import REQUEST_DELIMITTER
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.lib.orm.request import Request
@@ -120,7 +120,7 @@ class TestHarImporterWrongFormat:
 class TestGorImporterWrongFormat:
 
   def test_it_returns_clear_error_for_har_content(self, settings: Settings):
-    from stoobly_agent.app.models.import_.gor_importer import GorImporter, looks_like_har
+    from stoobly_agent.app.models.importers.gor_importer import GorImporter, looks_like_har
 
     har = json.dumps({
       'log': {

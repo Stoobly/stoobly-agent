@@ -3,7 +3,7 @@
 import os
 from typing import Dict, List, Optional
 
-from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
+from stoobly_agent.app.cli.snapshot.bulk_service import (
   MalformedLogEventError,
   MalformedRequestSnapshotError,
   request_snapshot_has_diff,
@@ -11,14 +11,17 @@ from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
   unsnapshotted_requests,
   unsnapshotted_scenarios,
 )
-from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
-from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
   SOURCE_FILE,
+  pending_put_covers_files,
   request_snapshot_diff_source,
+  request_snapshot_file_mtime,
   scenario_snapshot_diff_source,
+  scenario_snapshot_file_mtime,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
@@ -58,12 +61,12 @@ def status_snapshots(log: Optional[Log] = None) -> Dict[str, List[dict]]:
   differs: List[dict] = []
 
   def _on_request(snapshot: RequestSnapshot, _event):
-    entry = _differ_for_request(snapshot)
+    entry = _differ_for_request(snapshot, log=log)
     if entry:
       differs.append(entry)
 
   def _on_scenario(snapshot: ScenarioSnapshot, _event):
-    entry = _differ_for_scenario(snapshot)
+    entry = _differ_for_scenario(snapshot, log=log)
     if entry:
       differs.append(entry)
 
@@ -100,14 +103,22 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
       entry['kind'] == KIND_DELETED or entry.get('source') in (SOURCE_DB, None)
       for entry in differs
     )
+    file_differs = [
+      entry for entry in differs
+      if entry['kind'] != KIND_DELETED and entry.get('source') == SOURCE_FILE
+    ]
+    # Ambiguous (None) still tips both; pending file-side PUTs tip apply instead.
     needs_persist = any(
-      entry['kind'] != KIND_DELETED and entry.get('source') in (SOURCE_FILE, None)
+      entry['kind'] != KIND_DELETED and entry.get('source') is None
       for entry in differs
-    )
+    ) or any(not entry.get('pending') for entry in file_differs)
+    needs_apply = bool(file_differs) and all(entry.get('pending') for entry in file_differs)
     if needs_update:
-      print('  (use "stoobly-agent snapshot update" to refresh snapshots from the DB)')
+      print('  (use "stoobly-agent snapshot update" to update snapshots with DB changes)')
     if needs_persist:
       print('  (use "stoobly-agent snapshot persist" to persist file edits)')
+    if needs_apply:
+      print('  (use "stoobly-agent snapshot apply" to apply persisted changes to the DB)')
     for entry in differs:
       # Fixed widths so request/scenario slugs share a column (tabs alone misalign:
       # "request" is 7 chars, "scenario" is 8). Key is the 3rd column.
@@ -123,7 +134,7 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
       print(f"\t{entry['resource']:<8} {entry['locator']} {entry['key']}")
 
 
-def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
+def _differ_for_request(snapshot: RequestSnapshot, log: Optional[Log] = None) -> Optional[dict]:
   resource = snapshot.find_resource()
   # Scenario members are reported via scenario status (membership / embeds), not
   # as standalone request differs — even if a leftover REQUEST history event or
@@ -141,19 +152,27 @@ def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
       'key': key,
       'locator': locator,
       'source': SOURCE_DB,
+      'pending': False,
     }
   if request_snapshot_has_diff(snapshot):
+    source = request_snapshot_diff_source(snapshot, resource, log=log)
     return {
       'kind': KIND_OUTDATED,
       'resource': REQUEST_RESOURCE,
       'key': key,
       'locator': locator,
-      'source': request_snapshot_diff_source(snapshot, resource),
+      'source': source,
+      'pending': source == SOURCE_FILE and pending_put_covers_files(
+        log,
+        REQUEST_RESOURCE,
+        snapshot.uuid,
+        request_snapshot_file_mtime(snapshot),
+      ),
     }
   return None
 
 
-def _differ_for_scenario(snapshot: ScenarioSnapshot) -> Optional[dict]:
+def _differ_for_scenario(snapshot: ScenarioSnapshot, log: Optional[Log] = None) -> Optional[dict]:
   resource = snapshot.find_resource()
   key = _scenario_key(resource, snapshot.uuid)
   if _resource_is_deleted(resource):
@@ -163,14 +182,22 @@ def _differ_for_scenario(snapshot: ScenarioSnapshot) -> Optional[dict]:
       'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
       'source': SOURCE_DB,
+      'pending': False,
     }
   if scenario_snapshot_has_diff(snapshot):
+    source = scenario_snapshot_diff_source(snapshot, resource, log=log)
     return {
       'kind': KIND_OUTDATED,
       'resource': SCENARIO_RESOURCE,
       'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
-      'source': scenario_snapshot_diff_source(snapshot, resource),
+      'source': source,
+      'pending': source == SOURCE_FILE and pending_put_covers_files(
+        log,
+        SCENARIO_RESOURCE,
+        snapshot.uuid,
+        scenario_snapshot_file_mtime(snapshot),
+      ),
     }
   return None
 

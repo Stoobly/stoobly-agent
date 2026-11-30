@@ -25,17 +25,18 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
 from .helpers.print_service import print_snapshots, select_print_options
-from .helpers.snapshot_create_service import create_snapshots
-from .helpers.snapshot_diff_service import diff_snapshots
-from .helpers.snapshot_iter_service import (
+from .snapshot.apply_service import apply_pending_snapshots
+from .snapshot.create_service import create_snapshots
+from .snapshot.diff_service import diff_snapshots
+from .snapshot.iter_service import (
   copy_request_snapshots,
   copy_scenario_snapshots,
 )
-from .helpers.snapshot_list_service import list_snapshots, snapshot_list_options
-from .helpers.snapshot_persist_service import persist_snapshots
-from .helpers.snapshot_reset_service import reset_snapshots
-from .helpers.snapshot_status_service import print_snapshot_status, status_snapshots
-from .helpers.snapshot_update_service import update_snapshots
+from .snapshot.list_service import list_snapshots, snapshot_list_options
+from .snapshot.persist_service import persist_snapshots
+from .snapshot.reset_service import reset_snapshots
+from .snapshot.status_service import print_snapshot_status, status_snapshots
+from .snapshot.update_service import update_snapshots
 
 SNAPSHOT_FORMAT_CHOICES = ['v1', 'v2']
 SNAPSHOT_FORMAT_MAP = {
@@ -146,24 +147,23 @@ def diff(**kwargs):
 @click.option('--lock-timeout', default=60, type=int, help='Lock timeout in seconds (default: 60).')
 @click.argument('uuid', required=False)
 def apply(**kwargs):
-  data_dir: DataDir = DataDir.instance()
-  lock_file_path = os.path.join(data_dir.tmp_dir_path, '.snapshot-apply.lock')
-  lock = FileLock(lock_file_path, timeout=kwargs.get('lock_timeout', 60))
-
   try:
-    with lock:
-      apply = Apply(force=kwargs['force']).with_logger(print)
-      completed = True
-
-      if kwargs.get('uuid'):
-        completed = apply.single(kwargs['uuid'])
-      else:
-        completed = apply.all()
-
-      if not completed:
-        if apply.last_error:
-          print(f"Error: {apply.last_error}", file=sys.stderr)
-        sys.exit(1)
+    if kwargs.get('uuid'):
+      data_dir: DataDir = DataDir.instance()
+      lock_file_path = os.path.join(data_dir.tmp_dir_path, '.snapshot-apply.lock')
+      lock = FileLock(lock_file_path, timeout=kwargs.get('lock_timeout', 60))
+      with lock:
+        apply_helper = Apply(force=kwargs['force']).with_logger(print)
+        completed = apply_helper.single(kwargs['uuid'])
+        if not completed:
+          if apply_helper.last_error:
+            print(f"Error: {apply_helper.last_error}", file=sys.stderr)
+          sys.exit(1)
+    else:
+      apply_pending_snapshots(
+        force=kwargs['force'],
+        lock_timeout=kwargs.get('lock_timeout', 60),
+      )
   except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
     __abort_with_error(e)
   except Timeout:

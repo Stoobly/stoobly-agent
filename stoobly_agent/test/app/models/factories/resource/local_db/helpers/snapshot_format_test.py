@@ -3,7 +3,7 @@ import os
 import pytest
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.helpers.snapshot_format_service import get_snapshot_format
+from stoobly_agent.app.cli.snapshot.format_service import get_snapshot_format
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import LogEventV1, LogEventV2
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
@@ -155,7 +155,7 @@ class TestGetSnapshotFormat:
     with open(os.path.join(shard, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'), 'wb') as fp:
       fp.write(b'x')
 
-    monkeypatch.setattr('stoobly_agent.app.cli.helpers.snapshot_format_service.sys.stdin.isatty', lambda: False)
+    monkeypatch.setattr('stoobly_agent.app.cli.snapshot.format_service.sys.stdin.isatty', lambda: False)
     assert get_snapshot_format(data_dir, prompt=True) == FORMAT_V1
 
   def test_prompt_false_keeps_v1(self):

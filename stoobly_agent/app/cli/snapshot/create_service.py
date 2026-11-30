@@ -5,13 +5,13 @@ from typing import Iterable, Optional, Sequence
 
 from stoobly_agent.app.cli.helpers.request_facade import RequestFacade
 from stoobly_agent.app.cli.helpers.scenario_facade import ScenarioFacade
-from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
+from stoobly_agent.app.cli.snapshot.bulk_service import (
   MalformedLogEventError,
   unsnapshotted_requests,
   unsnapshotted_scenarios,
 )
-from stoobly_agent.app.cli.helpers.snapshot_format_service import get_snapshot_format
-from stoobly_agent.app.cli.helpers.update_request_snapshots_service import update_request_snapshots
+from stoobly_agent.app.cli.snapshot.format_service import get_snapshot_format
+from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import update_request_snapshots
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import PUT_ACTION
 from stoobly_agent.app.settings import Settings
