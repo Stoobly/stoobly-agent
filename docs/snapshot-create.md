@@ -13,11 +13,26 @@ stoobly-agent snapshot list [--resource request|scenario] ...
 ```
 
 - **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted **standalone** requests and scenarios that have **no** existing snapshot. Requests that belong to a scenario are snapshotted with that scenario (not as standalone request snapshots) and are not listed under unsnapshotted requests.
-- **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs **and** the DB `updated_at` (request/response/scenario, max) is more recent than the snapshot file mtime, or append a DELETE event if the DB resource is missing / `is_deleted`. File-newer diffs are left for `snapshot persist`. Prints a result summary (request/scenario counts) and recommends `snapshot apply` when anything changed; does not dump snapshot paths.
+- **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs **and** the DB side is more recent than the snapshot files (see [Update vs persist recency](#update-vs-persist-recency)), or append a DELETE event if the DB resource is missing / `is_deleted`. File-newer diffs are left for `snapshot persist`. Prints a result summary (request/scenario counts) and recommends `snapshot apply` when anything changed; does not dump snapshot paths.
 - **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update. Same result-summary output as keyed update (`No snapshots to update.` when nothing changed).
-- **`persist`**: append PUT history when the snapshot differs from the DB **and** the snapshot file(s) are more recent than the ORM `updated_at` time(s). DB-newer diffs are left for `snapshot update`.
-- **`status`**: read-only summary. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources (standalone requests and scenarios only; scenario members are not listed as request differs or unsnapshotted — membership/content changes and on-disk member `uuid.yaml` edits surface as scenario `outdated`). Differ columns: `kind`, `resource`, `key`, `locator`. Unsnapshotted columns: `resource`, `locator`, `key`. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Tips are recency-aware: DB newer / deleted → `update`; file newer → `persist` (persist itself tips `apply` after); unsnapshotted → `create`.
+- **`persist`**: append PUT history when the snapshot differs from the DB **and** the snapshot files are more recent than the DB (same recency rules). DB-newer diffs are left for `snapshot update`.
+- **`status`**: read-only summary. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources (standalone requests and scenarios only; scenario members are not listed as request differs or unsnapshotted — membership/content changes and on-disk member `uuid.yaml` / `bodies/` edits surface as scenario `outdated`). Differ columns: `kind`, `resource`, `key`, `locator`. Unsnapshotted columns: `resource`, `locator`, `key`. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Tips follow [Update vs persist recency](#update-vs-persist-recency): DB newer / deleted → `update`; file newer → `persist` (persist itself tips `apply` after); unsnapshotted → `create`.
 - **`diff`**: read-only content diffs (request payloads / scenario metadata and membership). With keys: those resources (strict). Without keys: standalone request snapshots, then scenario snapshots (scenario-contained request content appears under scenario output; when a member `uuid.yaml` exists on disk it is preferred over the scenario YAML embed). `--full` includes method, headers, bodies, status code, and scenario description.
+
+## Update vs persist recency
+
+`status`, `update`, and `persist` pick a side by comparing **file mtime** to ORM **`updated_at`** ([`snapshot_recency_service`](../stoobly_agent/app/cli/helpers/snapshot_recency_service.py)):
+
+| Side | Times used |
+|------|------------|
+| **File** | Request yaml (when present) and referenced `bodies/` / `headers/` / `chunks/` blobs; for a scenario, also scenario metadata plus each member’s yaml/blobs |
+| **DB** | Request: `max(request.updated_at, response.updated_at)`. Scenario: `max(scenario.updated_at,` each member request/response `updated_at)` |
+
+- DB newer (or resource deleted) → recommend / run **`snapshot update`**.
+- File newer → recommend / run **`snapshot persist`**.
+- Equal or missing times → neither side commits; status may tip both.
+
+**Scenarios are one unit.** Status lists a single `outdated scenario` line. Recency is `max(all member file mtimes)` vs `max(all member/scenario updated_at)` — not per member. If one member was changed in the DB and another was edited on disk, only the side with the newer max wins the tip. `update` / `persist` then sync the **whole** scenario, which can overwrite the other member’s change.
 
 ## High-level flow
 

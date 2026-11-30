@@ -1,10 +1,22 @@
 """Compare snapshot file mtime vs ORM updated_at to decide update vs persist."""
 
 from datetime import datetime
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 import os
 
+from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+  is_body_ref,
+  resolve_body_path,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.chunk_ref import (
+  is_chunk_ref,
+  resolve_chunk_path,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.header_ref import (
+  is_header_ref,
+  resolve_header_path,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
 )
@@ -61,26 +73,62 @@ def scenario_snapshot_diff_source(
 
 
 def request_snapshot_file_mtime(snapshot: RequestSnapshot) -> Optional[float]:
+  """
+  Max mtime of the request yaml (when present) and referenced body/header/chunk
+  blobs. In-place edits under bodies/ must count as file-side changes even when
+  the yaml Body-Ref path is unchanged.
+  """
+  times: List[float] = []
   path = getattr(snapshot, 'path', None)
   if path and os.path.isfile(path):
-    return os.path.getmtime(path)
-  return None
+    times.append(os.path.getmtime(path))
+  times.extend(_ref_blob_mtimes(snapshot))
+  return max(times) if times else None
 
 
 def scenario_snapshot_file_mtime(snapshot: ScenarioSnapshot) -> Optional[float]:
-  """Max mtime of scenario metadata and any on-disk member request yaml files."""
-  times = []
+  """
+  Max mtime of scenario metadata, on-disk member request yamls, and each
+  member's referenced body/header/chunk blobs.
+  """
+  times: List[float] = []
   meta = getattr(snapshot, 'metadata_path', None)
   if meta and os.path.isfile(meta):
     times.append(os.path.getmtime(meta))
 
   def _collect(request_snapshot: RequestSnapshot):
-    path = getattr(request_snapshot, 'path', None)
-    if path and os.path.isfile(path):
-      times.append(os.path.getmtime(path))
+    t = request_snapshot_file_mtime(request_snapshot)
+    if t is not None:
+      times.append(t)
 
   snapshot.iter_request_snapshots(_collect)
   return max(times) if times else None
+
+
+def _ref_blob_mtimes(snapshot: RequestSnapshot) -> List[float]:
+  """mtimes of Body-Ref / Header-Ref / Chunk-Ref files for a v2 request snapshot."""
+  slug_dir = getattr(snapshot, 'slug_dir', None)
+  entry_fn = getattr(type(snapshot), 'entry_ref_paths', None)
+  entry = getattr(snapshot, 'entry', None)
+  if not slug_dir or not callable(entry_fn) or not isinstance(entry, dict):
+    return []
+
+  times: List[float] = []
+  for ref in entry_fn(entry):
+    try:
+      if is_body_ref(ref):
+        src = resolve_body_path(slug_dir, ref)
+      elif is_header_ref(ref):
+        src = resolve_header_path(slug_dir, ref)
+      elif is_chunk_ref(ref):
+        src = resolve_chunk_path(slug_dir, ref)
+      else:
+        continue
+    except ValueError:
+      continue
+    if os.path.isfile(src):
+      times.append(os.path.getmtime(src))
+  return times
 
 
 def request_resource_updated_at_ts(request: Request) -> Optional[float]:
