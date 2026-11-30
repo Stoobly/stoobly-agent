@@ -298,7 +298,29 @@ def _commit_snapshot_persist(snapshot_persist) -> bool:
 
     snapshot.write_raw(raw_request)
     return False
-    
+
+
+def _reexternalize_request_snapshot(snapshot: RequestSnapshot) -> bool:
+    """
+    Rewrite from reconstituted joined bytes so bodies/headers/chunks are
+    content-addressed like snapshot update: unchanged content keeps the same
+    short hash; changed content gets a new name; gc_unreferenced_refs drops
+    unreferenced blobs (including stale in-place edits under the old name).
+
+    Returns True when an embed-only entry was updated and scenario YAML must
+    be written back. Does not preserve mtimes (used when committing persist).
+    """
+    raw_request = snapshot.request
+    if not raw_request:
+        return False
+
+    if _is_embed_only_request(snapshot):
+        return _update_embed_entry(snapshot, raw_request)
+
+    snapshot.write_raw(raw_request)
+    return False
+
+
 def _verify_request(snapshot: RequestSnapshot) -> bool:
     """
     Verify and fix a request snapshot if needed.

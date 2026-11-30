@@ -24,6 +24,7 @@ from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import (
   _build_snapshot_persists,
   _commit_snapshot_persist,
   _load_snapshot_persist_hook,
+  _reexternalize_request_snapshot,
   _verify_request,
 )
 from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
@@ -52,6 +53,9 @@ def persist_snapshots(
   append a PUT history event only when the snapshot differs from the DB and the
   snapshot file(s) are more recent than the request/response/scenario
   `updated_at` time(s). DB-newer diffs are left for `snapshot update`.
+
+  Before appending PUT, re-externalizes bodies/headers/chunks like
+  `snapshot update` (same short hash if unchanged; new name + GC if changed).
 
   When anything is persisted, runs `snapshot apply` so the DB picks up the
   new history events.
@@ -143,6 +147,8 @@ def _persist_request_snapshot(
     log, REQUEST_RESOURCE, snapshot.uuid, request_snapshot_file_mtime(snapshot)
   ):
     return False
+  # Align blob naming with update: content-addressed rewrite + GC.
+  _reexternalize_request_snapshot(snapshot)
   log.append(str(event.duplicate_as_put()))
   return True
 
@@ -206,6 +212,19 @@ def _persist_scenario_snapshot(
     scenario_snapshot_file_mtime(scenario_snapshot),
   ):
     return False
+
+  # Align blob naming with update for every member (embeds + standalones).
+  rewrite_embeds: Dict = {}
+
+  def _rewrite(member: RequestSnapshot):
+    if _reexternalize_request_snapshot(member):
+      if getattr(member, '_entry', None) is not None:
+        rewrite_embeds[member.uuid] = member._entry
+
+  scenario_snapshot.iter_request_snapshots(_rewrite)
+  if rewrite_embeds:
+    scenario_snapshot.update_request_entries(rewrite_embeds)
+
   log.append(str(event.duplicate_as_put()))
   return True
 
