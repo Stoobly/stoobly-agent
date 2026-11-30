@@ -92,7 +92,7 @@ class TestApply():
         assert len(Log().unprocessed_events) == 0
         _request = Request.find(recorded_request.id)
         assert _request == None
-        assert delete_event.action == 'DELETE'
+        assert delete_event.action == DELETE_ACTION
 
     class TestWhenCreatingRequest():
 
@@ -270,7 +270,7 @@ class TestApply():
         assert len(Log().unprocessed_events) == 0
         scenario = Scenario.find(created_scenario.id)
         assert scenario == None
-        assert delete_event.action == 'DELETE'
+        assert delete_event.action == DELETE_ACTION
 
     class TestWhenCreatingScenario():
 
