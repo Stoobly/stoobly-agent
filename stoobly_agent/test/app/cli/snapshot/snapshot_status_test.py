@@ -294,6 +294,55 @@ class TestSnapshotStatusDiffers:
     assert 'snapshot apply' not in result.stdout
     assert 'snapshot update' not in result.stdout
 
+  def test_outdated_scenario_after_body_blob_edit_tips_persist(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """In-place bodies/<hash> edit must tip persist even if DB is newer than yaml."""
+    import time
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+      is_body_ref,
+      resolve_body_path,
+    )
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
+    body_path = None
+
+    def _find(request_snapshot: RequestSnapshot):
+      nonlocal body_path
+      if request_snapshot.uuid != scenario_request.uuid:
+        return
+      entry = request_snapshot.entry
+      for ref in RequestSnapshot.entry_ref_paths(entry or {}):
+        if is_body_ref(ref):
+          path = resolve_body_path(request_snapshot.slug_dir, ref)
+          if os.path.isfile(path):
+            body_path = path
+
+    scenario_snap.iter_request_snapshots(_find)
+    assert body_path
+
+    # DB ahead of yaml (without touching bodies/) so a yaml-only recency check
+    # would wrongly recommend update.
+    time.sleep(0.05)
+    current = Request.find(scenario_request.id)
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+
+    time.sleep(0.05)
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-edited')
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    stem = _scenario_snapshot_stem(ScenarioSnapshot.create(created_scenario.uuid))
+    assert _differ_line('outdated', 'scenario', created_scenario.key(), stem) in result.stdout
+    assert 'snapshot persist' in result.stdout
+    assert 'snapshot update' not in result.stdout
+
   def test_outdated_scenario_after_embed_file_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
   ):

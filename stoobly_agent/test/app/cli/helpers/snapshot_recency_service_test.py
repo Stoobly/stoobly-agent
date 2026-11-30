@@ -3,6 +3,7 @@
 import os
 import time
 from datetime import datetime, timezone
+from typing import Optional
 
 import pytest
 import yaml
@@ -109,6 +110,30 @@ class TestRequestSnapshotDiffSource:
     recorded_request.delete()
     assert request_snapshot_diff_source(snap) == SOURCE_DB
 
+  def test_body_blob_edit_is_source_file_even_when_db_newer_than_yaml(
+    self, runner: CliRunner, recorded_request: Request
+  ):
+    """In-place bodies/<hash> edits must count even if yaml mtime lags the DB."""
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    body_path = _first_body_blob_path(snap)
+    assert body_path
+
+    # Make DB newer than the yaml without touching bodies/.
+    time.sleep(0.05)
+    current = Request.find(recorded_request.id)
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+    assert request_snapshot_diff_source(snap) == SOURCE_DB
+
+    time.sleep(0.05)
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-edited')
+
+    assert request_snapshot_diff_source(RequestSnapshot.create(recorded_request.uuid)) == SOURCE_FILE
+
 
 class TestScenarioSnapshotDiffSource:
   def test_rename_is_source_db(
@@ -137,3 +162,55 @@ class TestScenarioSnapshotDiffSource:
       yaml.safe_dump(meta, fp)
 
     assert scenario_snapshot_diff_source(snap) == SOURCE_FILE
+
+  def test_member_body_blob_edit_is_source_file_even_when_db_newer_than_yaml(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
+  ):
+    """Scenario status must treat bodies/<hash> edits as file-side (persist)."""
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    # Embed-only: hydrate entry via scenario iteration for slug_dir + refs.
+    scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
+    body_path = None
+
+    def _find(request_snapshot: RequestSnapshot):
+      nonlocal body_path
+      if request_snapshot.uuid == scenario_request.uuid:
+        body_path = _first_body_blob_path(request_snapshot)
+
+    scenario_snap.iter_request_snapshots(_find)
+    assert body_path
+
+    time.sleep(0.05)
+    current = Request.find(scenario_request.id)
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+    assert scenario_snapshot_diff_source(scenario_snap) == SOURCE_DB
+
+    time.sleep(0.05)
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-edited')
+
+    assert scenario_snapshot_diff_source(
+      ScenarioSnapshot.create(created_scenario.uuid)
+    ) == SOURCE_FILE
+
+
+def _first_body_blob_path(snapshot: RequestSnapshot) -> Optional[str]:
+  from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+    is_body_ref,
+    resolve_body_path,
+  )
+
+  slug_dir = getattr(snapshot, 'slug_dir', None)
+  entry = getattr(snapshot, 'entry', None)
+  if not slug_dir or not isinstance(entry, dict):
+    return None
+  for ref in RequestSnapshot.entry_ref_paths(entry):
+    if not is_body_ref(ref):
+      continue
+    path = resolve_body_path(slug_dir, ref)
+    if os.path.isfile(path):
+      return path
+  return None
