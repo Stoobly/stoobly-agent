@@ -433,3 +433,141 @@ class TestPersist():
       assert put_event.snapshot().metadata_path not in output
       assert put_event_two.snapshot().path not in output
       assert len(Log().unprocessed_events) == 0
+
+
+class TestPersistRehashesBodyBlobs:
+  """Persist must re-externalize bodies like update (short hash + GC)."""
+
+  @pytest.fixture
+  def runner(self):
+    return CliRunner()
+
+  @pytest.fixture(autouse=True)
+  def _reset(self):
+    return reset('stoobly-agent-test-snapshot-persist-rehash')
+
+  def test_persist_rehashes_inplace_body_edit(self, runner: CliRunner):
+    import re
+    import time
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+      CONTENT_HASH_HEX_LEN,
+      content_hash,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+      RequestSnapshot,
+    )
+
+    record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+    assert record_result.exit_code == 0
+    recorded_request = Request.last()
+
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    bodies_dir = os.path.join(snap.slug_dir, 'bodies')
+    old_names = [n for n in os.listdir(bodies_dir) if os.path.isfile(os.path.join(bodies_dir, n))]
+    assert len(old_names) == 1
+    old_name = old_names[0]
+    old_path = os.path.join(bodies_dir, old_name)
+
+    edited = b'persist-rehash-body-content'
+    time.sleep(0.05)
+    with open(old_path, 'wb') as fp:
+      fp.write(edited)
+
+    # Default verify path and --no-verify both must rehash before PUT.
+    result = runner.invoke(snapshot, ['persist', '--no-verify'])
+    assert result.exit_code == 0
+    assert 'Persisted 1 request(s)' in result.stdout
+
+    expected = content_hash(edited)
+    live = [n for n in os.listdir(bodies_dir) if os.path.isfile(os.path.join(bodies_dir, n))]
+    assert expected in live
+    assert all(len(n) == CONTENT_HASH_HEX_LEN for n in live)
+    with open(os.path.join(bodies_dir, expected), 'rb') as fp:
+      assert fp.read() == edited
+    # Stale filename whose bytes no longer match the name must be GC'd when unreferenced.
+    if old_name != expected:
+      assert old_name not in live
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    with open(snap.path) as fp:
+      yaml_text = fp.read()
+    body_refs = re.findall(r'/bodies/([0-9a-f]+)', yaml_text)
+    assert body_refs
+    assert all(len(h) == CONTENT_HASH_HEX_LEN for h in body_refs)
+    assert expected in body_refs
+
+  def test_persist_rehashes_scenario_embed_inplace_body_edit(self, runner: CliRunner):
+    import re
+    import time
+
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+      CONTENT_HASH_HEX_LEN,
+      content_hash,
+      is_body_ref,
+      resolve_body_path,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+      RequestSnapshot,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
+      ScenarioSnapshot,
+    )
+
+    create_scenario = runner.invoke(scenario, ['create', 'persist-rehash-scenario'])
+    assert create_scenario.exit_code == 0
+    created_scenario = Scenario.last()
+
+    record_result = runner.invoke(
+      record, ['--scenario-key', created_scenario.key(), DETERMINISTIC_GET_REQUEST_URL]
+    )
+    assert record_result.exit_code == 0
+    scenario_request = Request.last()
+
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+
+    scenario_snap = ScenarioSnapshot.create(created_scenario.uuid)
+    body_path = None
+    slug_dir = None
+
+    def _find(member: RequestSnapshot):
+      nonlocal body_path, slug_dir
+      if member.uuid != scenario_request.uuid:
+        return
+      slug_dir = member.slug_dir
+      for ref in RequestSnapshot.entry_ref_paths(member.entry or {}):
+        if is_body_ref(ref):
+          path = resolve_body_path(member.slug_dir, ref)
+          if os.path.isfile(path):
+            body_path = path
+
+    scenario_snap.iter_request_snapshots(_find)
+    assert body_path and slug_dir
+    old_name = os.path.basename(body_path)
+
+    edited = b'scenario-persist-rehash-body'
+    time.sleep(0.05)
+    with open(body_path, 'wb') as fp:
+      fp.write(edited)
+
+    result = runner.invoke(snapshot, ['persist', '--no-verify'])
+    assert result.exit_code == 0
+    assert 'Persisted 0 request(s) and 1 scenario(s).' in result.stdout
+
+    expected = content_hash(edited)
+    bodies_dir = os.path.join(slug_dir, 'bodies')
+    live = [n for n in os.listdir(bodies_dir) if os.path.isfile(os.path.join(bodies_dir, n))]
+    assert expected in live
+    assert all(len(n) == CONTENT_HASH_HEX_LEN for n in live)
+    if old_name != expected:
+      assert old_name not in live
+
+    with open(ScenarioSnapshot.create(created_scenario.uuid).metadata_path) as fp:
+      meta_text = fp.read()
+    body_refs = re.findall(r'/bodies/([0-9a-f]+)', meta_text)
+    assert expected in body_refs
+    assert all(len(h) == CONTENT_HASH_HEX_LEN for h in body_refs)
