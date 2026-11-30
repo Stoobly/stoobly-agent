@@ -167,3 +167,28 @@ class TestRequestSnapshotUpdate:
     log = Log()
     assert len(log.raw_events) == before + 1
     assert log.events[-1].action == DELETE_ACTION
+
+  def test_update_skips_when_snapshot_file_is_newer(self, runner: CliRunner, recorded_request: Request):
+    import yaml
+
+    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert snap.exit_code == 0
+
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    with open(request_snapshot.path) as fp:
+      data = yaml.safe_load(fp)
+    data['response']['status'] = 418
+    with open(request_snapshot.path, 'w') as fp:
+      yaml.safe_dump(data, fp)
+
+    log = Log()
+    before = len(log.raw_events)
+
+    result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == 'No snapshots to update.'
+
+    log = Log()
+    assert len(log.raw_events) == before
+    with open(request_snapshot.path) as fp:
+      assert yaml.safe_load(fp)['response']['status'] == 418

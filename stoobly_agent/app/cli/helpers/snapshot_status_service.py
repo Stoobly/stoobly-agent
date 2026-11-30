@@ -14,6 +14,12 @@ from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
 from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
+from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+  SOURCE_DB,
+  SOURCE_FILE,
+  request_snapshot_diff_source,
+  scenario_snapshot_diff_source,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   REQUEST_RESOURCE,
@@ -90,7 +96,20 @@ def print_snapshot_status(status: Dict[str, List[dict]]):
 
   if differs:
     print('Snapshots that differ from the DB:')
-    print('  (use "stoobly-agent snapshot update" to sync)')
+    needs_update = any(
+      entry['kind'] == KIND_DELETED or entry.get('source') in (SOURCE_DB, None)
+      for entry in differs
+    )
+    needs_persist = any(
+      entry['kind'] != KIND_DELETED and entry.get('source') in (SOURCE_FILE, None)
+      for entry in differs
+    )
+    if needs_update:
+      print('  (use "stoobly-agent snapshot update" to refresh snapshots from the DB)')
+    if needs_persist:
+      print(
+        '  (use "stoobly-agent snapshot persist" then "snapshot apply" to apply file edits)'
+      )
     for entry in differs:
       # Fixed widths so request/scenario slugs share a column (tabs alone misalign:
       # "request" is 7 chars, "scenario" is 8). Key is the 3rd column.
@@ -123,6 +142,7 @@ def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
       'resource': REQUEST_RESOURCE,
       'key': key,
       'locator': locator,
+      'source': SOURCE_DB,
     }
   if request_snapshot_has_diff(snapshot):
     return {
@@ -130,6 +150,7 @@ def _differ_for_request(snapshot: RequestSnapshot) -> Optional[dict]:
       'resource': REQUEST_RESOURCE,
       'key': key,
       'locator': locator,
+      'source': request_snapshot_diff_source(snapshot, resource),
     }
   return None
 
@@ -143,6 +164,7 @@ def _differ_for_scenario(snapshot: ScenarioSnapshot) -> Optional[dict]:
       'resource': SCENARIO_RESOURCE,
       'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
+      'source': SOURCE_DB,
     }
   if scenario_snapshot_has_diff(snapshot):
     return {
@@ -150,6 +172,7 @@ def _differ_for_scenario(snapshot: ScenarioSnapshot) -> Optional[dict]:
       'resource': SCENARIO_RESOURCE,
       'key': key,
       'locator': _scenario_locator_from_snapshot(snapshot),
+      'source': scenario_snapshot_diff_source(snapshot, resource),
     }
   return None
 

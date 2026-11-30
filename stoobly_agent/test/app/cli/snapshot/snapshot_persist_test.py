@@ -27,6 +27,40 @@ class TestPersist():
   def settings(cls):
     return reset()
 
+  class TestDbNewerSkipsPut():
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def recorded_request(cls, runner: CliRunner):
+      record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+      assert record_result.exit_code == 0
+      return Request.last()
+
+    @pytest.fixture(autouse=True, scope='class')
+    @classmethod
+    def put_event(cls, runner: CliRunner, recorded_request: Request):
+      snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+      assert snapshot_result.exit_code == 0
+
+      # DB newer than snapshot file → persist must not append PUT
+      time.sleep(0.05)
+      response = recorded_request.response
+      response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndiff'
+      response.save()
+
+      log = Log()
+      events = log.events
+      return events[len(events) - 1]
+
+    def test_it_does_not_append_put_when_db_is_newer(self, runner: CliRunner, put_event: LogEvent):
+      persist_result = runner.invoke(snapshot, ['persist'])
+      assert persist_result.exit_code == 0
+      assert persist_result.stdout.strip() == 'No snapshots to persist.'
+
+      log = Log()
+      assert len(log.events) == 1
+      assert log.events[0].uuid == put_event.uuid
+
   class TestNoDiffSkipsPut():
 
     @pytest.fixture(scope='class')
@@ -72,13 +106,19 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def put_event(cls, runner: CliRunner, recorded_request: Request):
+      import yaml
+
       snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
       assert snapshot_result.exit_code == 0
 
-      # Diverge DB from snapshot so persist emits a PUT
-      response = recorded_request.response
-      response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ndiff'
-      response.save()
+      # Diverge snapshot file from DB so persist emits a PUT (file must be newer)
+      time.sleep(1)
+      snap = Log().events[-1].snapshot()
+      with open(snap.path) as fp:
+        data = yaml.safe_load(fp)
+      data['response']['status'] = 418
+      with open(snap.path, 'w') as fp:
+        yaml.safe_dump(data, fp)
 
       log = Log()
       events = log.events
@@ -87,8 +127,6 @@ class TestPersist():
     @pytest.fixture(autouse=True, scope='class')
     @classmethod
     def persist_result(cls, runner: CliRunner, put_event: LogEvent):
-      time.sleep(1) # Simulate update at different time
-
       result = runner.invoke(snapshot, ['persist'])
       assert result.exit_code == 0
       return result
