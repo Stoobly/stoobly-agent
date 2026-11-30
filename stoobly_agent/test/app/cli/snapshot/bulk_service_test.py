@@ -1,4 +1,4 @@
-from stoobly_agent.app.cli.helpers.snapshot_bulk_service import scenario_snapshot_has_diff
+from stoobly_agent.app.cli.snapshot.bulk_service import scenario_snapshot_has_diff
 
 
 class _FakeRequest:
@@ -73,7 +73,7 @@ def test_matching_membership_without_content_diff_is_not_a_diff(monkeypatch):
   )
 
   monkeypatch.setattr(
-    'stoobly_agent.app.cli.helpers.snapshot_bulk_service.analyze_request_diff',
+    'stoobly_agent.app.cli.snapshot.bulk_service.analyze_request_diff',
     lambda *_args, **_kwargs: None,
   )
 

@@ -5,7 +5,7 @@ from typing import Optional, Sequence
 
 from stoobly_agent.app.cli.helpers.diff_request_print import print_request_diff
 from stoobly_agent.app.cli.helpers.diff_scenario_print import print_scenario_diff
-from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key

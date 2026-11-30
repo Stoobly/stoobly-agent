@@ -9,7 +9,7 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
   SOURCE_FILE,
   request_snapshot_diff_source,
@@ -18,6 +18,7 @@ from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
 )
 from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.cli.snapshot_cli import snapshot
+from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
 )
@@ -133,6 +134,70 @@ class TestRequestSnapshotDiffSource:
       fp.write(b'-edited')
 
     assert request_snapshot_diff_source(RequestSnapshot.create(recorded_request.uuid)) == SOURCE_FILE
+
+  def test_db_update_after_apply_then_stale_persist_is_source_db(
+    self, runner: CliRunner, recorded_request: Request
+  ):
+    """
+    Regression: verify/persist can bump yaml mtime past DB updated_at. When the
+    DB changed since the last applied PUT, pending file PUTs must not win.
+    """
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+    apply = runner.invoke(snapshot, ['apply'])
+    assert apply.exit_code == 0
+
+    time.sleep(0.05)
+    current = Request.find(recorded_request.id)
+    current.response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\ntest2'
+    current.response.save()
+
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    assert request_snapshot_diff_source(snap) == SOURCE_DB
+
+    # Mistaken persist: verify rewrites files (mtime bump) and may append PUT.
+    persist = runner.invoke(snapshot, ['persist'])
+    assert persist.exit_code == 0
+    assert 'No snapshots to persist.' in persist.stdout
+
+    # Even if files were touched, DB-since-apply still wins for update.
+    assert request_snapshot_diff_source(RequestSnapshot.create(recorded_request.uuid)) == SOURCE_DB
+    update = runner.invoke(snapshot, ['update'])
+    assert update.exit_code == 0
+    assert 'Updated 1 request(s)' in update.stdout
+
+  def test_body_edit_after_update_is_source_file(
+    self, runner: CliRunner, recorded_request: Request
+  ):
+    """File edits after update (which auto-applies) must still tip persist."""
+    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert create.exit_code == 0
+    apply = runner.invoke(snapshot, ['apply'])
+    assert apply.exit_code == 0
+
+    time.sleep(0.05)
+    current = Request.find(recorded_request.id)
+    current.response.raw = b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\ntest2'
+    current.response.save()
+
+    update = runner.invoke(snapshot, ['update'])
+    assert update.exit_code == 0
+    assert 'Updated 1 request(s)' in update.stdout
+    assert 'Processing Event' in update.stdout
+    assert len(Log().unprocessed_events) == 0
+
+    time.sleep(0.05)
+    snap = RequestSnapshot.create(recorded_request.uuid)
+    body_path = _first_body_blob_path(snap)
+    assert body_path
+    with open(body_path, 'ab') as fp:
+      fp.write(b'-edited')
+
+    assert request_snapshot_diff_source(RequestSnapshot.create(recorded_request.uuid)) == SOURCE_FILE
+    status = runner.invoke(snapshot, ['status'])
+    assert status.exit_code == 0
+    assert 'snapshot persist' in status.stdout
+    assert 'snapshot update' not in status.stdout
 
 
 class TestScenarioSnapshotDiffSource:

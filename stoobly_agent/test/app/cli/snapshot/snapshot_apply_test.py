@@ -88,11 +88,11 @@ class TestApply():
         return events[1]
 
       def test_it_deletes(self, runner: CliRunner, recorded_request: Request, delete_event: LogEvent):
-        apply_result = runner.invoke(snapshot, ['apply', '--force', delete_event.uuid])
-        assert apply_result.exit_code == 0
-
+        # snapshot update auto-applies; DELETE is already in effect.
+        assert len(Log().unprocessed_events) == 0
         _request = Request.find(recorded_request.id)
         assert _request == None
+        assert delete_event.action == 'DELETE'
 
     class TestWhenCreatingRequest():
 
@@ -266,12 +266,11 @@ class TestApply():
         return events[1]
 
       def test_it_deletes(self, runner: CliRunner, created_scenario: Scenario, delete_event: LogEvent):
-        snapshot_result = runner.invoke(snapshot, ['apply', '--force', delete_event.uuid])
-        assert snapshot_result.exit_code == 0
-
+        # snapshot update auto-applies; DELETE is already in effect.
+        assert len(Log().unprocessed_events) == 0
         scenario = Scenario.find(created_scenario.id)
-
         assert scenario == None
+        assert delete_event.action == 'DELETE'
 
     class TestWhenCreatingScenario():
 
@@ -1563,8 +1562,8 @@ class TestApply():
           lock = FileLock(lock_file_path)
           with lock:
             lock_acquired.set()
-            # Hold the lock for a short time
-            time.sleep(0.5)
+            # Hold longer than --lock-timeout so the concurrent apply times out.
+            time.sleep(2)
             lock_released.set()
         
         # Start thread that holds the lock
@@ -1580,7 +1579,8 @@ class TestApply():
           
           # Should timeout and exit with error (exit code 1 indicates timeout)
           assert result.exit_code == 1
+          assert 'already running' in (result.stderr or result.output)
         finally:
           # Wait for lock to be released
-          lock_released.wait(timeout=2)
-          lock_thread.join(timeout=2)
+          lock_released.wait(timeout=3)
+          lock_thread.join(timeout=3)

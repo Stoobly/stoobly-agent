@@ -24,7 +24,7 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapsh
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.lib.api.keys.scenario_key import InvalidScenarioKey, ScenarioKey
 
-from .print_service import FORMATS
+from stoobly_agent.app.cli.helpers.print_service import FORMATS
 
 if TYPE_CHECKING:
     from requests import Request

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from stoobly_agent.app.cli.helpers.print_service import print_snapshots
-from stoobly_agent.app.cli.helpers.snapshot_list_service import (
+from stoobly_agent.app.cli.snapshot.list_service import (
     _format_events,
     _resolve_scenario_uuid,
     _scenario_key_filter_matches,

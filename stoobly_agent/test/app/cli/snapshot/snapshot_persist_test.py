@@ -154,11 +154,13 @@ class TestPersist():
     def test_it_has_different_created_at(self, updated_event: LogEvent, put_event: LogEvent):
       assert updated_event.created_at != put_event.created_at
 
-    def test_it_prints_result_summary_and_apply_tip(self, persist_result, put_event: LogEvent):
+    def test_it_prints_result_summary_and_applies(self, persist_result, put_event: LogEvent):
       output = persist_result.stdout
       assert 'Persisted 1 request(s) and 0 scenario(s).' in output
-      assert 'stoobly-agent snapshot apply' in output
+      assert 'Processing Event' in output
+      assert 'stoobly-agent snapshot apply' not in output
       assert put_event.snapshot().path not in output
+      assert len(Log().unprocessed_events) == 0
 
   class TestVerifyOption():
 
@@ -299,11 +301,13 @@ class TestPersist():
       python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
 
-    def test_it_prints_result_summary_and_apply_tip(self, persist_result, put_event: LogEvent):
+    def test_it_prints_result_summary_and_applies(self, persist_result, put_event: LogEvent):
       output = persist_result.stdout
       assert 'Persisted 1 request(s) and 0 scenario(s).' in output
-      assert 'stoobly-agent snapshot apply' in output
+      assert 'Processing Event' in output
+      assert 'stoobly-agent snapshot apply' not in output
       assert put_event.snapshot().path not in output
+      assert len(Log().unprocessed_events) == 0
 
   class TestWithLifecycleHooksAndScenario():
 
@@ -419,11 +423,13 @@ class TestPersist():
       python_response = RawHttpResponseAdapter(persisted_request.response.raw).to_response()
       assert python_response.content == b'Test'
 
-    def test_it_prints_result_summary_and_apply_tip(
+    def test_it_prints_result_summary_and_applies(
       self, persist_result, put_event: LogEvent, put_event_two: LogEvent
     ):
       output = persist_result.stdout
       assert 'Persisted 1 request(s) and 1 scenario(s).' in output
-      assert 'stoobly-agent snapshot apply' in output
+      assert 'Processing Event' in output
+      assert 'stoobly-agent snapshot apply' not in output
       assert put_event.snapshot().metadata_path not in output
       assert put_event_two.snapshot().path not in output
+      assert len(Log().unprocessed_events) == 0

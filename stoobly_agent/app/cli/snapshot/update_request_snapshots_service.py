@@ -305,6 +305,10 @@ def _verify_request(snapshot: RequestSnapshot) -> bool:
 
     Returns True when an embedded scenario entry was updated in place and the
     scenario YAML must be written back.
+
+    Normalization rewrites must not bump file mtimes: recency (update vs persist)
+    compares snapshot mtime to ORM updated_at, and a verify-only rewrite would
+    otherwise make stale files look newer than a real DB edit.
     """
     from stoobly_agent.app.cli.helpers.verify_raw_request_service import verify_raw_request
     from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshotV2
@@ -325,5 +329,66 @@ def _verify_request(snapshot: RequestSnapshot) -> bool:
 
     # Always rewrite v2 so on-disk form is normalized (strips trailing junk, re-externalizes bodies)
     if raw_request != verified_raw_request or isinstance(snapshot, RequestSnapshotV2):
+        prior_mtimes = _snapshot_file_mtimes(snapshot)
         snapshot.write_raw(verified_raw_request)
+        _restore_file_mtimes(prior_mtimes)
     return False
+
+
+def _snapshot_file_mtimes(snapshot: RequestSnapshot) -> dict:
+    """Capture atime/mtime for the request yaml and referenced blobs before rewrite."""
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+        is_body_ref,
+        resolve_body_path,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.chunk_ref import (
+        is_chunk_ref,
+        resolve_chunk_path,
+    )
+    from stoobly_agent.app.models.factories.resource.local_db.helpers.header_ref import (
+        is_header_ref,
+        resolve_header_path,
+    )
+
+    paths = []
+    path = getattr(snapshot, 'path', None)
+    if path and os.path.isfile(path):
+        paths.append(path)
+
+    slug_dir = getattr(snapshot, 'slug_dir', None)
+    entry = getattr(snapshot, 'entry', None)
+    entry_fn = getattr(type(snapshot), 'entry_ref_paths', None)
+    if slug_dir and callable(entry_fn) and isinstance(entry, dict):
+        for ref in entry_fn(entry):
+            try:
+                if is_body_ref(ref):
+                    src = resolve_body_path(slug_dir, ref)
+                elif is_header_ref(ref):
+                    src = resolve_header_path(slug_dir, ref)
+                elif is_chunk_ref(ref):
+                    src = resolve_chunk_path(slug_dir, ref)
+                else:
+                    continue
+            except ValueError:
+                continue
+            if os.path.isfile(src):
+                paths.append(src)
+
+    times = {}
+    for file_path in paths:
+        try:
+            st = os.stat(file_path)
+        except OSError:
+            continue
+        times[file_path] = (st.st_atime, st.st_mtime)
+    return times
+
+
+def _restore_file_mtimes(times: dict):
+    for file_path, (atime, mtime) in times.items():
+        if not os.path.isfile(file_path):
+            continue
+        try:
+            os.utime(file_path, (atime, mtime))
+        except OSError:
+            pass

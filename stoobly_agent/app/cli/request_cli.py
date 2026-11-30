@@ -10,7 +10,7 @@ from stoobly_agent.config.constants import alias_resolve_strategy, test_filter, 
 from stoobly_agent.lib import logger
 from stoobly_agent.lib.utils.conditional_decorator import ConditionalDecorator
 
-from stoobly_agent.app.models.import_ import IMPORT_FORMATS, GOR_FORMAT, HAR_FORMAT
+from stoobly_agent.app.models.importers import IMPORT_FORMATS, GOR_FORMAT, HAR_FORMAT
 
 from .handlers.request_cli_handler import (
   create_handler, delete_handler, export_handler, get_handler, import_handler, list_handler, query_handler, replay_handler, test_handler, update_handler, response_update_handler

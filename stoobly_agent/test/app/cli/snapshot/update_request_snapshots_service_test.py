@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
+from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import (
   update_request_snapshots,
 )
 from stoobly_agent.app.models.adapters.raw_joined import SnapshotEntryAdapter
@@ -105,7 +105,7 @@ class TestUpdateRequestSnapshotsEmbedVerify:
     assert b'changed' in reloaded[0]
 
   def test_in_place_mutation_keeps_shared_entry_identity(self):
-    from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
+    from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import (
       _verify_request,
     )
 

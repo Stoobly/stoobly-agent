@@ -9,7 +9,7 @@ from stoobly_agent.app.api.simple_http_request_handler import SimpleHTTPRequestH
 from stoobly_agent.app.cli.helpers.context import ReplayContext
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.helpers.create_request_service import InvalidRequestFormatError
-from stoobly_agent.app.models.import_ import GOR_FORMAT, IMPORT_FORMATS, get_importer
+from stoobly_agent.app.models.importers import GOR_FORMAT, IMPORT_FORMATS, get_importer
 from stoobly_agent.app.models.request_model import RequestModel
 from stoobly_agent.app.models.schemas.request import Request
 from stoobly_agent.app.proxy.replay.replay_request_service import replay

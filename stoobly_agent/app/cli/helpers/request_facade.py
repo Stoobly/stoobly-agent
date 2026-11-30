@@ -5,7 +5,7 @@ from stoobly_agent.app.cli.helpers.replay_facade import ReplayCliOptions, Replay
 from stoobly_agent.app.cli.helpers.iterate_group_by import iterate_group_by
 from stoobly_agent.app.models.adapters.orm import JoinedRequestStringAdapter
 from stoobly_agent.app.models.helpers.create_request_service import InvalidRequestFormatError
-from stoobly_agent.app.models.import_ import GOR_FORMAT, get_importer
+from stoobly_agent.app.models.importers import GOR_FORMAT, get_importer
 from stoobly_agent.app.models.request_model import RequestModel
 from stoobly_agent.app.models.schemas.request import Request
 from stoobly_agent.app.cli.helpers.context import ReplayContext

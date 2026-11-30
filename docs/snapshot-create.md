@@ -14,14 +14,14 @@ stoobly-agent snapshot list [--resource request|scenario] ...
 
 - **`create`**: PUT only. With keys: snapshot those resources. Without keys: snapshot all non-deleted **standalone** requests and scenarios that have **no** existing snapshot. Requests that belong to a scenario are snapshotted with that scenario (not as standalone request snapshots) and are not listed under unsnapshotted requests.
 - **`update` with keys**: for each existing PUT snapshot, re-PUT if the DB resource differs **and** the DB side is more recent than the snapshot files (see [Update vs persist recency](#update-vs-persist-recency)), or append a DELETE event if the DB resource is missing / `is_deleted`. File-newer diffs are left for `snapshot persist`. Prints a result summary (request/scenario counts) and recommends `snapshot apply` when anything changed; does not dump snapshot paths.
-- **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`snapshot_iter_service`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py)). Scenario-contained request diffs are covered by scenario update. Same result-summary output as keyed update (`No snapshots to update.` when nothing changed).
+- **`update` without keys**: same sync for all latest PUT request and scenario snapshots (via [`iter_service`](../stoobly_agent/app/cli/snapshot/iter_service.py)). Scenario-contained request diffs are covered by scenario update. Same result-summary output as keyed update (`No snapshots to update.` when nothing changed).
 - **`persist`**: append PUT history when the snapshot differs from the DB **and** the snapshot files are more recent than the DB (same recency rules). DB-newer diffs are left for `snapshot update`.
 - **`status`**: read-only summary. Prints git-status-style sections — snapshots that **differ** from the DB first (`outdated` / `deleted`), then **unsnapshotted** DB resources (standalone requests and scenarios only; scenario members are not listed as request differs or unsnapshotted — membership/content changes and on-disk member `uuid.yaml` / `bodies/` edits surface as scenario `outdated`). Differ columns: `kind`, `resource`, `key`, `locator`. Unsnapshotted columns: `resource`, `locator`, `key`. Locators are request slugs or scenario file stems (no `.yaml`). Empty when in sync. Tips follow [Update vs persist recency](#update-vs-persist-recency): DB newer / deleted → `update`; file newer → `persist` (persist itself tips `apply` after); unsnapshotted → `create`.
 - **`diff`**: read-only content diffs (request payloads / scenario metadata and membership). With keys: those resources (strict). Without keys: standalone request snapshots, then scenario snapshots (scenario-contained request content appears under scenario output; when a member `uuid.yaml` exists on disk it is preferred over the scenario YAML embed). `--full` includes method, headers, bodies, status code, and scenario description.
 
 ## Update vs persist recency
 
-`status`, `update`, and `persist` pick a side by comparing **file mtime** to ORM **`updated_at`** ([`snapshot_recency_service`](../stoobly_agent/app/cli/helpers/snapshot_recency_service.py)):
+`status`, `update`, and `persist` pick a side by comparing **file mtime** to ORM **`updated_at`** ([`recency_service`](../stoobly_agent/app/cli/snapshot/recency_service.py)):
 
 | Side | Times used |
 |------|------------|
@@ -52,9 +52,9 @@ flowchart TD
 ```
 
 1. CLI handler validates the key and loads the ORM request/scenario.
-2. [`get_snapshot_format`](../stoobly_agent/app/cli/helpers/snapshot_format_service.py) detects format **once** and picks **v1** or **v2** (and may migrate).
+2. [`get_snapshot_format`](../stoobly_agent/app/cli/snapshot/format_service.py) detects format **once** and picks **v1** or **v2** (and may migrate).
 3. Facade → model → [`snapshot_request`](../stoobly_agent/app/models/factories/resource/local_db/helpers/snapshot_service.py) / [`snapshot_scenario`](../stoobly_agent/app/models/factories/resource/local_db/helpers/snapshot_service.py) constructs the matching **V1/V2** class, writes files, and appends a log event with the **same** `format` (no second disk scan).
-4. CLI runs [`update_request_snapshots`](../stoobly_agent/app/cli/helpers/update_request_snapshots_service.py) on the returned path (optional lifecycle hooks / verify). Prints the standalone request snapshot path, or the scenario metadata path (not each embedded request path).
+4. CLI runs [`update_request_snapshots`](../stoobly_agent/app/cli/snapshot/update_request_snapshots_service.py) on the returned path (optional lifecycle hooks / verify). Prints the standalone request snapshot path, or the scenario metadata path (not each embedded request path).
 
 ## Class hierarchy
 
@@ -294,10 +294,10 @@ See also [snapshot migrate](snapshot-migrate.md).
 | File | Role |
 |------|------|
 | [`snapshot_cli.py`](../stoobly_agent/app/cli/snapshot_cli.py) | CLI entrypoints (`create` / `update`) |
-| [`snapshot_create_service.py`](../stoobly_agent/app/cli/helpers/snapshot_create_service.py) | PUT create orchestration |
-| [`snapshot_update_service.py`](../stoobly_agent/app/cli/helpers/snapshot_update_service.py) | Diff PUT + deleted-resource DELETE |
-| [`snapshot_iter_service.py`](../stoobly_agent/app/cli/helpers/snapshot_iter_service.py) | Iterate latest PUT snapshots for update |
-| [`snapshot_format_service.py`](../stoobly_agent/app/cli/helpers/snapshot_format_service.py) | Migrate prompt + write format |
+| [`create_service.py`](../stoobly_agent/app/cli/snapshot/create_service.py) | PUT create orchestration |
+| [`update_service.py`](../stoobly_agent/app/cli/snapshot/update_service.py) | Diff PUT + deleted-resource DELETE |
+| [`iter_service.py`](../stoobly_agent/app/cli/snapshot/iter_service.py) | Iterate latest PUT snapshots for update |
+| [`format_service.py`](../stoobly_agent/app/cli/snapshot/format_service.py) | Migrate prompt + write format |
 | [`snapshot_service.py`](../stoobly_agent/app/models/factories/resource/local_db/helpers/snapshot_service.py) | Create/delete orchestration; constructs V1/V2 classes |
 | [`request_snapshot.py`](../stoobly_agent/app/models/factories/resource/local_db/helpers/request_snapshot.py) | `RequestSnapshot` + `RequestSnapshotV1` / `RequestSnapshotV2` (locator parse + v2 naming helpers) |
 | [`scenario_snapshot.py`](../stoobly_agent/app/models/factories/resource/local_db/helpers/scenario_snapshot.py) | `ScenarioSnapshot` + `ScenarioSnapshotV1` / `ScenarioSnapshotV2` (locator parse + v2 filename sanitize) |

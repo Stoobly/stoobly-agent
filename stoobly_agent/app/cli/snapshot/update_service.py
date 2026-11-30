@@ -5,27 +5,28 @@ from typing import Optional, Sequence
 
 from stoobly_agent.app.cli.helpers.request_facade import RequestFacade
 from stoobly_agent.app.cli.helpers.scenario_facade import ScenarioFacade
-from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
+from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot.apply_service import apply_pending_snapshots
+from stoobly_agent.app.cli.snapshot.bulk_service import (
   MalformedLogEventError,
   MalformedRequestSnapshotError,
   request_snapshot_has_diff,
   scenario_snapshot_has_diff,
 )
-from stoobly_agent.app.cli.helpers.snapshot_create_service import (
+from stoobly_agent.app.cli.snapshot.create_service import (
   _put_request_snapshot,
   _put_scenario_snapshot,
 )
-from stoobly_agent.app.cli.helpers.snapshot_format_service import get_snapshot_format
-from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
+from stoobly_agent.app.cli.snapshot.format_service import get_snapshot_format
+from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
-from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_FILE,
   request_snapshot_diff_source,
   scenario_snapshot_diff_source,
 )
-from stoobly_agent.app.cli.helpers.update_request_snapshots_service import update_request_snapshots
-from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import update_request_snapshots
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   DELETE_ACTION,
@@ -62,8 +63,8 @@ def update_snapshots(
   - Alive and differs with snapshot files more recent → no-op (use snapshot persist)
   - Alive and same → no-op
 
-  Prints a result summary (counts of updated resources) and recommends
-  `snapshot apply` when anything was updated.
+  When anything is updated, runs `snapshot apply` so history version catches up
+  (and DELETE events take effect in the DB).
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
@@ -88,6 +89,8 @@ def update_snapshots(
     sys.exit(1)
 
   _print_update_summary(requests_updated, scenarios_updated)
+  if requests_updated > 0 or scenarios_updated > 0:
+    apply_pending_snapshots()
 
 
 def _print_update_summary(requests_updated: int, scenarios_updated: int):
@@ -98,7 +101,6 @@ def _print_update_summary(requests_updated: int, scenarios_updated: int):
   print(
     f"Updated {requests_updated} request(s) and {scenarios_updated} scenario(s)."
   )
-  print('  (use "stoobly-agent snapshot apply" to apply changes to the DB)')
 
 
 def _update_keyed(
@@ -147,10 +149,10 @@ def _update_keyed(
   requests_updated = 0
   scenarios_updated = 0
   for snap, event in pending_requests:
-    if _sync_request(snap, event, write_kwargs, ensure_format=_ensure_format):
+    if _sync_request(snap, event, write_kwargs, ensure_format=_ensure_format, log=log):
       requests_updated += 1
   for snap, event in pending_scenarios:
-    if _sync_scenario(snap, event, write_kwargs, ensure_format=_ensure_format):
+    if _sync_scenario(snap, event, write_kwargs, ensure_format=_ensure_format, log=log):
       scenarios_updated += 1
   return requests_updated, scenarios_updated
 
@@ -166,6 +168,7 @@ def _find_latest_put_event(log: Log, resource: str, resource_uuid: str) -> Optio
 
 def _update_all(write_kwargs: dict, *, prompt: bool):
   """Returns (requests_updated, scenarios_updated)."""
+  log = Log()
   pending_requests = []
   pending_scenarios = []
 
@@ -175,7 +178,7 @@ def _update_all(write_kwargs: dict, *, prompt: bool):
   def _on_scenario(snapshot: ScenarioSnapshot, event: LogEvent):
     pending_scenarios.append((snapshot, event))
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario)
+  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
 
   if not pending_requests and not pending_scenarios:
     return 0, 0
@@ -191,10 +194,10 @@ def _update_all(write_kwargs: dict, *, prompt: bool):
   requests_updated = 0
   scenarios_updated = 0
   for snapshot, event in pending_requests:
-    if _sync_request(snapshot, event, write_kwargs, ensure_format=_ensure_format):
+    if _sync_request(snapshot, event, write_kwargs, ensure_format=_ensure_format, log=log):
       requests_updated += 1
   for snapshot, event in pending_scenarios:
-    if _sync_scenario(snapshot, event, write_kwargs, ensure_format=_ensure_format):
+    if _sync_scenario(snapshot, event, write_kwargs, ensure_format=_ensure_format, log=log):
       scenarios_updated += 1
   return requests_updated, scenarios_updated
 
@@ -211,6 +214,7 @@ def _sync_request(
   write_kwargs: dict,
   *,
   ensure_format,
+  log: Optional[Log] = None,
 ) -> bool:
   resource = snapshot.find_resource()
   if _resource_is_deleted(resource):
@@ -219,7 +223,7 @@ def _sync_request(
   if not request_snapshot_has_diff(snapshot):
     return False
   # Only refresh from DB when the DB change is more recent than the snapshot file.
-  if request_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
+  if request_snapshot_diff_source(snapshot, resource, log=log) == SOURCE_FILE:
     return False
   _refresh_request(resource, write_kwargs, ensure_format=ensure_format)
   return True
@@ -231,6 +235,7 @@ def _sync_scenario(
   write_kwargs: dict,
   *,
   ensure_format,
+  log: Optional[Log] = None,
 ) -> bool:
   resource = snapshot.find_resource()
   if _resource_is_deleted(resource):
@@ -239,7 +244,7 @@ def _sync_scenario(
   if not scenario_snapshot_has_diff(snapshot):
     return False
   # Only refresh from DB when the DB change is more recent than the snapshot file.
-  if scenario_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
+  if scenario_snapshot_diff_source(snapshot, resource, log=log) == SOURCE_FILE:
     return False
   _refresh_scenario(resource, write_kwargs, ensure_format=ensure_format)
   return True
