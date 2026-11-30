@@ -89,7 +89,8 @@ class TestBodyRef:
       assert len(h1) == 16
       assert len(os.listdir(bodies_dir_path(slug_dir))) == 1
 
-  def test_write_body_truncated_collision_falls_back_to_full_digest(self):
+  def test_write_body_reclaims_stale_short_named_blob(self):
+    """In-place edits under bodies/<hash16> must not force full-digest filenames."""
     with tempfile.TemporaryDirectory() as root:
       slug_dir = os.path.join(root, 'GET-api')
       os.makedirs(slug_dir)
@@ -99,14 +100,42 @@ class TestBodyRef:
       os.makedirs(bodies)
       with open(os.path.join(bodies, short), 'wb') as fp:
         fp.write(b'planted-different-bytes')
+      assert content_hash(b'planted-different-bytes') != short
 
       hash_value = write_body(slug_dir, body)
-      assert hash_value == full_content_hash(body)
-      assert len(hash_value) == 64
+      assert hash_value == short
+      assert len(hash_value) == 16
       assert read_body(slug_dir, relative_body_ref('GET-api', hash_value)) == body
-      # Original short-hash file left untouched
-      with open(os.path.join(bodies, short), 'rb') as fp:
-        assert fp.read() == b'planted-different-bytes'
+      assert os.listdir(bodies) == [short]
+
+  def test_write_body_truncated_collision_falls_back_to_full_digest(self, monkeypatch):
+    with tempfile.TemporaryDirectory() as root:
+      slug_dir = os.path.join(root, 'GET-api')
+      os.makedirs(slug_dir)
+      body_a = b'body-a-payload'
+      body_b = b'body-b-payload'
+      short = content_hash(body_a)
+      assert write_body(slug_dir, body_a) == short
+
+      real_full = full_content_hash
+      colliding_full = short + ('b' * 48)
+
+      def fake_full(payload):
+        if payload == body_b:
+          return colliding_full
+        return real_full(payload)
+
+      monkeypatch.setattr(
+        'stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref.full_content_hash',
+        fake_full,
+      )
+
+      hash_value = write_body(slug_dir, body_b)
+      assert hash_value == colliding_full
+      assert len(hash_value) == 64
+      assert read_body(slug_dir, relative_body_ref('GET-api', hash_value)) == body_b
+      with open(os.path.join(bodies_dir_path(slug_dir), short), 'rb') as fp:
+        assert fp.read() == body_a
 
   def test_relative_body_ref_is_context_relative(self):
     assert relative_body_ref('GET-api', 'abc') == (

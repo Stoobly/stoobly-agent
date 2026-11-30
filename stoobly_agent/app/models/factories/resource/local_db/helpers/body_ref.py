@@ -102,8 +102,13 @@ def write_body(slug_dir: str, body: bytes) -> str:
   """
   Write body bytes under bodies/<hash16>. Returns the hash used in the filename.
 
-  On truncated-hash collision (same short name, different bytes), falls back to
-  the full SHA-256 hex filename so content is never silently reused.
+  On truncated-hash collision (same short name, different bytes that themselves
+  hash to that short name), falls back to the full SHA-256 hex filename so
+  content is never silently reused.
+
+  If the short-named file exists but its bytes do not hash to that name
+  (stale/corrupt blob — e.g. in-place edit under bodies/), reclaim the short
+  path for the new payload so snapshot update keeps the short hash scheme.
   """
   payload = body or b''
   full_digest = full_content_hash(payload)
@@ -118,8 +123,15 @@ def write_body(slug_dir: str, body: bytes) -> str:
     return short_hash
 
   with open(short_path, 'rb') as fp:
-    if fp.read() == payload:
-      return short_hash
+    existing = fp.read()
+  if existing == payload:
+    return short_hash
+
+  # Reclaim stale/corrupt short-named blob (content does not belong at this name).
+  if content_hash(existing) != short_hash:
+    with open(short_path, 'wb') as fp:
+      fp.write(payload)
+    return short_hash
 
   full_path = body_file_path(slug_dir, full_digest)
   if not os.path.exists(full_path):

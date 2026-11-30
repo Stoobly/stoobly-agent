@@ -163,25 +163,56 @@ class TestHeaderRef:
       assert len(h1) == 16
       assert len(os.listdir(os.path.join(slug_dir, 'headers'))) == 1
 
-  def test_write_headers_truncated_collision_falls_back_to_full_digest(self):
+  def test_write_headers_reclaims_stale_short_named_blob(self):
     with tempfile.TemporaryDirectory() as root:
       slug_dir = os.path.join(root, 'GET-api')
       os.makedirs(slug_dir)
-      payload = b'User-Agent: collision-test'
+      payload = b'User-Agent: reclaim-test'
       short = content_hash(payload)
       headers = headers_dir_path(slug_dir)
       os.makedirs(headers)
       with open(os.path.join(headers, short), 'wb') as fp:
         fp.write(b'planted-different-bytes')
+      assert content_hash(b'planted-different-bytes') != short
 
       hash_value = write_headers(slug_dir, payload)
-      assert hash_value == full_content_hash(payload)
-      assert len(hash_value) == 64
+      assert hash_value == short
+      assert len(hash_value) == 16
       assert read_headers(
         slug_dir, relative_header_ref('GET-api', hash_value)
       ) == payload
-      with open(os.path.join(headers, short), 'rb') as fp:
-        assert fp.read() == b'planted-different-bytes'
+      assert os.listdir(headers) == [short]
+
+  def test_write_headers_truncated_collision_falls_back_to_full_digest(self, monkeypatch):
+    with tempfile.TemporaryDirectory() as root:
+      slug_dir = os.path.join(root, 'GET-api')
+      os.makedirs(slug_dir)
+      payload_a = b'User-Agent: body-a'
+      payload_b = b'User-Agent: body-b'
+      short = content_hash(payload_a)
+      assert write_headers(slug_dir, payload_a) == short
+
+      real_full = full_content_hash
+      colliding_full = short + ('b' * 48)
+
+      def fake_full(payload):
+        if payload == payload_b:
+          return colliding_full
+        return real_full(payload)
+
+      monkeypatch.setattr(
+        'stoobly_agent.app.models.factories.resource.local_db.helpers.header_ref.full_content_hash',
+        fake_full,
+      )
+
+      hash_value = write_headers(slug_dir, payload_b)
+      assert hash_value == colliding_full
+      assert len(hash_value) == 64
+      assert read_headers(
+        slug_dir, relative_header_ref('GET-api', hash_value)
+      ) == payload_b
+      with open(os.path.join(headers_dir_path(slug_dir), short), 'rb') as fp:
+        assert fp.read() == payload_a
 
   def test_reconstitute_restores_header_values(self):
     joined = _joined(

@@ -100,8 +100,13 @@ def write_chunk(slug_dir: str, payload: bytes) -> str:
   """
   Write chunk bytes under chunks/<hash16>. Returns the hash used in the filename.
 
-  On truncated-hash collision (same short name, different bytes), falls back to
-  the full SHA-256 hex filename so content is never silently reused.
+  On truncated-hash collision (same short name, different bytes that themselves
+  hash to that short name), falls back to the full SHA-256 hex filename so
+  content is never silently reused.
+
+  If the short-named file exists but its bytes do not hash to that name
+  (stale/corrupt blob — e.g. in-place edit under chunks/), reclaim the short
+  path for the new payload so snapshot update keeps the short hash scheme.
   """
   data = payload or b''
   full_digest = full_content_hash(data)
@@ -116,8 +121,15 @@ def write_chunk(slug_dir: str, payload: bytes) -> str:
     return short_hash
 
   with open(short_path, 'rb') as fp:
-    if fp.read() == data:
-      return short_hash
+    existing = fp.read()
+  if existing == data:
+    return short_hash
+
+  # Reclaim stale/corrupt short-named blob (content does not belong at this name).
+  if content_hash(existing) != short_hash:
+    with open(short_path, 'wb') as fp:
+      fp.write(data)
+    return short_hash
 
   full_path = chunk_file_path(slug_dir, full_digest)
   if not os.path.exists(full_path):
