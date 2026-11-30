@@ -157,6 +157,8 @@ class TestSnapshotStatusDiffers:
     assert 'Unsnapshotted resources:' not in output
     locator = snap.slug or _request_slug(recorded_request)
     assert _differ_line('outdated', 'request', recorded_request.key(), locator) in output
+    assert 'snapshot update' in output
+    assert 'snapshot persist' not in output
 
   def test_deleted_request_when_soft_deleted(self, runner: CliRunner, recorded_request: Request):
     create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
@@ -174,6 +176,8 @@ class TestSnapshotStatusDiffers:
     output = result.stdout
     assert 'Snapshots that differ from the DB:' in output
     assert _differ_line('deleted', 'request', request_key, locator) in output
+    assert 'snapshot update' in output
+    assert 'snapshot persist' not in output
 
   def test_outdated_scenario_after_rename(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -195,6 +199,8 @@ class TestSnapshotStatusDiffers:
     assert 'Snapshots that differ from the DB:' in output
     assert _differ_line('outdated', 'scenario', scenario_key, stem) in output
     assert _differ_line('outdated', 'scenario', scenario_key, f"{stem}.yaml") not in output
+    assert 'snapshot update' in output
+    assert 'snapshot persist' not in output
 
   def test_scenario_member_not_listed_after_create(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -284,6 +290,8 @@ class TestSnapshotStatusDiffers:
     assert result.exit_code == 0
     locator = snap.slug or _request_slug(recorded_request)
     assert _differ_line('outdated', 'request', recorded_request.key(), locator) in result.stdout
+    assert 'snapshot persist' in result.stdout
+    assert 'snapshot update' not in result.stdout
 
   def test_outdated_scenario_after_embed_file_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
@@ -313,6 +321,8 @@ class TestSnapshotStatusDiffers:
     assert _differ_line(
       'outdated', 'request', scenario_request.key(), _request_slug(scenario_request)
     ) not in result.stdout
+    assert 'snapshot persist' in result.stdout
+    assert 'snapshot update' not in result.stdout
 
   def test_outdated_scenario_after_member_standalone_file_edit(
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request

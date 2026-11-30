@@ -19,6 +19,11 @@ from stoobly_agent.app.cli.helpers.snapshot_format_service import get_snapshot_f
 from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
+from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+  SOURCE_FILE,
+  request_snapshot_diff_source,
+  scenario_snapshot_diff_source,
+)
 from stoobly_agent.app.cli.helpers.update_request_snapshots_service import update_request_snapshots
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
@@ -53,7 +58,8 @@ def update_snapshots(
   Sync existing PUT snapshots to the DB.
 
   - Missing or is_deleted DB resource → DELETE history event (+ remove files when safe)
-  - Alive and differs → PUT refresh
+  - Alive and differs with DB more recent than snapshot files → PUT refresh
+  - Alive and differs with snapshot files more recent → no-op (use snapshot persist)
   - Alive and same → no-op
 
   Prints a result summary (counts of updated resources) and recommends
@@ -212,6 +218,9 @@ def _sync_request(
     return True
   if not request_snapshot_has_diff(snapshot):
     return False
+  # Only refresh from DB when the DB change is more recent than the snapshot file.
+  if request_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
+    return False
   _refresh_request(resource, write_kwargs, ensure_format=ensure_format)
   return True
 
@@ -228,6 +237,9 @@ def _sync_scenario(
     _delete_scenario(snapshot, event, resource, write_kwargs, ensure_format=ensure_format)
     return True
   if not scenario_snapshot_has_diff(snapshot):
+    return False
+  # Only refresh from DB when the DB change is more recent than the snapshot file.
+  if scenario_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
     return False
   _refresh_scenario(resource, write_kwargs, ensure_format=ensure_format)
   return True

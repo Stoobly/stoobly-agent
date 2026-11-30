@@ -9,6 +9,11 @@ from stoobly_agent.app.cli.helpers.snapshot_bulk_service import (
 from stoobly_agent.app.cli.helpers.snapshot_iter_service import (
   iter_request_snapshots_then_scenario_metadata,
 )
+from stoobly_agent.app.cli.helpers.snapshot_recency_service import (
+  SOURCE_DB,
+  request_snapshot_diff_source,
+  scenario_snapshot_diff_source,
+)
 from stoobly_agent.app.cli.helpers.update_request_snapshots_service import (
   _apply_snapshot_persist_hook,
   _build_snapshot_persists,
@@ -35,7 +40,9 @@ def persist_snapshots(
   Iterate all standalone request snapshots, then scenario metadata.
 
   For each resource: optional verify, lifecycle hook, commit dirty state, then
-  append a PUT history event only when the snapshot differs from the DB.
+  append a PUT history event only when the snapshot differs from the DB and the
+  snapshot file(s) are more recent than the request/response/scenario
+  `updated_at` time(s). DB-newer diffs are left for `snapshot update`.
 
   Prints a result summary (counts of persisted resources) and recommends
   `snapshot apply` when anything was persisted.
@@ -93,6 +100,12 @@ def _persist_request_snapshot(
   snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
 ) -> bool:
+  # Capture recency before verify/hooks: those may rewrite files and bump mtime
+  # without representing a user file edit.
+  pre_source = None
+  if request_snapshot_has_diff(snapshot):
+    pre_source = request_snapshot_diff_source(snapshot)
+
   if not no_verify:
     _verify_request(snapshot)
 
@@ -104,11 +117,16 @@ def _persist_request_snapshot(
   if snapshot_persist.dirty:
     _commit_snapshot_persist(snapshot_persist)
 
-  if request_snapshot_has_diff(snapshot):
-    log.append(str(event.duplicate_as_put()))
-    return True
-
-  return False
+  if not request_snapshot_has_diff(snapshot):
+    return False
+  # DB was already ahead before verify/hooks → leave for snapshot update.
+  if pre_source == SOURCE_DB:
+    return False
+  # Still refuse if the live comparison says DB is newer (e.g. equal→db).
+  if request_snapshot_diff_source(snapshot) == SOURCE_DB:
+    return False
+  log.append(str(event.duplicate_as_put()))
+  return True
 
 
 def _persist_scenario_snapshot(
@@ -119,6 +137,11 @@ def _persist_scenario_snapshot(
   snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
   no_verify: bool,
 ) -> bool:
+  # Capture recency before verify/hooks rewrite embeds / member files.
+  pre_source = None
+  if scenario_snapshot_has_diff(scenario_snapshot):
+    pre_source = scenario_snapshot_diff_source(scenario_snapshot)
+
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
   updated_embeds: Dict = {}
 
@@ -149,11 +172,14 @@ def _persist_scenario_snapshot(
   if updated_embeds:
     scenario_snapshot.update_request_entries(updated_embeds)
 
-  if scenario_snapshot_has_diff(scenario_snapshot):
-    log.append(str(event.duplicate_as_put()))
-    return True
-
-  return False
+  if not scenario_snapshot_has_diff(scenario_snapshot):
+    return False
+  if pre_source == SOURCE_DB:
+    return False
+  if scenario_snapshot_diff_source(scenario_snapshot) == SOURCE_DB:
+    return False
+  log.append(str(event.duplicate_as_put()))
+  return True
 
 
 def _run_hooks(
