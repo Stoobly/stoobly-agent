@@ -76,6 +76,9 @@ class TestRequestSnapshotCreateAndFromPath:
     snapshot = RequestSnapshot.create(UUID, data_dir)
     assert isinstance(snapshot, RequestSnapshotV1)
     assert snapshot.request == b'v1-bytes'
+    # apply.__apply_response_chunks uses entry/slug_dir; v1 must expose them
+    assert snapshot.entry is None
+    assert snapshot.slug_dir is None
 
   def test_create_detects_v2_http(self):
     data_dir = DataDir.instance()

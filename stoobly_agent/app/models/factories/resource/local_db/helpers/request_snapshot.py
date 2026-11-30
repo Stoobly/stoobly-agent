@@ -218,8 +218,17 @@ class RequestSnapshot(Snapshot):
     return self._slug
 
   @property
+  def slug_dir(self) -> Optional[str]:
+    return None
+
+  @property
   def relative_path(self) -> Optional[str]:
     return None
+
+  @property
+  def entry(self) -> Optional[dict]:
+    """YAML request entry when present (v2); v1 raw snapshots have none."""
+    return self._entry
 
   @property
   def request(self):
