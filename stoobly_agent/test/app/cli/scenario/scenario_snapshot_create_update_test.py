@@ -145,12 +145,14 @@ class TestScenarioSnapshotUpdate:
     result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
     assert result.exit_code == 0
     assert 'Updated 0 request(s) and 1 scenario(s).' in result.stdout
-    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert 'Processing Event' in result.stdout
+    assert 'stoobly-agent snapshot apply' not in result.stdout
     # Renamed scenario moves the metadata file; assert no yaml path dump.
     assert '.yaml' not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
+    assert len(log.unprocessed_events) == 0
 
     scenario_snapshot = ScenarioSnapshot.create(created_scenario.uuid)
     assert scenario_snapshot.metadata.get('name') == 'bulk-update-renamed'
@@ -170,12 +172,13 @@ class TestScenarioSnapshotUpdate:
     result = runner.invoke(snapshot, ['update', '--scenario-key', created_scenario.key()])
     assert result.exit_code == 0
     assert 'Updated 0 request(s) and 1 scenario(s).' in result.stdout
-    assert 'stoobly-agent snapshot apply' in result.stdout
+    assert 'stoobly-agent snapshot apply' not in result.stdout
     assert metadata_path not in result.stdout
 
     log = Log()
     assert len(log.raw_events) == before + 1
     assert log.events[-1].action == DELETE_ACTION
+    assert len(log.unprocessed_events) == 0
 
   def test_update_skips_when_snapshot_file_is_newer(
     self, runner: CliRunner, created_scenario: Scenario, recorded_request: Request
