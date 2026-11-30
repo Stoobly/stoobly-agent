@@ -79,6 +79,17 @@ def _is_under_dir(path: str, parent: str) -> bool:
   real_parent = os.path.realpath(parent)
   return real_path == real_parent or real_path.startswith(real_parent + os.sep)
 
+def _is_safe_blob_file(path: str, kind_dir: str) -> bool:
+  """
+  True if path is a regular file under kind_dir (no symlink escape).
+
+  Rejects symlinks so open(..., 'wb') cannot follow a planted chunks/<hash>
+  link and write outside the blob directory.
+  """
+  if os.path.islink(path) or not os.path.isfile(path):
+    return False
+  return _is_under_dir(path, kind_dir)
+
 def resolve_chunk_path(slug_dir: str, ref: str) -> str:
   """
   Resolve a chunk ref to a path under slug_dir/chunks.
@@ -100,8 +111,13 @@ def write_chunk(slug_dir: str, payload: bytes) -> str:
   """
   Write chunk bytes under chunks/<hash16>. Returns the hash used in the filename.
 
-  On truncated-hash collision (same short name, different bytes), falls back to
-  the full SHA-256 hex filename so content is never silently reused.
+  On truncated-hash collision (same short name, different bytes that themselves
+  hash to that short name), falls back to the full SHA-256 hex filename so
+  content is never silently reused.
+
+  If the short-named file exists but its bytes do not hash to that name
+  (stale/corrupt blob — e.g. in-place edit under chunks/), reclaim the short
+  path for the new payload so snapshot update keeps the short hash scheme.
   """
   data = payload or b''
   full_digest = full_content_hash(data)
@@ -110,19 +126,40 @@ def write_chunk(slug_dir: str, payload: bytes) -> str:
   os.makedirs(chunks_dir, exist_ok=True)
 
   short_path = chunk_file_path(slug_dir, short_hash)
+  if os.path.islink(short_path):
+    # Remove planted symlink under chunks/ (unlink does not follow).
+    os.unlink(short_path)
+
   if not os.path.exists(short_path):
     with open(short_path, 'wb') as fp:
       fp.write(data)
     return short_hash
 
+  if not _is_safe_blob_file(short_path, chunks_dir):
+    return _write_full_digest_blob(slug_dir, full_digest, data)
+
   with open(short_path, 'rb') as fp:
-    if fp.read() == data:
+    existing = fp.read()
+  if existing == data:
+    return short_hash
+
+  # Reclaim stale/corrupt short-named blob (content does not belong at this name).
+  if content_hash(existing) != short_hash:
+    if _is_safe_blob_file(short_path, chunks_dir):
+      with open(short_path, 'wb') as fp:
+        fp.write(data)
       return short_hash
 
+  return _write_full_digest_blob(slug_dir, full_digest, data)
+
+def _write_full_digest_blob(slug_dir: str, full_digest: str, payload: bytes) -> str:
+  """Write payload under chunks/<full_digest>, refusing to follow symlinks."""
   full_path = chunk_file_path(slug_dir, full_digest)
+  if os.path.islink(full_path):
+    os.unlink(full_path)
   if not os.path.exists(full_path):
     with open(full_path, 'wb') as fp:
-      fp.write(data)
+      fp.write(payload)
   return full_digest
 
 def write_chunks(slug_dir: str, payloads: List[bytes]) -> List[str]:

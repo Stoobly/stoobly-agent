@@ -1,7 +1,14 @@
+import os
+import re
+
 import pytest
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.snapshot_cli import snapshot
+from stoobly_agent.app.models.factories.resource.local_db.helpers.body_ref import (
+  CONTENT_HASH_HEX_LEN,
+  content_hash,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import DELETE_ACTION
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
@@ -94,6 +101,52 @@ class TestRequestSnapshotUpdate:
     result = runner.invoke(snapshot, ['diff', '--request-key', recorded_request.key(), '--full'])
     assert result.exit_code == 0
     assert '~ Response body' not in result.output
+
+  def test_update_keeps_short_body_hashes_after_stale_blob(self, runner: CliRunner, recorded_request: Request):
+    """Update must reclaim stale bodies/<hash16> and keep the short hash scheme."""
+    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    assert snap.exit_code == 0
+
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    bodies_dir = os.path.join(request_snapshot.slug_dir, 'bodies')
+    assert os.path.isdir(bodies_dir)
+    for name in os.listdir(bodies_dir):
+      assert len(name) == CONTENT_HASH_HEX_LEN
+
+    new_body = b'updated-short-hash-body'
+    short = content_hash(new_body)
+    # Simulate in-place edit / corrupt blob at the short name update will need.
+    with open(os.path.join(bodies_dir, short), 'wb') as fp:
+      fp.write(b'stale-bytes-not-matching-hash')
+
+    current = Request.find(recorded_request.id)
+    assert current.response is not None
+    current.response.raw = (
+      b'HTTP/1.1 200\r\nContent-Type: text/plain\r\nContent-Length: '
+      + str(len(new_body)).encode()
+      + b'\r\n\r\n'
+      + new_body
+    )
+    current.response.save()
+
+    result = runner.invoke(snapshot, ['update', '--request-key', recorded_request.key()])
+    assert result.exit_code == 0
+    assert 'Updated 1 request(s)' in result.stdout
+
+    request_snapshot = RequestSnapshot.create(recorded_request.uuid)
+    bodies_dir = os.path.join(request_snapshot.slug_dir, 'bodies')
+    live = [n for n in os.listdir(bodies_dir) if os.path.isfile(os.path.join(bodies_dir, n))]
+    assert short in live
+    assert all(len(n) == CONTENT_HASH_HEX_LEN for n in live)
+    with open(os.path.join(bodies_dir, short), 'rb') as fp:
+      assert fp.read() == new_body
+
+    with open(request_snapshot.path) as fp:
+      yaml_text = fp.read()
+    body_refs = re.findall(r'/bodies/([0-9a-f]+)', yaml_text)
+    assert body_refs
+    assert all(len(h) == CONTENT_HASH_HEX_LEN for h in body_refs)
+    assert short in body_refs
 
   def test_update_emits_delete_when_resource_is_deleted(self, runner: CliRunner, recorded_request: Request):
     snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])

@@ -81,6 +81,17 @@ def _is_under_dir(path: str, parent: str) -> bool:
   real_parent = os.path.realpath(parent)
   return real_path == real_parent or real_path.startswith(real_parent + os.sep)
 
+def _is_safe_blob_file(path: str, kind_dir: str) -> bool:
+  """
+  True if path is a regular file under kind_dir (no symlink escape).
+
+  Rejects symlinks so open(..., 'wb') cannot follow a planted bodies/<hash>
+  link and write outside the blob directory.
+  """
+  if os.path.islink(path) or not os.path.isfile(path):
+    return False
+  return _is_under_dir(path, kind_dir)
+
 def resolve_body_path(slug_dir: str, ref: str) -> str:
   """
   Resolve a body ref to a path under slug_dir/bodies.
@@ -102,8 +113,13 @@ def write_body(slug_dir: str, body: bytes) -> str:
   """
   Write body bytes under bodies/<hash16>. Returns the hash used in the filename.
 
-  On truncated-hash collision (same short name, different bytes), falls back to
-  the full SHA-256 hex filename so content is never silently reused.
+  On truncated-hash collision (same short name, different bytes that themselves
+  hash to that short name), falls back to the full SHA-256 hex filename so
+  content is never silently reused.
+
+  If the short-named file exists but its bytes do not hash to that name
+  (stale/corrupt blob — e.g. in-place edit under bodies/), reclaim the short
+  path for the new payload so snapshot update keeps the short hash scheme.
   """
   payload = body or b''
   full_digest = full_content_hash(payload)
@@ -112,16 +128,39 @@ def write_body(slug_dir: str, body: bytes) -> str:
   os.makedirs(bodies_dir, exist_ok=True)
 
   short_path = body_file_path(slug_dir, short_hash)
+  if os.path.islink(short_path):
+    # Remove planted symlink under bodies/ (unlink does not follow) so we can
+    # create a regular blob file; do not open() which would follow the link.
+    os.unlink(short_path)
+
   if not os.path.exists(short_path):
     with open(short_path, 'wb') as fp:
       fp.write(payload)
     return short_hash
 
+  if not _is_safe_blob_file(short_path, bodies_dir):
+    return _write_full_digest_blob(slug_dir, full_digest, payload)
+
   with open(short_path, 'rb') as fp:
-    if fp.read() == payload:
+    existing = fp.read()
+  if existing == payload:
+    return short_hash
+
+  # Reclaim stale/corrupt short-named blob (content does not belong at this name).
+  if content_hash(existing) != short_hash:
+    # Re-check immediately before overwrite (TOCTOU / planted symlink).
+    if _is_safe_blob_file(short_path, bodies_dir):
+      with open(short_path, 'wb') as fp:
+        fp.write(payload)
       return short_hash
 
+  return _write_full_digest_blob(slug_dir, full_digest, payload)
+
+def _write_full_digest_blob(slug_dir: str, full_digest: str, payload: bytes) -> str:
+  """Write payload under bodies/<full_digest>, refusing to follow symlinks."""
   full_path = body_file_path(slug_dir, full_digest)
+  if os.path.islink(full_path):
+    os.unlink(full_path)
   if not os.path.exists(full_path):
     with open(full_path, 'wb') as fp:
       fp.write(payload)
