@@ -157,7 +157,7 @@ command:
     - name: 'yes'
       description: Proceed without confirmation.
   - name: persist
-    description: Persist snapshots that differ from the DB using 'handle_snapshot_persist' lifecycle hook.
+    description: Persist snapshots that differ from the DB using 'handle_before_snapshot_change' lifecycle hook.
     options:
     - name: lifecycle-hooks-path
       description: Path to lifecycle hooks script.

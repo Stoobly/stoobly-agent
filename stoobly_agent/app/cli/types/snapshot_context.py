@@ -7,7 +7,7 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import LogEvent
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import RequestSnapshot
 
-class SnapshotPersist():
+class SnapshotContext():
   _request: 'Request'
   _response: 'Response'
   _snapshot: RequestSnapshot

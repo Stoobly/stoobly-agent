@@ -20,14 +20,14 @@ from stoobly_agent.app.cli.snapshot.recency_service import (
   scenario_snapshot_file_mtime,
 )
 from stoobly_agent.app.cli.snapshot.update_request_snapshots_service import (
-  _apply_snapshot_persist_hook,
-  _build_snapshot_persists,
-  _commit_snapshot_persist,
-  _load_snapshot_persist_hook,
+  _apply_before_snapshot_change_hook,
+  _build_snapshot_contexts,
+  _commit_snapshot_context,
+  _load_before_snapshot_change_hook,
   _reexternalize_request_snapshot,
   _verify_request,
 )
-from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist
+from stoobly_agent.app.cli.types.snapshot_context import SnapshotContext
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   LogEvent,
@@ -61,9 +61,9 @@ def persist_snapshots(
   new history events.
   """
   log = Log()
-  snapshot_persist_hook = None
+  before_snapshot_change_hook = None
   if lifecycle_hooks_path:
-    snapshot_persist_hook = _load_snapshot_persist_hook(lifecycle_hooks_path)
+    before_snapshot_change_hook = _load_before_snapshot_change_hook(lifecycle_hooks_path)
 
   requests_persisted = 0
   scenarios_persisted = 0
@@ -74,7 +74,7 @@ def persist_snapshots(
       snapshot,
       event,
       log=log,
-      snapshot_persist_hook=snapshot_persist_hook,
+      before_snapshot_change_hook=before_snapshot_change_hook,
       no_verify=no_verify,
     ):
       requests_persisted += 1
@@ -85,7 +85,7 @@ def persist_snapshots(
       snapshot,
       event,
       log=log,
-      snapshot_persist_hook=snapshot_persist_hook,
+      before_snapshot_change_hook=before_snapshot_change_hook,
       no_verify=no_verify,
     ):
       scenarios_persisted += 1
@@ -111,7 +111,7 @@ def _persist_request_snapshot(
   event: LogEvent,
   *,
   log: Log,
-  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
+  before_snapshot_change_hook: Optional[Callable[[SnapshotContext], bool]],
   no_verify: bool,
 ) -> bool:
   # Capture recency before verify/hooks: those may rewrite files and bump mtime
@@ -123,13 +123,13 @@ def _persist_request_snapshot(
   if not no_verify:
     _verify_request(snapshot)
 
-  persists = _run_hooks([(snapshot, event)], snapshot_persist_hook)
-  snapshot_persist = persists.get(snapshot.uuid)
-  if not snapshot_persist or snapshot_persist.skip:
+  persists = _run_hooks([(snapshot, event)], before_snapshot_change_hook)
+  snapshot_context = persists.get(snapshot.uuid)
+  if not snapshot_context or snapshot_context.skip:
     return False
 
-  if snapshot_persist.dirty:
-    _commit_snapshot_persist(snapshot_persist)
+  if snapshot_context.dirty:
+    _commit_snapshot_context(snapshot_context)
 
   if not request_snapshot_has_diff(snapshot):
     return False
@@ -158,7 +158,7 @@ def _persist_scenario_snapshot(
   event: LogEvent,
   *,
   log: Log,
-  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
+  before_snapshot_change_hook: Optional[Callable[[SnapshotContext], bool]],
   no_verify: bool,
 ) -> bool:
   # Capture recency before verify/hooks rewrite embeds / member files.
@@ -182,14 +182,14 @@ def _persist_scenario_snapshot(
     scenario_snapshot.update_request_entries(updated_embeds)
     updated_embeds = {}
 
-  persists = _run_hooks(request_snapshots, snapshot_persist_hook)
+  persists = _run_hooks(request_snapshots, before_snapshot_change_hook)
 
-  for snapshot_persist in persists.values():
-    if snapshot_persist.skip:
+  for snapshot_context in persists.values():
+    if snapshot_context.skip:
       continue
-    if snapshot_persist.dirty:
-      if _commit_snapshot_persist(snapshot_persist):
-        snap = snapshot_persist.snapshot
+    if snapshot_context.dirty:
+      if _commit_snapshot_context(snapshot_context):
+        snap = snapshot_context.snapshot
         if getattr(snap, '_entry', None) is not None:
           updated_embeds[snap.uuid] = snap._entry
 
@@ -231,11 +231,11 @@ def _persist_scenario_snapshot(
 
 def _run_hooks(
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]],
-  snapshot_persist_hook: Optional[Callable[[SnapshotPersist], bool]],
-) -> Dict[str, SnapshotPersist]:
-  if not snapshot_persist_hook:
-    return _build_snapshot_persists(request_snapshots)
-  return _apply_snapshot_persist_hook(request_snapshots, snapshot_persist_hook)
+  before_snapshot_change_hook: Optional[Callable[[SnapshotContext], bool]],
+) -> Dict[str, SnapshotContext]:
+  if not before_snapshot_change_hook:
+    return _build_snapshot_contexts(request_snapshots)
+  return _apply_before_snapshot_change_hook(request_snapshots, before_snapshot_change_hook)
 
 
 __all__ = [

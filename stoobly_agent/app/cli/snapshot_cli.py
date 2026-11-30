@@ -220,7 +220,7 @@ def prune(**kwargs):
     __abort_with_error(e)
 
 @snapshot.command(
-  help="Persist snapshots that differ from the DB using 'handle_snapshot_persist' lifecycle hook.",
+  help="Persist snapshots that differ from the DB using 'handle_before_snapshot_change' lifecycle hook.",
 )
 @click.option('--no-verify', is_flag=True, default=False)
 @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
