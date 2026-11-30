@@ -214,6 +214,27 @@ class TestHeaderRef:
       with open(os.path.join(headers_dir_path(slug_dir), short), 'rb') as fp:
         assert fp.read() == payload_a
 
+  def test_write_headers_replaces_planted_symlink_without_following(self):
+    with tempfile.TemporaryDirectory() as root:
+      slug_dir = os.path.join(root, 'GET-api')
+      headers = headers_dir_path(slug_dir)
+      os.makedirs(headers)
+      outside = os.path.join(root, 'outside-secret')
+      with open(outside, 'wb') as fp:
+        fp.write(b'secret-before')
+
+      payload = b'User-Agent: safe'
+      short = content_hash(payload)
+      os.symlink(outside, os.path.join(headers, short))
+
+      hash_value = write_headers(slug_dir, payload)
+      assert hash_value == short
+      assert not os.path.islink(os.path.join(headers, short))
+      with open(os.path.join(headers, short), 'rb') as fp:
+        assert fp.read() == payload
+      with open(outside, 'rb') as fp:
+        assert fp.read() == b'secret-before'
+
   def test_reconstitute_restores_header_values(self):
     joined = _joined(
       b'Host: example.com\r\nUser-Agent: ua\r\nAccept: text/html\r\nOrigin: https://ex.com\r\n',

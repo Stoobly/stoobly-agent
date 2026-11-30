@@ -6,10 +6,13 @@ import pytest
 
 from stoobly_agent.app.models.factories.resource.local_db.helpers.chunk_ref import (
   content_hash,
+  full_content_hash,
   is_chunk_ref,
   normalize_chunk_ref,
+  read_chunk,
   read_chunks,
   relative_chunk_ref,
+  write_chunk,
   write_chunks,
 )
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
@@ -69,5 +72,79 @@ class TestChunkRef:
       refs_b = write_chunks(slug_dir, [b'same\n\n'])
       assert refs_a == refs_b
       assert os.listdir(os.path.join(slug_dir, 'chunks')) == [content_hash(b'same\n\n')]
+    finally:
+      shutil.rmtree(tmp, ignore_errors=True)
+
+  def test_write_chunk_reclaims_stale_short_named_blob(self):
+    tmp = tempfile.mkdtemp()
+    try:
+      slug_dir = os.path.join(tmp, 'GET-sse')
+      chunks = os.path.join(slug_dir, 'chunks')
+      os.makedirs(chunks)
+      payload = b'data: reclaim\n\n'
+      short = content_hash(payload)
+      with open(os.path.join(chunks, short), 'wb') as fp:
+        fp.write(b'planted-different-bytes')
+      assert content_hash(b'planted-different-bytes') != short
+
+      hash_value = write_chunk(slug_dir, payload)
+      assert hash_value == short
+      assert len(hash_value) == 16
+      assert read_chunk(slug_dir, relative_chunk_ref('GET-sse', hash_value)) == payload
+      assert os.listdir(chunks) == [short]
+    finally:
+      shutil.rmtree(tmp, ignore_errors=True)
+
+  def test_write_chunk_truncated_collision_falls_back_to_full_digest(self, monkeypatch):
+    tmp = tempfile.mkdtemp()
+    try:
+      slug_dir = os.path.join(tmp, 'GET-sse')
+      os.makedirs(slug_dir)
+      payload_a = b'data: a\n\n'
+      payload_b = b'data: b\n\n'
+      short = content_hash(payload_a)
+      assert write_chunk(slug_dir, payload_a) == short
+
+      real_full = full_content_hash
+      colliding_full = short + ('b' * 48)
+
+      def fake_full(payload):
+        if payload == payload_b:
+          return colliding_full
+        return real_full(payload)
+
+      monkeypatch.setattr(
+        'stoobly_agent.app.models.factories.resource.local_db.helpers.chunk_ref.full_content_hash',
+        fake_full,
+      )
+
+      hash_value = write_chunk(slug_dir, payload_b)
+      assert hash_value == colliding_full
+      assert len(hash_value) == 64
+      assert read_chunk(slug_dir, relative_chunk_ref('GET-sse', hash_value)) == payload_b
+    finally:
+      shutil.rmtree(tmp, ignore_errors=True)
+
+  def test_write_chunk_replaces_planted_symlink_without_following(self):
+    tmp = tempfile.mkdtemp()
+    try:
+      slug_dir = os.path.join(tmp, 'GET-sse')
+      chunks = os.path.join(slug_dir, 'chunks')
+      os.makedirs(chunks)
+      outside = os.path.join(tmp, 'outside-secret')
+      with open(outside, 'wb') as fp:
+        fp.write(b'secret-before')
+
+      payload = b'data: safe\n\n'
+      short = content_hash(payload)
+      os.symlink(outside, os.path.join(chunks, short))
+
+      hash_value = write_chunk(slug_dir, payload)
+      assert hash_value == short
+      assert not os.path.islink(os.path.join(chunks, short))
+      with open(os.path.join(chunks, short), 'rb') as fp:
+        assert fp.read() == payload
+      with open(outside, 'rb') as fp:
+        assert fp.read() == b'secret-before'
     finally:
       shutil.rmtree(tmp, ignore_errors=True)

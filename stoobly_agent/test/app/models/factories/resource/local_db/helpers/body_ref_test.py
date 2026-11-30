@@ -137,6 +137,30 @@ class TestBodyRef:
       with open(os.path.join(bodies_dir_path(slug_dir), short), 'rb') as fp:
         assert fp.read() == body_a
 
+  def test_write_body_replaces_planted_symlink_without_following(self):
+    """Reclaim/create must not follow a planted bodies/<hash> symlink."""
+    with tempfile.TemporaryDirectory() as root:
+      slug_dir = os.path.join(root, 'GET-api')
+      bodies = bodies_dir_path(slug_dir)
+      os.makedirs(bodies)
+      outside = os.path.join(root, 'outside-secret')
+      with open(outside, 'wb') as fp:
+        fp.write(b'secret-before')
+
+      body = b'safe-body-payload'
+      short = content_hash(body)
+      os.symlink(outside, os.path.join(bodies, short))
+
+      hash_value = write_body(slug_dir, body)
+      assert hash_value == short
+      assert not os.path.islink(os.path.join(bodies, short))
+      assert os.path.isfile(os.path.join(bodies, short))
+      with open(os.path.join(bodies, short), 'rb') as fp:
+        assert fp.read() == body
+      # Outside target must remain untouched
+      with open(outside, 'rb') as fp:
+        assert fp.read() == b'secret-before'
+
   def test_relative_body_ref_is_context_relative(self):
     assert relative_body_ref('GET-api', 'abc') == (
       f'{DATA_DIR_NAME}/snapshots/requests/GET-api/bodies/abc'

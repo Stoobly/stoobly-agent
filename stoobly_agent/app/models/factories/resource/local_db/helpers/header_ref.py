@@ -124,6 +124,17 @@ def _is_under_dir(path: str, parent: str) -> bool:
   real_parent = os.path.realpath(parent)
   return real_path == real_parent or real_path.startswith(real_parent + os.sep)
 
+def _is_safe_blob_file(path: str, kind_dir: str) -> bool:
+  """
+  True if path is a regular file under kind_dir (no symlink escape).
+
+  Rejects symlinks so open(..., 'wb') cannot follow a planted headers/<hash>
+  link and write outside the blob directory.
+  """
+  if os.path.islink(path) or not os.path.isfile(path):
+    return False
+  return _is_under_dir(path, kind_dir)
+
 def resolve_header_path(slug_dir: str, ref: str) -> str:
   """
   Resolve a header ref to a path under slug_dir/headers.
@@ -160,10 +171,17 @@ def write_headers(slug_dir: str, payload: bytes) -> str:
   os.makedirs(headers_dir, exist_ok=True)
 
   short_path = header_file_path(slug_dir, short_hash)
+  if os.path.islink(short_path):
+    # Remove planted symlink under headers/ (unlink does not follow).
+    os.unlink(short_path)
+
   if not os.path.exists(short_path):
     with open(short_path, 'wb') as fp:
       fp.write(data)
     return short_hash
+
+  if not _is_safe_blob_file(short_path, headers_dir):
+    return _write_full_digest_blob(slug_dir, full_digest, data)
 
   with open(short_path, 'rb') as fp:
     existing = fp.read()
@@ -172,14 +190,21 @@ def write_headers(slug_dir: str, payload: bytes) -> str:
 
   # Reclaim stale/corrupt short-named blob (content does not belong at this name).
   if content_hash(existing) != short_hash:
-    with open(short_path, 'wb') as fp:
-      fp.write(data)
-    return short_hash
+    if _is_safe_blob_file(short_path, headers_dir):
+      with open(short_path, 'wb') as fp:
+        fp.write(data)
+      return short_hash
 
+  return _write_full_digest_blob(slug_dir, full_digest, data)
+
+def _write_full_digest_blob(slug_dir: str, full_digest: str, payload: bytes) -> str:
+  """Write payload under headers/<full_digest>, refusing to follow symlinks."""
   full_path = header_file_path(slug_dir, full_digest)
+  if os.path.islink(full_path):
+    os.unlink(full_path)
   if not os.path.exists(full_path):
     with open(full_path, 'wb') as fp:
-      fp.write(data)
+      fp.write(payload)
   return full_digest
 
 def read_headers(slug_dir: str, ref: str) -> bytes:
