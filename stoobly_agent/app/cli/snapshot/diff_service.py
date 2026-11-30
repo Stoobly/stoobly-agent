@@ -5,8 +5,10 @@ from typing import Optional, Sequence
 
 from stoobly_agent.app.cli.helpers.diff_request_print import print_request_diff
 from stoobly_agent.app.cli.helpers.diff_scenario_print import print_scenario_diff
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
@@ -32,7 +34,8 @@ def diff_snapshots(
   Print content diffs for request and/or scenario snapshots vs the DB.
 
   With keys: diff those resources (strict errors).
-  With neither key type: walk standalone request snapshots, then scenario metadata.
+  With neither key type: walk standalone request snapshots (when enabled), then
+  scenario metadata.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
@@ -51,6 +54,15 @@ def diff_snapshots(
 
 
 def _diff_keyed(request_keys: Sequence[str], scenario_keys: Sequence[str], *, full: bool):
+  if request_keys and not snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    print(
+      'Error: Diffing standalone requests is disabled. '
+      'Use --scenario-key for scenario members, or enable '
+      'INCLUDE_STANDALONE_REQUESTS.',
+      file=sys.stderr,
+    )
+    sys.exit(1)
+
   emitted = False
   for key in request_keys:
     if _diff_request_keyed(key, full=full):
@@ -130,7 +142,10 @@ def _diff_all(*, full: bool):
     ):
       emitted = True
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  else:
+    iter_scenario_snapshots(_on_scenario, log=log)
 
 
 __all__ = [

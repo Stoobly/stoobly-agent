@@ -8,12 +8,22 @@ import click
 from filelock import FileLock, Timeout
 
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot.apply_service import (
+  APPLY_LOCK_TIMEOUT_MESSAGE,
+  snapshot_apply_lock,
+)
+from stoobly_agent.app.models.adapters.joined_request_adapter import JoinedRequestAdapter
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   PUT_ACTION,
   REQUEST_RESOURCE,
   SCENARIO_RESOURCE,
 )
+from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+  MalformedRequestSnapshotError,
+  RequestSnapshot,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.app.models.request_model import RequestModel
 from stoobly_agent.app.models.scenario_model import ScenarioModel
@@ -36,6 +46,9 @@ def reset_snapshots(
 
   With keys: reset those resources (no confirmation).
   With neither key type: reset all latest PUT snapshot targets (confirm unless yes).
+
+  Holds both the reset lock and the apply lock: reset writes to the DB just like
+  `snapshot apply`, so the two must not run at the same time.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
@@ -53,10 +66,15 @@ def reset_snapshots(
 
   try:
     with lock:
-      if request_keys or scenario_keys:
-        _reset_keyed(request_keys, scenario_keys, force=force)
-      else:
-        _reset_bulk(force=force, hard=hard, yes=yes)
+      try:
+        with snapshot_apply_lock(lock_timeout):
+          if request_keys or scenario_keys:
+            _reset_keyed(request_keys, scenario_keys, force=force)
+          else:
+            _reset_bulk(force=force, hard=hard, yes=yes)
+      except Timeout:
+        print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
+        sys.exit(1)
   except Timeout:
     print(
       "Error: Another snapshot reset command is already running. Please wait for it to complete.",
@@ -121,6 +139,11 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
     elif event.resource == SCENARIO_RESOURCE:
       scenario_ids.add(event.resource_id)
 
+  if hard:
+    # --hard deletes first; make sure every snapshot can be restored so a broken
+    # snapshot cannot leave the DB wiped.
+    _abort_if_unrestorable(request_ids, scenario_ids)
+
   if not yes:
     total = len(request_ids) + len(scenario_ids)
     message = (
@@ -179,6 +202,66 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
       file=sys.stderr,
     )
     sys.exit(1)
+
+
+def _abort_if_unrestorable(request_ids, scenario_ids):
+  problems = _unrestorable_snapshots(request_ids, scenario_ids)
+  if not problems:
+    return
+
+  for problem in problems:
+    print(f"Error: {problem}", file=sys.stderr)
+  print(
+    f"Error: Cannot reset --hard: {len(problems)} snapshot(s) cannot be restored. "
+    "Nothing was deleted.",
+    file=sys.stderr,
+  )
+  sys.exit(1)
+
+
+def _unrestorable_snapshots(request_ids, scenario_ids):
+  """Describe snapshots `snapshot apply` would reject, mirroring Apply's checks."""
+  problems = []
+
+  for uuid in sorted(request_ids):
+    snapshot = RequestSnapshot.create(uuid)
+    problem = _raw_request_problem(snapshot)
+    if problem:
+      problems.append(f"request {uuid}: {problem}")
+
+  for uuid in sorted(scenario_ids):
+    snapshot = ScenarioSnapshot.create(uuid)
+    if not snapshot.metadata:
+      problems.append(f"scenario {uuid}: snapshot not found")
+      continue
+
+    try:
+      members = snapshot.request_snapshots
+    except MalformedRequestSnapshotError as e:
+      problems.append(f"scenario {uuid}: {e}")
+      continue
+
+    for member in members:
+      problem = _raw_request_problem(member, require_joined=True)
+      if problem:
+        problems.append(f"scenario {uuid}, request {member.uuid}: {problem}")
+
+  return problems
+
+
+def _raw_request_problem(snapshot: RequestSnapshot, require_joined: bool = False):
+  try:
+    raw_request = snapshot.request
+  except MalformedRequestSnapshotError as e:
+    return str(e)
+
+  if not raw_request:
+    return 'snapshot not found'
+
+  if require_joined and len(JoinedRequestAdapter.raw_request_split(raw_request)) != 2:
+    return 'contains an invalid request'
+
+  return None
 
 
 def _hard_delete_all(force: bool):

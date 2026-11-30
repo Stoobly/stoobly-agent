@@ -1,8 +1,7 @@
 import click
-import os
 import sys
 
-from filelock import FileLock, Timeout
+from filelock import Timeout
 
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
@@ -25,7 +24,11 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys import RequestKey, ScenarioKey
 
 from .helpers.print_service import print_snapshots, select_print_options
-from .snapshot.apply_service import apply_pending_snapshots
+from .snapshot.apply_service import (
+  APPLY_LOCK_TIMEOUT_MESSAGE,
+  apply_pending_snapshots,
+  snapshot_apply_lock,
+)
 from .snapshot.create_service import create_snapshots
 from .snapshot.diff_service import diff_snapshots
 from .snapshot.iter_service import (
@@ -76,9 +79,8 @@ def list(**kwargs):
     print_snapshots(rows, **print_options)
 
 @snapshot.command(
-  help="Create request and scenario snapshots (PUT). Omit keys to snapshot all without an existing snapshot.",
+  help="Create scenario snapshots (PUT), and standalone request snapshots when enabled. Omit --scenario-key to snapshot all without an existing snapshot. Scenario members are snapshotted with their scenario.",
 )
-@click.option('--request-key', multiple=True, help='Request key to snapshot.')
 @click.option('--scenario-key', multiple=True, help='Scenario key to snapshot.')
 @click.option('--decode', is_flag=True, default=False, help='Decode response bodies when writing.')
 @click.option('--lifecycle-hooks-path', help='Path to lifecycle hooks script.')
@@ -86,7 +88,6 @@ def list(**kwargs):
 def create(**kwargs):
   try:
     create_snapshots(
-      request_keys=kwargs.get('request_key') or (),
       scenario_keys=kwargs.get('scenario_key') or (),
       decode=kwargs.get('decode', False),
       lifecycle_hooks_path=kwargs.get('lifecycle_hooks_path'),
@@ -149,9 +150,7 @@ def diff(**kwargs):
 def apply(**kwargs):
   try:
     if kwargs.get('uuid'):
-      data_dir: DataDir = DataDir.instance()
-      lock_file_path = os.path.join(data_dir.tmp_dir_path, '.snapshot-apply.lock')
-      lock = FileLock(lock_file_path, timeout=kwargs.get('lock_timeout', 60))
+      lock = snapshot_apply_lock(kwargs.get('lock_timeout', 60))
       with lock:
         apply_helper = Apply(force=kwargs['force']).with_logger(print)
         completed = apply_helper.single(kwargs['uuid'])
@@ -167,7 +166,7 @@ def apply(**kwargs):
   except (MalformedLogEventError, MalformedRequestSnapshotError) as e:
     __abort_with_error(e)
   except Timeout:
-    print("Error: Another snapshot apply command is already running. Please wait for it to complete.", file=sys.stderr)
+    print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
     sys.exit(1)
 
 @snapshot.command(

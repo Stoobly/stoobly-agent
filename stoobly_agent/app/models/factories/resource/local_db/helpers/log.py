@@ -81,7 +81,9 @@ class Log():
   @property
   def processed_events(self) -> List[LogEvent]:
     """
-    Collapsed events at or before the version diverge point (already applied).
+    Collapsed events that have already been applied: everything before the
+    version diverge point, plus later events whose uuid is recorded in the
+    version file (e.g. applied out of order via `apply <uuid>`).
     """
     events = self.events
     if not events:
@@ -90,7 +92,12 @@ class Log():
     version = self.version.strip()
     version_uuids = version.split(EVENT_DELIMITTER) if version else []
     diverge = self.__diverge_point(events, version_uuids)
-    return self.collapse(events[0:diverge])
+    applied_out_of_order = set(version_uuids[diverge:])
+
+    processed = events[0:diverge] + [
+      event for event in events[diverge:] if event.uuid in applied_out_of_order
+    ]
+    return self.collapse(processed)
 
   @property
   def unprocessed_events(self) -> List[LogEvent]:

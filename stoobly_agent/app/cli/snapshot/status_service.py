@@ -11,8 +11,10 @@ from stoobly_agent.app.cli.snapshot.bulk_service import (
   unsnapshotted_requests,
   unsnapshotted_scenarios,
 )
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
@@ -70,15 +72,19 @@ def status_snapshots(log: Optional[Log] = None) -> Dict[str, List[dict]]:
     if entry:
       differs.append(entry)
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  else:
+    iter_scenario_snapshots(_on_scenario, log=log)
 
   unsnapshotted: List[dict] = []
-  for request in unsnapshotted_requests(log):
-    unsnapshotted.append({
-      'resource': REQUEST_RESOURCE,
-      'locator': _request_locator_from_orm(request),
-      'key': request.key(),
-    })
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    for request in unsnapshotted_requests(log):
+      unsnapshotted.append({
+        'resource': REQUEST_RESOURCE,
+        'locator': _request_locator_from_orm(request),
+        'key': request.key(),
+      })
   for scenario in unsnapshotted_scenarios(log):
     unsnapshotted.append({
       'resource': SCENARIO_RESOURCE,
@@ -155,7 +161,7 @@ def _differ_for_request(snapshot: RequestSnapshot, log: Optional[Log] = None) ->
       'pending': False,
     }
   if request_snapshot_has_diff(snapshot):
-    source = request_snapshot_diff_source(snapshot, resource, log=log)
+    source = request_snapshot_diff_source(snapshot, resource)
     return {
       'kind': KIND_OUTDATED,
       'resource': REQUEST_RESOURCE,
@@ -185,7 +191,7 @@ def _differ_for_scenario(snapshot: ScenarioSnapshot, log: Optional[Log] = None) 
       'pending': False,
     }
   if scenario_snapshot_has_diff(snapshot):
-    source = scenario_snapshot_diff_source(snapshot, resource, log=log)
+    source = scenario_snapshot_diff_source(snapshot, resource)
     return {
       'kind': KIND_OUTDATED,
       'resource': SCENARIO_RESOURCE,

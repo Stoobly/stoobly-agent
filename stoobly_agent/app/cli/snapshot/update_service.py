@@ -223,7 +223,7 @@ def _sync_request(
   if not request_snapshot_has_diff(snapshot):
     return False
   # Only refresh from DB when the DB change is more recent than the snapshot file.
-  if request_snapshot_diff_source(snapshot, resource, log=log) == SOURCE_FILE:
+  if request_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
     return False
   _refresh_request(resource, write_kwargs, ensure_format=ensure_format)
   return True
@@ -244,7 +244,7 @@ def _sync_scenario(
   if not scenario_snapshot_has_diff(snapshot):
     return False
   # Only refresh from DB when the DB change is more recent than the snapshot file.
-  if scenario_snapshot_diff_source(snapshot, resource, log=log) == SOURCE_FILE:
+  if scenario_snapshot_diff_source(snapshot, resource) == SOURCE_FILE:
     return False
   _refresh_scenario(resource, write_kwargs, ensure_format=ensure_format)
   return True

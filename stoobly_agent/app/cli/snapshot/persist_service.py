@@ -118,7 +118,7 @@ def _persist_request_snapshot(
   # without representing a user file edit.
   pre_source = None
   if request_snapshot_has_diff(snapshot):
-    pre_source = request_snapshot_diff_source(snapshot, log=log)
+    pre_source = request_snapshot_diff_source(snapshot)
 
   if not no_verify:
     _verify_request(snapshot)
@@ -137,7 +137,7 @@ def _persist_request_snapshot(
   # Hooks may introduce the first diff (pre_source unset); live SOURCE_FILE counts.
   if pre_source == SOURCE_DB:
     return False
-  live_source = request_snapshot_diff_source(snapshot, log=log)
+  live_source = request_snapshot_diff_source(snapshot)
   if live_source == SOURCE_DB:
     return False
   if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:
@@ -164,7 +164,7 @@ def _persist_scenario_snapshot(
   # Capture recency before verify/hooks rewrite embeds / member files.
   pre_source = None
   if scenario_snapshot_has_diff(scenario_snapshot):
-    pre_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
+    pre_source = scenario_snapshot_diff_source(scenario_snapshot)
 
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
   updated_embeds: Dict = {}
@@ -200,7 +200,7 @@ def _persist_scenario_snapshot(
     return False
   if pre_source == SOURCE_DB:
     return False
-  live_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
+  live_source = scenario_snapshot_diff_source(scenario_snapshot)
   if live_source == SOURCE_DB:
     return False
   if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:
