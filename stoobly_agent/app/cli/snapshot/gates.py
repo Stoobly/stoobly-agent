@@ -14,6 +14,8 @@ from typing import Sequence
 # - `snapshot status` (differs + unsnapshotted)
 # - `snapshot diff` / `update` / `reset` / `persist` (bulk)
 # - `--request-key` on `diff` / `update` / `reset` / `copy`
+# Exception: `snapshot reset --hard` still restores standalone request snapshots
+# after wiping the DB, so gated-off IDs are not permanently deleted.
 # Scenario create/status/diff/update/reset/copy is unchanged; scenario members
 # stay under their scenario.
 INCLUDE_STANDALONE_REQUESTS = False

@@ -170,6 +170,47 @@ class TestSnapshotResetHard():
     assert restored is not None
     assert len(restored.requests) == 2
 
+
+
+class TestSnapshotResetHardWithStandaloneGateOff():
+  """--hard must restore standalone request snapshots even when the gate is off."""
+
+  @pytest.fixture(autouse=True)
+  def _isolate(self):
+    return reset()
+
+  def test_it_restores_standalone_request_snapshots_when_gate_off(self, runner: CliRunner):
+    import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+    previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+    try:
+      # Create a standalone request snapshot while the gate is on.
+      snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+      record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
+      assert record_result.exit_code == 0
+      snapshotted_request = Request.last()
+      snapshotted_uuid = snapshotted_request.uuid
+      create_result = runner.invoke(snapshot, ['create'])
+      assert create_result.exit_code == 0
+
+      # Local-only request that should be wiped by --hard.
+      local_result = runner.invoke(record, [NON_DETERMINISTIC_GET_REQUEST_URL])
+      assert local_result.exit_code == 0
+      local_uuid = Request.last().uuid
+      assert local_uuid != snapshotted_uuid
+
+      # Production default: gate off. Soft reset omits standalone requests, but
+      # --hard still restores them after wiping the DB.
+      snapshot_gates.INCLUDE_STANDALONE_REQUESTS = False
+      result = runner.invoke(snapshot, ['reset', '--hard', '--yes'])
+      assert result.exit_code == 0, result.output
+
+      assert Request.find_by(uuid=local_uuid) is None
+      restored = Request.find_by(uuid=snapshotted_uuid)
+      assert restored is not None
+    finally:
+      snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
 class TestSnapshotResetRequestKey():
   @pytest.fixture(scope='class')
   @classmethod

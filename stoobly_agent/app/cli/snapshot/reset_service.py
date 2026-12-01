@@ -2,7 +2,7 @@
 
 import os
 import sys
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Set, Tuple
 
 import click
 from filelock import FileLock, Timeout
@@ -48,8 +48,9 @@ def reset_snapshots(
   With keys: reset those resources (no confirmation).
   With neither key type: reset all latest PUT snapshot targets (confirm unless yes).
 
-  Holds both the reset lock and the apply lock: reset writes to the DB just like
-  `snapshot apply`, so the two must not run at the same time.
+  Holds the reset lock for the whole command. The shared apply lock is acquired
+  only around DB-mutating work so interactive confirmation does not block
+  concurrent `snapshot apply`.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
@@ -68,20 +69,24 @@ def reset_snapshots(
 
   try:
     with lock:
-      try:
-        with snapshot_apply_lock(lock_timeout):
-          if request_keys or scenario_keys:
-            _reset_keyed(request_keys, scenario_keys, force=force)
-          else:
-            _reset_bulk(force=force, hard=hard, yes=yes)
-      except Timeout:
-        print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
-        sys.exit(1)
+      if request_keys or scenario_keys:
+        _with_apply_lock(lock_timeout, lambda: _reset_keyed(request_keys, scenario_keys, force=force))
+      else:
+        _reset_bulk(force=force, hard=hard, yes=yes, lock_timeout=lock_timeout)
   except Timeout:
     print(
       "Error: Another snapshot reset command is already running. Please wait for it to complete.",
       file=sys.stderr,
     )
+    sys.exit(1)
+
+
+def _with_apply_lock(lock_timeout: int, action):
+  try:
+    with snapshot_apply_lock(lock_timeout):
+      return action()
+  except Timeout:
+    print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
     sys.exit(1)
 
 
@@ -126,21 +131,33 @@ def _reset_keyed(request_keys: Sequence[str], scenario_keys: Sequence[str], *, f
     sys.exit(1)
 
 
-def _reset_bulk(*, force: bool, hard: bool, yes: bool):
-  log = Log()
-  apply_service = Apply(force=force).with_logger(print)
+def _collect_bulk_targets(*, hard: bool) -> Tuple[Set[str], Set[str]]:
+  """
+  Latest PUT snapshot targets for a bulk reset.
 
+  Standalone request snapshots are omitted while INCLUDE_STANDALONE_REQUESTS is
+  False, except for --hard: hard delete wipes every request, so those IDs must
+  stay in the restore set to avoid permanent data loss.
+  """
+  log = Log()
   request_ids = set()
   scenario_ids = set()
+  include_standalone = hard or snapshot_gates.INCLUDE_STANDALONE_REQUESTS
 
   for event in log.target_events:
     if event.action != PUT_ACTION:
       continue
     if event.resource == REQUEST_RESOURCE:
-      if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+      if include_standalone:
         request_ids.add(event.resource_id)
     elif event.resource == SCENARIO_RESOURCE:
       scenario_ids.add(event.resource_id)
+
+  return request_ids, scenario_ids
+
+
+def _reset_bulk(*, force: bool, hard: bool, yes: bool, lock_timeout: int):
+  request_ids, scenario_ids = _collect_bulk_targets(hard=hard)
 
   if hard:
     # --hard deletes first; make sure every snapshot can be restored so a broken
@@ -160,6 +177,21 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
       print("Aborted.")
       return
 
+  _with_apply_lock(
+    lock_timeout,
+    lambda: _execute_bulk_reset(
+      request_ids,
+      scenario_ids,
+      force=force,
+      hard=hard,
+    ),
+  )
+
+
+def _execute_bulk_reset(request_ids: Set[str], scenario_ids: Set[str], *, force: bool, hard: bool):
+  apply_service = Apply(force=force).with_logger(print)
+  log = Log()
+
   if hard:
     _hard_delete_all(force=True)
 
@@ -173,10 +205,8 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
       continue
 
     if event.resource == REQUEST_RESOURCE:
-      if not snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
-        continue
       uuid = event.resource_id
-      if uuid in processed_requests:
+      if uuid not in request_ids or uuid in processed_requests:
         continue
       processed_requests.add(uuid)
 
@@ -189,7 +219,7 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
           print(f"Error: {apply_service.last_error}", file=sys.stderr)
     elif event.resource == SCENARIO_RESOURCE:
       uuid = event.resource_id
-      if uuid in processed_scenarios:
+      if uuid not in scenario_ids or uuid in processed_scenarios:
         continue
       processed_scenarios.add(uuid)
 
