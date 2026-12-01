@@ -21,8 +21,6 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   HISTORY_TIMESTAMP_SCALE,
   PUT_ACTION,
-  REQUEST_RESOURCE,
-  SCENARIO_RESOURCE,
 )
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
@@ -44,7 +42,6 @@ TimestampLike = Union[str, int, float, datetime]
 def request_snapshot_diff_source(
   snapshot: RequestSnapshot,
   resource: Optional[Request] = None,
-  log: Optional[Log] = None,
 ) -> Optional[str]:
   """
   Which side is more recent for a request snapshot that differs from the DB.
@@ -52,9 +49,12 @@ def request_snapshot_diff_source(
   Returns SOURCE_DB, SOURCE_FILE, or None when times are missing or equal.
   Missing ORM resource (deleted) is treated as SOURCE_DB (update emits DELETE).
 
-  When a pending (unprocessed) PUT exists and the DB changed since the last
-  applied PUT, prefer SOURCE_DB: persist/verify may have bumped file mtimes
-  without representing a real file-side win over the newer DB state.
+  This is a plain file-vs-DB comparison. A pending (unprocessed) PUT is not
+  special-cased: after `apply` the DB updated_at is always newer than the last
+  applied PUT, so treating "DB changed since the last applied PUT" as a DB win
+  would misclassify a persisted-but-unapplied file edit as stale and let
+  `update` overwrite it. Persist/verify avoid spurious file-side wins by
+  capturing recency before they rewrite files and by restoring mtimes.
   """
   resource = resource if resource is not None else snapshot.find_resource()
   if resource is None:
@@ -62,19 +62,12 @@ def request_snapshot_diff_source(
 
   db_mtime = request_resource_updated_at_ts(resource)
   file_mtime = request_snapshot_file_mtime(snapshot)
-  pending = _pending_put_overrides_file(
-    log, REQUEST_RESOURCE, snapshot.uuid, db_mtime, file_mtime
-  )
-  if pending is not None:
-    return pending
-
   return _compare_recency(file_mtime, db_mtime)
 
 
 def scenario_snapshot_diff_source(
   snapshot: ScenarioSnapshot,
   resource: Optional[Scenario] = None,
-  log: Optional[Log] = None,
 ) -> Optional[str]:
   """
   Which side is more recent for a scenario snapshot that differs from the DB.
@@ -82,7 +75,7 @@ def scenario_snapshot_diff_source(
   Returns SOURCE_DB, SOURCE_FILE, or None when times are missing or equal.
   Missing ORM resource (deleted) is treated as SOURCE_DB (update emits DELETE).
 
-  Same pending-PUT override as request_snapshot_diff_source.
+  Same plain comparison as request_snapshot_diff_source.
   """
   resource = resource if resource is not None else snapshot.find_resource()
   if resource is None:
@@ -90,12 +83,6 @@ def scenario_snapshot_diff_source(
 
   db_mtime = scenario_resource_updated_at_ts(resource)
   file_mtime = scenario_snapshot_file_mtime(snapshot)
-  pending = _pending_put_overrides_file(
-    log, SCENARIO_RESOURCE, snapshot.uuid, db_mtime, file_mtime
-  )
-  if pending is not None:
-    return pending
-
   return _compare_recency(file_mtime, db_mtime)
 
 
@@ -180,56 +167,6 @@ def pending_put_covers_files(
     return True
   # File edits after the pending PUT must have a strictly newer mtime.
   return file_mtime <= event_ts
-
-
-def _pending_put_overrides_file(
-  log: Optional[Log],
-  resource: str,
-  resource_id: str,
-  db_mtime: Optional[float],
-  file_mtime: Optional[float] = None,
-) -> Optional[str]:
-  """
-  If an unprocessed PUT exists and DB changed since the last applied PUT,
-  treat verify/persist mtime bumps as stale relative to the DB → SOURCE_DB.
-
-  Real file edits after the pending PUT (file_mtime > pending PUT time) must
-  still win so status tips persist.
-  """
-  if db_mtime is None:
-    return None
-  if log is None:
-    log = Log()
-
-  unprocessed_ts = unprocessed_put_created_at_ts(log, resource, resource_id)
-  if unprocessed_ts is None:
-    return None
-
-  # Body/yaml edits after the pending PUT are intentional file-side changes.
-  if file_mtime is not None and file_mtime > unprocessed_ts:
-    return None
-
-  processed_ts = _last_processed_put_ts(log, resource, resource_id)
-  if processed_ts is not None and db_mtime > processed_ts:
-    return SOURCE_DB
-  return None
-
-
-def _last_processed_put_ts(
-  log: Log,
-  resource: str,
-  resource_id: str,
-) -> Optional[float]:
-  last: Optional[float] = None
-  for event in log.processed_events:
-    if event.action != PUT_ACTION:
-      continue
-    if event.resource != resource or event.resource_id != resource_id:
-      continue
-    if event.created_at is None:
-      continue
-    last = event.created_at / float(HISTORY_TIMESTAMP_SCALE)
-  return last
 
 
 def _ref_blob_mtimes(snapshot: RequestSnapshot) -> List[float]:

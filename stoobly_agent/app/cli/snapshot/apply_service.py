@@ -8,6 +8,17 @@ from filelock import FileLock, Timeout
 from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.config.data_dir import DataDir
 
+APPLY_LOCK_FILE_NAME = '.snapshot-apply.lock'
+APPLY_LOCK_TIMEOUT_MESSAGE = (
+  "Error: Another snapshot apply command is already running. Please wait for it to complete."
+)
+
+
+def snapshot_apply_lock(lock_timeout: int = 60) -> FileLock:
+  """Lock serializing every command that applies snapshot events to the DB."""
+  data_dir: DataDir = DataDir.instance()
+  return FileLock(os.path.join(data_dir.tmp_dir_path, APPLY_LOCK_FILE_NAME), timeout=lock_timeout)
+
 
 def apply_pending_snapshots(*, force: bool = False, lock_timeout: int = 60) -> bool:
   """
@@ -17,9 +28,7 @@ def apply_pending_snapshots(*, force: bool = False, lock_timeout: int = 60) -> b
   success (including when there is nothing to apply). Exits the process on
   lock timeout or apply failure.
   """
-  data_dir: DataDir = DataDir.instance()
-  lock_file_path = os.path.join(data_dir.tmp_dir_path, '.snapshot-apply.lock')
-  lock = FileLock(lock_file_path, timeout=lock_timeout)
+  lock = snapshot_apply_lock(lock_timeout)
 
   try:
     with lock:
@@ -32,13 +41,12 @@ def apply_pending_snapshots(*, force: bool = False, lock_timeout: int = 60) -> b
         sys.exit(1)
       return True
   except Timeout:
-    print(
-      "Error: Another snapshot apply command is already running. Please wait for it to complete.",
-      file=sys.stderr,
-    )
+    print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
     sys.exit(1)
 
 
 __all__ = [
+  'APPLY_LOCK_TIMEOUT_MESSAGE',
   'apply_pending_snapshots',
+  'snapshot_apply_lock',
 ]

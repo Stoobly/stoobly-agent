@@ -2,6 +2,7 @@
 
 from typing import Callable, Dict, List, Optional, Tuple
 
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.apply_service import apply_pending_snapshots
 from stoobly_agent.app.cli.snapshot.bulk_service import (
   request_snapshot_has_diff,
@@ -9,6 +10,7 @@ from stoobly_agent.app.cli.snapshot.bulk_service import (
 )
 from stoobly_agent.app.cli.snapshot.iter_service import (
   iter_request_snapshots_then_scenario_metadata,
+  iter_scenario_snapshots,
 )
 from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
@@ -47,7 +49,7 @@ def persist_snapshots(
   no_verify: bool = False,
 ):
   """
-  Iterate all standalone request snapshots, then scenario metadata.
+  Iterate standalone request snapshots (when enabled), then scenario metadata.
 
   For each resource: optional verify, lifecycle hook, commit dirty state, then
   append a PUT history event only when the snapshot differs from the DB and the
@@ -90,7 +92,10 @@ def persist_snapshots(
     ):
       scenarios_persisted += 1
 
-  iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  if snapshot_gates.INCLUDE_STANDALONE_REQUESTS:
+    iter_request_snapshots_then_scenario_metadata(_on_request, _on_scenario, log=log)
+  else:
+    iter_scenario_snapshots(_on_scenario, log=log)
   _print_persist_summary(requests_persisted, scenarios_persisted)
   if requests_persisted > 0 or scenarios_persisted > 0:
     apply_pending_snapshots()
@@ -118,7 +123,7 @@ def _persist_request_snapshot(
   # without representing a user file edit.
   pre_source = None
   if request_snapshot_has_diff(snapshot):
-    pre_source = request_snapshot_diff_source(snapshot, log=log)
+    pre_source = request_snapshot_diff_source(snapshot)
 
   if not no_verify:
     _verify_request(snapshot)
@@ -137,7 +142,7 @@ def _persist_request_snapshot(
   # Hooks may introduce the first diff (pre_source unset); live SOURCE_FILE counts.
   if pre_source == SOURCE_DB:
     return False
-  live_source = request_snapshot_diff_source(snapshot, log=log)
+  live_source = request_snapshot_diff_source(snapshot)
   if live_source == SOURCE_DB:
     return False
   if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:
@@ -164,7 +169,7 @@ def _persist_scenario_snapshot(
   # Capture recency before verify/hooks rewrite embeds / member files.
   pre_source = None
   if scenario_snapshot_has_diff(scenario_snapshot):
-    pre_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
+    pre_source = scenario_snapshot_diff_source(scenario_snapshot)
 
   request_snapshots: List[Tuple[RequestSnapshot, LogEvent]] = []
   updated_embeds: Dict = {}
@@ -200,7 +205,7 @@ def _persist_scenario_snapshot(
     return False
   if pre_source == SOURCE_DB:
     return False
-  live_source = scenario_snapshot_diff_source(scenario_snapshot, log=log)
+  live_source = scenario_snapshot_diff_source(scenario_snapshot)
   if live_source == SOURCE_DB:
     return False
   if pre_source != SOURCE_FILE and live_source != SOURCE_FILE:

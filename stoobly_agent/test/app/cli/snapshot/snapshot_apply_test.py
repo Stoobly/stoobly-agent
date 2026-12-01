@@ -21,6 +21,21 @@ from stoobly_agent.lib.orm.scenario import Scenario
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.test.test_helper import assert_orm_request_equivalent, DETERMINISTIC_GET_REQUEST_URL, NON_DETERMINISTIC_GET_REQUEST_URL, reset
 
+
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
+
 def write_junk(path: str):
   with open(path, 'w') as fp:
     fp.write('junk')
@@ -35,7 +50,7 @@ def create_pending_request_snapshots(runner: CliRunner, urls: List[str]) -> List
     assert record_result.exit_code == 0
     recorded_request = Request.last()
 
-    snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snapshot_result = runner.invoke(snapshot, ['create'])
     assert snapshot_result.exit_code == 0
 
   return Log().unprocessed_events
@@ -67,7 +82,7 @@ class TestApply():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def events(cls, runner: CliRunner, recorded_request: Request, log: Log):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         events = log.events
@@ -104,7 +119,7 @@ class TestApply():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -151,7 +166,7 @@ class TestApply():
       @pytest.fixture(scope='class', autouse=True)
       @classmethod
       def first_snapshot(cls, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         old_slug = RequestSnapshotV2.build_request_slug(
@@ -183,8 +198,14 @@ class TestApply():
         assert recorded_request.method == cls.NEW_METHOD
         assert recorded_request.path == cls.NEW_PATH
 
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
-        assert snapshot_result.exit_code == 0
+        # Re-PUT under the new slug without applying (create skips already-snapshotted).
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+          snapshot_request,
+        )
+        from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_types import (
+          PUT_ACTION,
+        )
+        assert snapshot_request(recorded_request, action=PUT_ACTION) is not None
 
         new_slug = RequestSnapshotV2.build_request_slug(cls.NEW_METHOD, cls.NEW_PATH)
         new_path = RequestSnapshotV2(recorded_request.uuid, slug=new_slug).path
@@ -651,14 +672,14 @@ class TestApply():
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def snapshot_one_result(cls, runner: CliRunner, recorded_request_one: Request):
-          snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_one.key()])
+          snapshot_result = runner.invoke(snapshot, ['create'])
           assert snapshot_result.exit_code == 0
           return snapshot_result
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
         def snapshot_two_result(cls, runner: CliRunner, recorded_request_two: Request):
-          snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request_two.key()])
+          snapshot_result = runner.invoke(snapshot, ['create'])
           assert snapshot_result.exit_code == 0
           return snapshot_result
 
@@ -767,7 +788,7 @@ class TestApply():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def put_event(cls, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -1353,7 +1374,7 @@ class TestApply():
         record_result = runner.invoke(record, [DETERMINISTIC_GET_REQUEST_URL])
         assert record_result.exit_code == 0
         recorded_request = Request.last()
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         time.sleep(0.5)

@@ -31,6 +31,20 @@ from stoobly_agent.lib.orm.scenario import Scenario
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
+
 @pytest.fixture
 def runner():
   return CliRunner()
@@ -79,7 +93,7 @@ class TestToUnixTs:
 
 class TestRequestSnapshotDiffSource:
   def test_db_mutation_is_source_db(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
     time.sleep(0.05)
 
@@ -91,7 +105,7 @@ class TestRequestSnapshotDiffSource:
     assert request_snapshot_diff_source(snap) == SOURCE_DB
 
   def test_file_edit_is_source_file(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
     time.sleep(0.05)
 
@@ -105,7 +119,7 @@ class TestRequestSnapshotDiffSource:
     assert request_snapshot_diff_source(snap) == SOURCE_FILE
 
   def test_missing_resource_is_source_db(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
     snap = RequestSnapshot.create(recorded_request.uuid)
     recorded_request.delete()
@@ -115,7 +129,7 @@ class TestRequestSnapshotDiffSource:
     self, runner: CliRunner, recorded_request: Request
   ):
     """In-place bodies/<hash> edits must count even if yaml mtime lags the DB."""
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
 
     snap = RequestSnapshot.create(recorded_request.uuid)
@@ -142,7 +156,7 @@ class TestRequestSnapshotDiffSource:
     Regression: verify/persist can bump yaml mtime past DB updated_at. When the
     DB changed since the last applied PUT, pending file PUTs must not win.
     """
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
     apply = runner.invoke(snapshot, ['apply'])
     assert apply.exit_code == 0
@@ -170,7 +184,7 @@ class TestRequestSnapshotDiffSource:
     self, runner: CliRunner, recorded_request: Request
   ):
     """File edits after update (which auto-applies) must still tip persist."""
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
     apply = runner.invoke(snapshot, ['apply'])
     assert apply.exit_code == 0
