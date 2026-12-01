@@ -5,6 +5,7 @@ from typing import Iterable, Optional, Sequence
 
 from stoobly_agent.app.cli.helpers.request_facade import RequestFacade
 from stoobly_agent.app.cli.helpers.scenario_facade import ScenarioFacade
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
 from stoobly_agent.app.cli.snapshot.bulk_service import (
   MalformedLogEventError,
   unsnapshotted_requests,
@@ -21,7 +22,6 @@ from stoobly_agent.lib.orm.scenario import Scenario
 
 
 def create_snapshots(
-  request_keys: Optional[Sequence[str]] = None,
   scenario_keys: Optional[Sequence[str]] = None,
   *,
   decode: bool = False,
@@ -32,11 +32,12 @@ def create_snapshots(
   """
   PUT-create request and/or scenario snapshots.
 
-  With keys: snapshot those resources (overwrite allowed).
-  With neither key type: snapshot all unsnapshotted standalone requests and
-  scenarios. Scenario-owned requests are covered by scenario create.
+  With scenario keys: snapshot those scenarios (overwrite allowed).
+  With no keys: snapshot all unsnapshotted scenarios, and (when
+  `INCLUDE_STANDALONE_REQUESTS`) unsnapshotted standalone requests.
+  Scenario-owned requests are covered by scenario create only — there is no
+  keyed create for individual requests.
   """
-  request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
   write_kwargs = {
     'action': PUT_ACTION,
@@ -45,16 +46,18 @@ def create_snapshots(
     'no_verify': no_verify,
   }
 
-  if request_keys or scenario_keys:
+  if scenario_keys:
     write_format = get_snapshot_format(prompt=prompt)
-    for key in request_keys:
-      _create_request(key, {**write_kwargs, 'format': write_format})
     for key in scenario_keys:
       _create_scenario(key, {**write_kwargs, 'format': write_format})
     return
 
   try:
-    request_targets: Iterable[Request] = unsnapshotted_requests()
+    request_targets: Iterable[Request] = (
+      unsnapshotted_requests()
+      if snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+      else []
+    )
     scenario_targets: Iterable[Scenario] = unsnapshotted_scenarios()
   except MalformedLogEventError as e:
     print(f"Error: {e}", file=sys.stderr)

@@ -20,6 +20,20 @@ from stoobly_agent.lib.orm.scenario import Scenario
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
+
 @pytest.fixture
 def runner():
   return CliRunner()
@@ -55,7 +69,7 @@ def scenario_request(runner: CliRunner, created_scenario: Scenario):
 
 class TestSnapshotDiffDetectsFileEdits:
   def test_diff_shows_standalone_request_yaml_edit(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
 
     snap = RequestSnapshot.create(recorded_request.uuid)

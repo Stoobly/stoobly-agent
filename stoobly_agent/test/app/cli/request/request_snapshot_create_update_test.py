@@ -17,6 +17,20 @@ from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
 
 
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
+
 @pytest.fixture
 def runner():
   return CliRunner()
@@ -46,7 +60,7 @@ class TestRequestSnapshotCreateWithoutKey:
     assert request_snapshot.path in result.stdout
 
   def test_create_without_key_skips_already_snapshotted(self, runner: CliRunner, recorded_request: Request):
-    first = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    first = runner.invoke(snapshot, ['create'])
     assert first.exit_code == 0
 
     log = Log()
@@ -62,7 +76,7 @@ class TestRequestSnapshotCreateWithoutKey:
 
 class TestRequestSnapshotUpdate:
   def test_update_without_diff_is_noop(self, runner: CliRunner, recorded_request: Request):
-    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create'])
     assert snap.exit_code == 0
 
     log = Log()
@@ -77,7 +91,7 @@ class TestRequestSnapshotUpdate:
     assert len(log.raw_events) == before
 
   def test_update_with_diff_rewrites_snapshot(self, runner: CliRunner, recorded_request: Request):
-    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create'])
     assert snap.exit_code == 0
     request_path = RequestSnapshot.create(recorded_request.uuid).path
 
@@ -106,7 +120,7 @@ class TestRequestSnapshotUpdate:
 
   def test_update_keeps_short_body_hashes_after_stale_blob(self, runner: CliRunner, recorded_request: Request):
     """Update must reclaim stale bodies/<hash16> and keep the short hash scheme."""
-    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create'])
     assert snap.exit_code == 0
 
     request_snapshot = RequestSnapshot.create(recorded_request.uuid)
@@ -151,7 +165,7 @@ class TestRequestSnapshotUpdate:
     assert short in body_refs
 
   def test_update_emits_delete_when_resource_is_deleted(self, runner: CliRunner, recorded_request: Request):
-    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create'])
     assert snap.exit_code == 0
     request_path = RequestSnapshot.create(recorded_request.uuid).path
 
@@ -174,7 +188,7 @@ class TestRequestSnapshotUpdate:
   def test_update_skips_when_snapshot_file_is_newer(self, runner: CliRunner, recorded_request: Request):
     import yaml
 
-    snap = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    snap = runner.invoke(snapshot, ['create'])
     assert snap.exit_code == 0
 
     request_snapshot = RequestSnapshot.create(recorded_request.uuid)

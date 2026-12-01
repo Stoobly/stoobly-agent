@@ -20,7 +20,19 @@ class TestSnapshotDiffCli:
     res = runner.invoke(snapshot, ['diff'])
     assert res.exit_code == 0
 
-  def test_it_gracefully_errors_on_bad_request_key(self, runner: CliRunner):
+  def test_it_rejects_request_key_when_standalone_reporting_is_gated_off(self, runner: CliRunner):
+    res = runner.invoke(snapshot, ['diff', '--request-key', 'p0.iBADBADBADBADBADBADBADBADBADBADB'])
+    assert res.exit_code == 1
+    assert 'Diffing standalone requests is disabled' in res.output
+    assert 'INCLUDE_STANDALONE_REQUESTS' in res.output
+
+  def test_it_gracefully_errors_on_bad_request_key_when_gate_on(
+    self, runner: CliRunner, monkeypatch
+  ):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      True,
+    )
     res = runner.invoke(snapshot, ['diff', '--request-key', 'p0.iBADBADBADBADBADBADBADBADBADBADB'])
     assert res.exit_code == 1
     assert 'Error: Invalid request key' in res.output

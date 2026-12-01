@@ -15,6 +15,21 @@ from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.lib.orm.scenario import Scenario
 from stoobly_agent.test.test_helper import assert_orm_request_equivalent, DETERMINISTIC_GET_REQUEST_URL, NON_DETERMINISTIC_GET_REQUEST_URL, reset
 
+
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
+
+
 @pytest.fixture(scope='module')
 def runner():
     return CliRunner()
@@ -42,7 +57,7 @@ class TestPrune():
       @pytest.fixture(autouse=True, scope='class')
       @classmethod
       def events(cls, runner: CliRunner, recorded_request: Request, log: Log):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         events = log.events
@@ -78,7 +93,7 @@ class TestPrune():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         log = Log()
@@ -105,7 +120,7 @@ class TestPrune():
 
       @pytest.fixture(autouse=True, scope='function')
       def put_event(self, runner: CliRunner, recorded_request: Request):
-        snapshot_result = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+        snapshot_result = runner.invoke(snapshot, ['create'])
         assert snapshot_result.exit_code == 0
 
         log = Log()

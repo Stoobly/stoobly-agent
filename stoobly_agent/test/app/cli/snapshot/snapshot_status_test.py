@@ -9,6 +9,12 @@ from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapsh
   RequestSnapshot,
   RequestSnapshotV2,
 )
+from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_service import (
+  snapshot_request,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.snapshot_types import (
+  PUT_ACTION,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import (
   ScenarioSnapshot,
   ScenarioSnapshotV2,
@@ -17,6 +23,20 @@ from stoobly_agent.cli import record
 from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.lib.orm.scenario import Scenario
 from stoobly_agent.test.test_helper import DETERMINISTIC_GET_REQUEST_URL, reset
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _enable_standalone_requests():
+  """Exercise the gated-on path; production default is False.
+
+  Module-scoped so class-scoped fixtures that call `snapshot create` see the gate on.
+  """
+  import stoobly_agent.app.cli.snapshot.gates as snapshot_gates
+
+  previous = snapshot_gates.INCLUDE_STANDALONE_REQUESTS
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = True
+  yield
+  snapshot_gates.INCLUDE_STANDALONE_REQUESTS = previous
 
 
 @pytest.fixture
@@ -109,7 +129,7 @@ class TestSnapshotStatusEmpty:
     assert result.stdout.strip() == ''
 
   def test_empty_when_in_sync(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
 
     result = runner.invoke(snapshot, ['status'])
@@ -161,7 +181,7 @@ class TestSnapshotStatusUnsnapshotted:
 
 class TestSnapshotStatusDiffers:
   def test_outdated_request_after_db_mutation(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
 
     snap = RequestSnapshot.create(recorded_request.uuid)
@@ -184,7 +204,7 @@ class TestSnapshotStatusDiffers:
     assert 'snapshot persist' not in output
 
   def test_deleted_request_when_soft_deleted(self, runner: CliRunner, recorded_request: Request):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
 
     snap = RequestSnapshot.create(recorded_request.uuid)
@@ -296,11 +316,15 @@ class TestSnapshotStatusDiffers:
 
   def test_outdated_request_after_snapshot_file_edit(self, runner: CliRunner, recorded_request: Request):
     """Editing a standalone request yaml on disk must surface as outdated."""
+    import time
     import yaml
 
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
+    create = runner.invoke(snapshot, ['create'])
     assert create.exit_code == 0
+    apply = runner.invoke(snapshot, ['apply'])
+    assert apply.exit_code == 0
 
+    time.sleep(0.05)
     snap = RequestSnapshot.create(recorded_request.uuid)
     assert snap.exists and snap.path
     with open(snap.path) as fp:
@@ -416,11 +440,15 @@ class TestSnapshotStatusDiffers:
     self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request
   ):
     """Editing scenario YAML embed content on disk must surface as outdated."""
+    import time
     import yaml
 
     create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
     assert create.exit_code == 0
+    apply = runner.invoke(snapshot, ['apply'])
+    assert apply.exit_code == 0
 
+    time.sleep(0.05)
     snap = ScenarioSnapshot.create(created_scenario.uuid)
     assert snap.exists and snap.metadata_path
     with open(snap.metadata_path) as fp:
@@ -507,8 +535,8 @@ class TestSnapshotStatusColumnAlignment:
   def test_key_is_third_column_in_differs_and_unsnapshotted(
     self, runner: CliRunner, recorded_request: Request, created_scenario: Scenario, scenario_request: Request
   ):
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
-    assert create.exit_code == 0
+    # Snapshot only the standalone request so the scenario stays unsnapshotted.
+    assert snapshot_request(recorded_request, action=PUT_ACTION) is not None
 
     current = Request.find(recorded_request.id)
     assert current.response is not None
@@ -539,8 +567,7 @@ class TestSnapshotStatusSectionOrder:
     self, runner: CliRunner, recorded_request: Request, created_scenario: Scenario, scenario_request: Request
   ):
     # Snapshot only the standalone request, leave scenario (+ its request) unsnapshotted
-    create = runner.invoke(snapshot, ['create', '--request-key', recorded_request.key()])
-    assert create.exit_code == 0
+    assert snapshot_request(recorded_request, action=PUT_ACTION) is not None
 
     current = Request.find(recorded_request.id)
     assert current.response is not None
@@ -560,3 +587,75 @@ class TestSnapshotStatusSectionOrder:
     assert _unsnapshotted_line(
       'scenario', _scenario_stem(created_scenario), created_scenario.key()
     ) in output
+
+
+class TestStandaloneRequestReportingGateOff:
+  """Production default: standalone requests gated for create/status/diff/update/reset/copy."""
+
+  _FAKE_REQUEST_KEY = 'p0.iBADBADBADBADBADBADBADBADBADBADB'
+
+  def test_create_skips_standalone_requests(self, runner: CliRunner, recorded_request: Request, monkeypatch):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      False,
+    )
+    result = runner.invoke(snapshot, ['create'])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == ''
+    assert not RequestSnapshot.create(recorded_request.uuid).exists
+
+  def test_status_omits_standalone_request_diff_and_unsnapshotted(
+    self, runner: CliRunner, recorded_request: Request, monkeypatch
+  ):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      False,
+    )
+    # Force a standalone snapshot despite the create gate.
+    assert snapshot_request(recorded_request, action=PUT_ACTION) is not None
+
+    current = Request.find(recorded_request.id)
+    current.response.raw = b'HTTP/1.1 502\r\nContent-Length: 4\r\n\r\nnope'
+    current.response.save()
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    assert result.stdout.strip() == ''
+    assert 'outdated' not in result.stdout
+    assert 'Unsnapshotted' not in result.stdout
+
+  @pytest.mark.parametrize(
+    'command,verb',
+    [
+      (['diff', '--request-key', _FAKE_REQUEST_KEY], 'Diffing'),
+      (['update', '--request-key', _FAKE_REQUEST_KEY], 'Updating'),
+      (['reset', '--request-key', _FAKE_REQUEST_KEY], 'Resetting'),
+      (['copy', '/tmp', '--request-key', _FAKE_REQUEST_KEY], 'Copying'),
+    ],
+  )
+  def test_request_key_rejected_when_gated_off(
+    self, runner: CliRunner, monkeypatch, command, verb
+  ):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      False,
+    )
+    result = runner.invoke(snapshot, command)
+    assert result.exit_code == 1
+    assert f'{verb} standalone requests is disabled' in result.output
+
+  def test_status_still_shows_scenario(
+    self, runner: CliRunner, created_scenario: Scenario, scenario_request: Request, monkeypatch
+  ):
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.snapshot.gates.INCLUDE_STANDALONE_REQUESTS',
+      False,
+    )
+    create = runner.invoke(snapshot, ['create', '--scenario-key', created_scenario.key()])
+    assert create.exit_code == 0
+    created_scenario.update({'name': 'status-scenario-renamed-gated'})
+
+    result = runner.invoke(snapshot, ['status'])
+    assert result.exit_code == 0
+    assert 'outdated scenario' in result.stdout
+    assert 'outdated request' not in result.stdout

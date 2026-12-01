@@ -2,18 +2,29 @@
 
 import os
 import sys
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Set, Tuple
 
 import click
 from filelock import FileLock, Timeout
 
 from stoobly_agent.app.cli.helpers.validations import validate_request_key, validate_scenario_key
+from stoobly_agent.app.cli.snapshot import gates as snapshot_gates
+from stoobly_agent.app.cli.snapshot.apply_service import (
+  APPLY_LOCK_TIMEOUT_MESSAGE,
+  snapshot_apply_lock,
+)
+from stoobly_agent.app.models.adapters.joined_request_adapter import JoinedRequestAdapter
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
   PUT_ACTION,
   REQUEST_RESOURCE,
   SCENARIO_RESOURCE,
 )
+from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
+  MalformedRequestSnapshotError,
+  RequestSnapshot,
+)
+from stoobly_agent.app.models.factories.resource.local_db.helpers.scenario_snapshot import ScenarioSnapshot
 from stoobly_agent.app.models.helpers.apply import Apply
 from stoobly_agent.app.models.request_model import RequestModel
 from stoobly_agent.app.models.scenario_model import ScenarioModel
@@ -36,9 +47,14 @@ def reset_snapshots(
 
   With keys: reset those resources (no confirmation).
   With neither key type: reset all latest PUT snapshot targets (confirm unless yes).
+
+  Holds the reset lock for the whole command. The shared apply lock is acquired
+  only around DB-mutating work so interactive confirmation does not block
+  concurrent `snapshot apply`.
   """
   request_keys = list(request_keys or ())
   scenario_keys = list(scenario_keys or ())
+  snapshot_gates.reject_standalone_request_keys(request_keys, verb='Resetting')
 
   if (request_keys or scenario_keys) and hard:
     print(
@@ -54,14 +70,23 @@ def reset_snapshots(
   try:
     with lock:
       if request_keys or scenario_keys:
-        _reset_keyed(request_keys, scenario_keys, force=force)
+        _with_apply_lock(lock_timeout, lambda: _reset_keyed(request_keys, scenario_keys, force=force))
       else:
-        _reset_bulk(force=force, hard=hard, yes=yes)
+        _reset_bulk(force=force, hard=hard, yes=yes, lock_timeout=lock_timeout)
   except Timeout:
     print(
       "Error: Another snapshot reset command is already running. Please wait for it to complete.",
       file=sys.stderr,
     )
+    sys.exit(1)
+
+
+def _with_apply_lock(lock_timeout: int, action):
+  try:
+    with snapshot_apply_lock(lock_timeout):
+      return action()
+  except Timeout:
+    print(APPLY_LOCK_TIMEOUT_MESSAGE, file=sys.stderr)
     sys.exit(1)
 
 
@@ -106,20 +131,38 @@ def _reset_keyed(request_keys: Sequence[str], scenario_keys: Sequence[str], *, f
     sys.exit(1)
 
 
-def _reset_bulk(*, force: bool, hard: bool, yes: bool):
-  log = Log()
-  apply_service = Apply(force=force).with_logger(print)
+def _collect_bulk_targets(*, hard: bool) -> Tuple[Set[str], Set[str]]:
+  """
+  Latest PUT snapshot targets for a bulk reset.
 
+  Standalone request snapshots are omitted while INCLUDE_STANDALONE_REQUESTS is
+  False, except for --hard: hard delete wipes every request, so those IDs must
+  stay in the restore set to avoid permanent data loss.
+  """
+  log = Log()
   request_ids = set()
   scenario_ids = set()
+  include_standalone = hard or snapshot_gates.INCLUDE_STANDALONE_REQUESTS
 
   for event in log.target_events:
     if event.action != PUT_ACTION:
       continue
     if event.resource == REQUEST_RESOURCE:
-      request_ids.add(event.resource_id)
+      if include_standalone:
+        request_ids.add(event.resource_id)
     elif event.resource == SCENARIO_RESOURCE:
       scenario_ids.add(event.resource_id)
+
+  return request_ids, scenario_ids
+
+
+def _reset_bulk(*, force: bool, hard: bool, yes: bool, lock_timeout: int):
+  request_ids, scenario_ids = _collect_bulk_targets(hard=hard)
+
+  if hard:
+    # --hard deletes first; make sure every snapshot can be restored so a broken
+    # snapshot cannot leave the DB wiped.
+    _abort_if_unrestorable(request_ids, scenario_ids)
 
   if not yes:
     total = len(request_ids) + len(scenario_ids)
@@ -133,6 +176,21 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
     if not click.confirm(message, default=False):
       print("Aborted.")
       return
+
+  _with_apply_lock(
+    lock_timeout,
+    lambda: _execute_bulk_reset(
+      request_ids,
+      scenario_ids,
+      force=force,
+      hard=hard,
+    ),
+  )
+
+
+def _execute_bulk_reset(request_ids: Set[str], scenario_ids: Set[str], *, force: bool, hard: bool):
+  apply_service = Apply(force=force).with_logger(print)
+  log = Log()
 
   if hard:
     _hard_delete_all(force=True)
@@ -148,7 +206,7 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
 
     if event.resource == REQUEST_RESOURCE:
       uuid = event.resource_id
-      if uuid in processed_requests:
+      if uuid not in request_ids or uuid in processed_requests:
         continue
       processed_requests.add(uuid)
 
@@ -161,7 +219,7 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
           print(f"Error: {apply_service.last_error}", file=sys.stderr)
     elif event.resource == SCENARIO_RESOURCE:
       uuid = event.resource_id
-      if uuid in processed_scenarios:
+      if uuid not in scenario_ids or uuid in processed_scenarios:
         continue
       processed_scenarios.add(uuid)
 
@@ -179,6 +237,66 @@ def _reset_bulk(*, force: bool, hard: bool, yes: bool):
       file=sys.stderr,
     )
     sys.exit(1)
+
+
+def _abort_if_unrestorable(request_ids, scenario_ids):
+  problems = _unrestorable_snapshots(request_ids, scenario_ids)
+  if not problems:
+    return
+
+  for problem in problems:
+    print(f"Error: {problem}", file=sys.stderr)
+  print(
+    f"Error: Cannot reset --hard: {len(problems)} snapshot(s) cannot be restored. "
+    "Nothing was deleted.",
+    file=sys.stderr,
+  )
+  sys.exit(1)
+
+
+def _unrestorable_snapshots(request_ids, scenario_ids):
+  """Describe snapshots `snapshot apply` would reject, mirroring Apply's checks."""
+  problems = []
+
+  for uuid in sorted(request_ids):
+    snapshot = RequestSnapshot.create(uuid)
+    problem = _raw_request_problem(snapshot)
+    if problem:
+      problems.append(f"request {uuid}: {problem}")
+
+  for uuid in sorted(scenario_ids):
+    snapshot = ScenarioSnapshot.create(uuid)
+    if not snapshot.metadata:
+      problems.append(f"scenario {uuid}: snapshot not found")
+      continue
+
+    try:
+      members = snapshot.request_snapshots
+    except MalformedRequestSnapshotError as e:
+      problems.append(f"scenario {uuid}: {e}")
+      continue
+
+    for member in members:
+      problem = _raw_request_problem(member, require_joined=True)
+      if problem:
+        problems.append(f"scenario {uuid}, request {member.uuid}: {problem}")
+
+  return problems
+
+
+def _raw_request_problem(snapshot: RequestSnapshot, require_joined: bool = False):
+  try:
+    raw_request = snapshot.request
+  except MalformedRequestSnapshotError as e:
+    return str(e)
+
+  if not raw_request:
+    return 'snapshot not found'
+
+  if require_joined and len(JoinedRequestAdapter.raw_request_split(raw_request)) != 2:
+    return 'contains an invalid request'
+
+  return None
 
 
 def _hard_delete_all(force: bool):
