@@ -148,17 +148,17 @@ class TestUpdateRequestSnapshotsEmbedLifecycle:
       before = yaml.safe_load(fp)
     original_entry = before['requests'][REQUEST_UUID]
 
-    hooks_path = tmp_path / 'lifecycle_hooks_persist.py'
+    hooks_path = tmp_path / 'lifecycle_hooks_before_snapshot_change.py'
     hooks_path.write_text(
-      "from stoobly_agent.app.cli.types.snapshot_persist import SnapshotPersist\n"
+      "from stoobly_agent.app.cli.types.snapshot_context import SnapshotContext\n"
       "\n"
-      "def handle_snapshot_persist(snapshot_persist: SnapshotPersist):\n"
-      "  request = snapshot_persist.request\n"
-      "  response = snapshot_persist.response\n"
+      "def handle_before_snapshot_change(snapshot_context: SnapshotContext):\n"
+      "  request = snapshot_context.request\n"
+      "  response = snapshot_context.response\n"
       "  request.headers['X-Test'] = '1'\n"
       "  response.content = b'Test'\n"
-      "  snapshot_persist.request = request\n"
-      "  snapshot_persist.response = response\n"
+      "  snapshot_context.request = request\n"
+      "  snapshot_context.response = response\n"
     )
 
     update_request_snapshots(
