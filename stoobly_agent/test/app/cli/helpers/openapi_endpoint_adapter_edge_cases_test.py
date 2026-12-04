@@ -23,7 +23,7 @@ def _body(schema: dict) -> dict:
 
 def _adapt(
   tmp_path, operation: Optional[dict] = None, servers: Optional[list] = None, security_schemes: Optional[dict] = None,
-  path_parameters: Optional[list] = None,
+  path_parameters: Optional[list] = None, schemas: Optional[dict] = None,
 ) -> List[dict]:
   path_item = {'post': {'responses': {'200': {'description': 'ok'}}, **(operation or {})}}
   if path_parameters:
@@ -33,7 +33,7 @@ def _adapt(
     'openapi': '3.0.0',
     'info': {'title': 'test', 'version': '1.0.0'},
     'paths': {'/pets': path_item},
-    'components': {'schemas': {'Pet': _PET}},
+    'components': {'schemas': {'Pet': _PET, **(schemas or {})}},
   }
 
   if servers:
@@ -421,6 +421,30 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (3, 'name', 'filter.name', 2, False),
     ]
 
+  @pytest.mark.xfail(strict=True, reason='Required names are shared across the walk, so they leak into sibling objects')
+  def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
+    schema = _object({
+      'owner': _object({'name': _STRING}, required=['id']),
+      'pet': _object({'id': {'type': 'integer'}}),
+    })
+
+    params = _body_params(tmp_path, schema)
+
+    assert params == [
+      (1, 'owner', 'owner', None, False),
+      (2, 'name', 'owner.name', 1, False),
+      (3, 'pet', 'pet', None, False),
+      (4, 'id', 'pet.id', 3, False),
+    ]
+
+  @pytest.mark.xfail(strict=True, raises=RecursionError, reason='Self-referencing schemas are walked without a cycle guard')
+  def test_self_referencing_schema_is_walked(self, tmp_path):
+    node = _object({'name': _STRING, 'children': {'type': 'array', 'items': {'$ref': '#/components/schemas/Node'}}})
+
+    endpoints = _adapt(tmp_path, _body({'$ref': '#/components/schemas/Node'}), schemas={'Node': node})
+
+    assert endpoints[0]['body_param_names']
+
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterPathLevelParameters():
@@ -463,6 +487,75 @@ class TestOpenApiEndpointAdapterResponseHeaders():
 
     headers = {header['name']: header['is_required'] for header in endpoints[0]['response_header_names']}
     assert headers == {'X-Required': True, 'X-Optional': False}
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterExamples():
+  def test_header_param_example_becomes_its_value(self, tmp_path):
+    operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'abc'}]}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert endpoints[0]['header_names'] == [
+      {'id': 1, 'is_deterministic': True, 'is_required': False, 'name': 'X-Trace', 'values': ['abc']},
+    ]
+
+  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
+  def test_header_param_examples_with_a_value_become_its_values(self, tmp_path):
+    operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'required': True, 'schema': _STRING, 'examples': {
+      'first': {'value': 'abc'},
+      'external': {'externalValue': 'https://example.com/trace.txt'},
+      'second': {'value': 'def'},
+    }}]}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert endpoints[0]['header_names'] == [
+      {'id': 1, 'is_deterministic': True, 'is_required': True, 'name': 'X-Trace', 'values': ['abc', 'def']},
+    ]
+
+  def test_header_param_without_examples_has_no_values(self, tmp_path):
+    operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING}]}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert endpoints[0]['header_names'][0]['values'] == []
+
+  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
+  def test_response_header_examples_become_its_values(self, tmp_path):
+    operation = {'responses': {'200': {'description': 'ok', 'headers': {
+      'X-Rate': {'schema': {'type': 'integer'}, 'example': 10},
+      'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
+    }}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert endpoints[0]['response_header_names'] == [
+      {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': [10]},
+      {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1m', '1h']},
+    ]
+
+  # A plain dict spec passed to adapt() keeps examples as a dict, so their values are read today
+  def test_examples_in_a_plain_dict_spec_become_values(self):
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets': {'get': {
+        'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
+          'first': {'value': 'abc'},
+          'external': {'externalValue': 'https://example.com/trace.txt'},
+          'second': {'value': 'def'},
+        }}],
+        'responses': {'200': {'description': 'ok', 'headers': {
+          'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
+        }}},
+      }}},
+    }
+
+    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
+
+    assert endpoint['header_names'][0]['values'] == ['abc', 'def']
+    assert endpoint['response_header_names'][0]['values'] == ['1m', '1h']
 
 
 @pytest.mark.openapi
