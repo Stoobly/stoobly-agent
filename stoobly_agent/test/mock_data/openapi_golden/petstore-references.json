@@ -1,0 +1,254 @@
+[
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 1,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tag",
+        "query": "tag"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "color",
+        "query": "color",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "age",
+        "query": "age",
+        "values": [
+          0
+        ]
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 5,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "adoption",
+        "query": "adoption"
+      },
+      {
+        "body_param_name_id": 5,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 6,
+        "inferred_type": "Boolean",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "adopted",
+        "query": "adoption.adopted",
+        "values": [
+          false
+        ]
+      },
+      {
+        "body_param_name_id": 5,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "shelter",
+        "query": "adoption.shelter"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+        "id": 8,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "id",
+        "query": "id",
+        "values": [
+          0
+        ]
+      }
+    ],
+    "host": "petstore.swagger.io",
+    "id": "e9ccd5e65f476f1db9aeb39dfe1425e0",
+    "match_pattern": "/v1/pets",
+    "method": "POST",
+    "path": "/v1/pets",
+    "path_segment_names": [
+      {
+        "name": "v1",
+        "type": "static"
+      },
+      {
+        "name": "pets",
+        "type": "static"
+      }
+    ],
+    "port": "80",
+    "service_id": "420f33ae454ff1386a18e012d8d9ccc6"
+  },
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 1,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "base",
+        "query": "base"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "base.name",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tag",
+        "query": "base.tag"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 4,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "extra",
+        "query": "extra"
+      },
+      {
+        "body_param_name_id": 4,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "color",
+        "query": "extra.color",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": 4,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 6,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "age",
+        "query": "extra.age",
+        "values": [
+          0
+        ]
+      },
+      {
+        "body_param_name_id": 4,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 7,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "adoption",
+        "query": "extra.adoption"
+      },
+      {
+        "body_param_name_id": 7,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 8,
+        "inferred_type": "Boolean",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "adopted",
+        "query": "extra.adoption.adopted",
+        "values": [
+          false
+        ]
+      },
+      {
+        "body_param_name_id": 7,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 9,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "shelter",
+        "query": "extra.adoption.shelter"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "af82e772e8afcbf995ba89cafa2b1f08",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "id",
+        "query": "id",
+        "values": [
+          0
+        ]
+      }
+    ],
+    "host": "petstore.swagger.io",
+    "id": "af82e772e8afcbf995ba89cafa2b1f08",
+    "match_pattern": "/v2/pets",
+    "method": "POST",
+    "path": "/v2/pets",
+    "path_segment_names": [
+      {
+        "name": "v2",
+        "type": "static"
+      },
+      {
+        "name": "pets",
+        "type": "static"
+      }
+    ],
+    "port": "80",
+    "service_id": "420f33ae454ff1386a18e012d8d9ccc6"
+  }
+]

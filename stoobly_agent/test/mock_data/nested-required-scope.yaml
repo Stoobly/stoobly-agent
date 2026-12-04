@@ -1,0 +1,23 @@
+openapi: 3.0.0
+info: {title: t, version: '1'}
+servers: [{url: 'http://x.com'}]
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  owner:
+                    type: object
+                    required: [id]
+                    properties:
+                      name: {type: string}
+                  pet:
+                    type: object
+                    properties:
+                      id: {type: integer}

@@ -1,0 +1,2172 @@
+[
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "category"
+      },
+      {
+        "body_param_name_id": 3,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "category.id"
+      },
+      {
+        "body_param_name_id": 3,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "category.name"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 6,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "photoUrls",
+        "values": [
+          []
+        ]
+      },
+      {
+        "body_param_name_id": 6,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "photoUrls[*]"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 8,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags"
+      },
+      {
+        "body_param_name_id": 8,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 9,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]"
+      },
+      {
+        "body_param_name_id": 9,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "tags[*].id"
+      },
+      {
+        "body_param_name_id": 9,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 11,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "tags[*].name"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status"
+      }
+    ],
+    "host": "-",
+    "id": "b454b23ebbb9664d6cdb5f0ab686a715",
+    "match_pattern": "/v3/pet",
+    "method": "PUT",
+    "path": "/v3/pet",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "response_param_name_id": null,
+        "values": [
+          ""
+        ]
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "category",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "category.id",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "category.name",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 6,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "photoUrls",
+        "response_param_name_id": null,
+        "values": [
+          []
+        ]
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "photoUrls[*]",
+        "response_param_name_id": 6
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 8,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 9,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]",
+        "response_param_name_id": 8
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "tags[*].id",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 11,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "tags[*].name",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "b454b23ebbb9664d6cdb5f0ab686a715",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "values": [
+          ""
+        ]
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "category"
+      },
+      {
+        "body_param_name_id": 3,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "category.id"
+      },
+      {
+        "body_param_name_id": 3,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "category.name"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 6,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "photoUrls",
+        "values": [
+          []
+        ]
+      },
+      {
+        "body_param_name_id": 6,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "photoUrls[*]"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 8,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags"
+      },
+      {
+        "body_param_name_id": 8,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 9,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]"
+      },
+      {
+        "body_param_name_id": 9,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "tags[*].id"
+      },
+      {
+        "body_param_name_id": 9,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 11,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "tags[*].name"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status"
+      }
+    ],
+    "host": "-",
+    "id": "d18516ec07d3ebbd06e3cb15de08ea01",
+    "match_pattern": "/v3/pet",
+    "method": "POST",
+    "path": "/v3/pet",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "response_param_name_id": null,
+        "values": [
+          ""
+        ]
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "category",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "category.id",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "category.name",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 6,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "photoUrls",
+        "response_param_name_id": null,
+        "values": [
+          []
+        ]
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "photoUrls[*]",
+        "response_param_name_id": 6
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 8,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 9,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]",
+        "response_param_name_id": 8
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "tags[*].id",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 11,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "tags[*].name",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "d18516ec07d3ebbd06e3cb15de08ea01",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "host": "-",
+    "id": "fae185380a95ebb38470888852b6838d",
+    "match_pattern": "/v3/pet/findByStatus",
+    "method": "GET",
+    "path": "/v3/pet/findByStatus",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": "findByStatus",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "query_param_names": [
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 1,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "query_param_name_id": null
+      }
+    ],
+    "response_param_names": [
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 1,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "Element",
+        "query": "[*]",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].id",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "[*].name",
+        "response_param_name_id": 1,
+        "values": [
+          ""
+        ]
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 4,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "[*].category",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 5,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].category.id",
+        "response_param_name_id": 4
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "[*].category.name",
+        "response_param_name_id": 4
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 7,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "[*].photoUrls",
+        "response_param_name_id": 1,
+        "values": [
+          []
+        ]
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 8,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "[*].photoUrls[*]",
+        "response_param_name_id": 7
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 9,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "[*].tags",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 10,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "[*].tags[*]",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 11,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].tags[*].id",
+        "response_param_name_id": 10
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "[*].tags[*].name",
+        "response_param_name_id": 10
+      },
+      {
+        "endpoint_id": "fae185380a95ebb38470888852b6838d",
+        "id": 13,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "[*].status",
+        "response_param_name_id": 1
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "host": "-",
+    "id": "47b0eff1aae86cbb8ad1209932bc8da3",
+    "match_pattern": "/v3/pet/findByTags",
+    "method": "GET",
+    "path": "/v3/pet/findByTags",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": "findByTags",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "query_param_names": [
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 1,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags",
+        "query_param_name_id": null
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]",
+        "query_param_name_id": 1
+      }
+    ],
+    "response_param_names": [
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 1,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "Element",
+        "query": "[*]",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].id",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "[*].name",
+        "response_param_name_id": 1,
+        "values": [
+          ""
+        ]
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 4,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "[*].category",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 5,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].category.id",
+        "response_param_name_id": 4
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "[*].category.name",
+        "response_param_name_id": 4
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 7,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "[*].photoUrls",
+        "response_param_name_id": 1,
+        "values": [
+          []
+        ]
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 8,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "[*].photoUrls[*]",
+        "response_param_name_id": 7
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 9,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "[*].tags",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 10,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "[*].tags[*]",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 11,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].tags[*].id",
+        "response_param_name_id": 10
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "[*].tags[*].name",
+        "response_param_name_id": 10
+      },
+      {
+        "endpoint_id": "47b0eff1aae86cbb8ad1209932bc8da3",
+        "id": 13,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "[*].status",
+        "response_param_name_id": 1
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{petId}"
+      }
+    ],
+    "host": "-",
+    "id": "9e4406a87a7cd217b97fadd97216b5c2",
+    "match_pattern": "/v3/pet/%",
+    "method": "GET",
+    "path": "/v3/pet/{petId}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": ":petId",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "name",
+        "query": "name",
+        "response_param_name_id": null,
+        "values": [
+          ""
+        ]
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "category",
+        "query": "category",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "category.id",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "category.name",
+        "response_param_name_id": 3
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 6,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "photoUrls",
+        "query": "photoUrls",
+        "response_param_name_id": null,
+        "values": [
+          []
+        ]
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "photoUrlsElement",
+        "query": "photoUrls[*]",
+        "response_param_name_id": 6
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 8,
+        "inferred_type": "Array",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tags",
+        "query": "tags",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 9,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "tagsElement",
+        "query": "tags[*]",
+        "response_param_name_id": 8
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 10,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "tags[*].id",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 11,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "tags[*].name",
+        "response_param_name_id": 9
+      },
+      {
+        "endpoint_id": "9e4406a87a7cd217b97fadd97216b5c2",
+        "id": 12,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{petId}"
+      }
+    ],
+    "host": "-",
+    "id": "0adadc7ba58b4dd0acdbe83ff67c7687",
+    "match_pattern": "/v3/pet/%",
+    "method": "POST",
+    "path": "/v3/pet/{petId}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": ":petId",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "query_param_names": [
+      {
+        "endpoint_id": "0adadc7ba58b4dd0acdbe83ff67c7687",
+        "id": 1,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "name",
+        "query_param_name_id": null
+      },
+      {
+        "endpoint_id": "0adadc7ba58b4dd0acdbe83ff67c7687",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "query_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{petId}"
+      }
+    ],
+    "header_names": [
+      {
+        "id": 1,
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "api_key",
+        "values": []
+      }
+    ],
+    "host": "-",
+    "id": "fa6af4cd5b114c62233eb468532c58ef",
+    "match_pattern": "/v3/pet/%",
+    "method": "DELETE",
+    "path": "/v3/pet/{petId}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": ":petId",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{petId}"
+      }
+    ],
+    "host": "-",
+    "id": "e5473d16f186b77efdbd0e0498fc97a4",
+    "match_pattern": "/v3/pet/%/uploadImage",
+    "method": "POST",
+    "path": "/v3/pet/{petId}/uploadImage",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "pet",
+        "type": "static"
+      },
+      {
+        "name": ":petId",
+        "type": "alias"
+      },
+      {
+        "name": "uploadImage",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "query_param_names": [
+      {
+        "endpoint_id": "e5473d16f186b77efdbd0e0498fc97a4",
+        "id": 1,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "additionalMetadata",
+        "query": "additionalMetadata",
+        "query_param_name_id": null
+      }
+    ],
+    "response_param_names": [
+      {
+        "endpoint_id": "e5473d16f186b77efdbd0e0498fc97a4",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "code",
+        "query": "code",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e5473d16f186b77efdbd0e0498fc97a4",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "type",
+        "query": "type",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e5473d16f186b77efdbd0e0498fc97a4",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "message",
+        "query": "message",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "host": "-",
+    "id": "00e675b777159de7717b572ed07b6794",
+    "match_pattern": "/v3/store/inventory",
+    "method": "GET",
+    "path": "/v3/store/inventory",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "store",
+        "type": "static"
+      },
+      {
+        "name": "inventory",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "00e675b777159de7717b572ed07b6794",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "AdditionalProperty",
+        "query": "*",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "petId",
+        "query": "petId"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 3,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "quantity",
+        "query": "quantity"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "shipDate",
+        "query": "shipDate"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 6,
+        "inferred_type": "Boolean",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "complete",
+        "query": "complete"
+      }
+    ],
+    "host": "-",
+    "id": "6e3909aa09108dc473b55aba1b09cb4b",
+    "match_pattern": "/v3/store/order",
+    "method": "POST",
+    "path": "/v3/store/order",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "store",
+        "type": "static"
+      },
+      {
+        "name": "order",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "petId",
+        "query": "petId",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 3,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "quantity",
+        "query": "quantity",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "shipDate",
+        "query": "shipDate",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "6e3909aa09108dc473b55aba1b09cb4b",
+        "id": 6,
+        "inferred_type": "Boolean",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "complete",
+        "query": "complete",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{orderId}"
+      }
+    ],
+    "host": "-",
+    "id": "e0c4947ce60ac1cf2b08c710bf482296",
+    "match_pattern": "/v3/store/order/%",
+    "method": "GET",
+    "path": "/v3/store/order/{orderId}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "store",
+        "type": "static"
+      },
+      {
+        "name": "order",
+        "type": "static"
+      },
+      {
+        "name": ":orderId",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "petId",
+        "query": "petId",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 3,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "quantity",
+        "query": "quantity",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "shipDate",
+        "query": "shipDate",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "status",
+        "query": "status",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "e0c4947ce60ac1cf2b08c710bf482296",
+        "id": 6,
+        "inferred_type": "Boolean",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "complete",
+        "query": "complete",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{orderId}"
+      }
+    ],
+    "host": "-",
+    "id": "3ba166e9f26c23145b93aef919226648",
+    "match_pattern": "/v3/store/order/%",
+    "method": "DELETE",
+    "path": "/v3/store/order/{orderId}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "store",
+        "type": "static"
+      },
+      {
+        "name": "order",
+        "type": "static"
+      },
+      {
+        "name": ":orderId",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "username"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "firstName",
+        "query": "firstName"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "lastName",
+        "query": "lastName"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "email",
+        "query": "email"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "password"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "phone",
+        "query": "phone"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "d42bab2464f90aa11fc28a84d6b182f8",
+        "id": 8,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "userStatus",
+        "query": "userStatus"
+      }
+    ],
+    "host": "-",
+    "id": "d42bab2464f90aa11fc28a84d6b182f8",
+    "match_pattern": "/v3/user",
+    "method": "POST",
+    "path": "/v3/user",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 1,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "Element",
+        "query": "[*]"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 2,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "[*].id"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "[*].username"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "firstName",
+        "query": "[*].firstName"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "lastName",
+        "query": "[*].lastName"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "email",
+        "query": "[*].email"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "[*].password"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 8,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "phone",
+        "query": "[*].phone"
+      },
+      {
+        "body_param_name_id": 1,
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 9,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "userStatus",
+        "query": "[*].userStatus"
+      }
+    ],
+    "host": "-",
+    "id": "3df700c591e825435cd5505f958d2d0a",
+    "match_pattern": "/v3/user/createWithList",
+    "method": "POST",
+    "path": "/v3/user/createWithList",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": "createWithList",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "username",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "firstName",
+        "query": "firstName",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "lastName",
+        "query": "lastName",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "email",
+        "query": "email",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "password",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "phone",
+        "query": "phone",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "3df700c591e825435cd5505f958d2d0a",
+        "id": 8,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "userStatus",
+        "query": "userStatus",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "host": "-",
+    "id": "a00d0eef4aa279b908590f1643f33797",
+    "match_pattern": "/v3/user/login",
+    "method": "GET",
+    "path": "/v3/user/login",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": "login",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "query_param_names": [
+      {
+        "endpoint_id": "a00d0eef4aa279b908590f1643f33797",
+        "id": 1,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "username",
+        "query_param_name_id": null
+      },
+      {
+        "endpoint_id": "a00d0eef4aa279b908590f1643f33797",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "password",
+        "query_param_name_id": null
+      }
+    ],
+    "response_header_names": [
+      {
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "X-Rate-Limit",
+        "values": []
+      },
+      {
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "X-Expires-After",
+        "values": []
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "host": "-",
+    "id": "2c5666ee9a52ed5429ef2704ee414266",
+    "match_pattern": "/v3/user/logout",
+    "method": "GET",
+    "path": "/v3/user/logout",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": "logout",
+        "type": "static"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{username}"
+      }
+    ],
+    "host": "-",
+    "id": "8705ad8cf0f363230042bde192314a02",
+    "match_pattern": "/v3/user/%",
+    "method": "GET",
+    "path": "/v3/user/{username}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": ":username",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "response_param_names": [
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "username",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "firstName",
+        "query": "firstName",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "lastName",
+        "query": "lastName",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "email",
+        "query": "email",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "password",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "phone",
+        "query": "phone",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "8705ad8cf0f363230042bde192314a02",
+        "id": 8,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "userStatus",
+        "query": "userStatus",
+        "response_param_name_id": null
+      }
+    ],
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{username}"
+      }
+    ],
+    "body_param_names": [
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 1,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "id",
+        "query": "id"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "username",
+        "query": "username"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 3,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "firstName",
+        "query": "firstName"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 4,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "lastName",
+        "query": "lastName"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 5,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "email",
+        "query": "email"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 6,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "password",
+        "query": "password"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 7,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "phone",
+        "query": "phone"
+      },
+      {
+        "body_param_name_id": null,
+        "endpoint_id": "7a7b21a827acd689b67652a81e268883",
+        "id": 8,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "userStatus",
+        "query": "userStatus"
+      }
+    ],
+    "host": "-",
+    "id": "7a7b21a827acd689b67652a81e268883",
+    "match_pattern": "/v3/user/%",
+    "method": "PUT",
+    "path": "/v3/user/{username}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": ":username",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  },
+  {
+    "aliases": [
+      {
+        "id": 1,
+        "name": "{username}"
+      }
+    ],
+    "host": "-",
+    "id": "b7fdf6832c22f2c0967c930477334603",
+    "match_pattern": "/v3/user/%",
+    "method": "DELETE",
+    "path": "/v3/user/{username}",
+    "path_segment_names": [
+      {
+        "name": "v3",
+        "type": "static"
+      },
+      {
+        "name": "user",
+        "type": "static"
+      },
+      {
+        "name": ":username",
+        "type": "alias"
+      }
+    ],
+    "port": "-",
+    "service_id": "029fc0816212f49430dc87a9c8cd90bc"
+  }
+]

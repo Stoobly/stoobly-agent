@@ -1,0 +1,62 @@
+[
+  {
+    "host": "x.com",
+    "id": "f19d5cb5170386555ffdeb9dcdc928cb",
+    "match_pattern": "/a",
+    "method": "GET",
+    "path": "/a",
+    "path_segment_names": [
+      {
+        "name": "a",
+        "type": "static"
+      }
+    ],
+    "port": "80",
+    "response_param_names": [
+      {
+        "endpoint_id": "f19d5cb5170386555ffdeb9dcdc928cb",
+        "id": 1,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "owner",
+        "query": "owner",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "f19d5cb5170386555ffdeb9dcdc928cb",
+        "id": 2,
+        "inferred_type": "String",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "name",
+        "query": "owner.name",
+        "response_param_name_id": 1
+      },
+      {
+        "endpoint_id": "f19d5cb5170386555ffdeb9dcdc928cb",
+        "id": 3,
+        "inferred_type": "Hash",
+        "is_deterministic": true,
+        "is_required": false,
+        "name": "pet",
+        "query": "pet",
+        "response_param_name_id": null
+      },
+      {
+        "endpoint_id": "f19d5cb5170386555ffdeb9dcdc928cb",
+        "id": 4,
+        "inferred_type": "Integer",
+        "is_deterministic": true,
+        "is_required": true,
+        "name": "id",
+        "query": "pet.id",
+        "response_param_name_id": 3,
+        "values": [
+          0
+        ]
+      }
+    ],
+    "service_id": "df420bf4a1587ccb4e6b535ceb1f34b0"
+  }
+]
