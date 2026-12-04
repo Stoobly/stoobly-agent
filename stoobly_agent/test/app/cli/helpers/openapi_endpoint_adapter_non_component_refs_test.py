@@ -1,7 +1,8 @@
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 import pytest
+import re
 
 from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import (
   OpenApiEndpointAdapter,
@@ -11,6 +12,24 @@ from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import (
 
 _PETSTORE_REF_SID = compute_openapi_service_id("petstore.swagger.io", "80")
 _PETSTORE_REF_EID_POST_V1 = compute_openapi_endpoint_id(_PETSTORE_REF_SID, "/v1/pets", "POST")
+
+_OK = {'200': {'description': 'Success'}}
+_PET = {
+  'type': 'object',
+  'required': ['name'],
+  'properties': {'name': {'type': 'string'}, 'tag': {'type': 'string'}},
+}
+
+
+def _spec(paths: Dict, components: Dict = None) -> Dict:
+  spec = {'openapi': '3.0.0', 'info': {'title': 'Test', 'version': '1.0.0'}, 'paths': paths}
+  if components:
+    spec['components'] = components
+  return spec
+
+
+def _summarize(params: List[dict], parent_key: str) -> List[tuple]:
+  return [(p['id'], p['name'], p['query'], p['inferred_type'], p['is_required'], p[parent_key]) for p in params]
 
 
 @pytest.mark.openapi
@@ -67,6 +86,18 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
           'query': 'tag'
         },
       ],
+      'query_param_names': [
+        {
+          'endpoint_id': _PETSTORE_REF_EID_POST_V1,
+          'id': 1,
+          'inferred_type': 'Integer',
+          'is_deterministic': True,
+          'is_required': False,
+          'name': 'limit',
+          'query': 'limit',
+          'query_param_name_id': None,
+        },
+      ],
       'path_segment_names': [
         {
           'name': 'v1',
@@ -81,252 +112,135 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
 
   def test_adapt_from_file_with_non_component_refs(self, open_api_endpoint_adapter, non_component_ref_spec_path, expected_post_pets_with_path_ref):
     """Test that non-component references like #/paths/.../parameters/0 are resolved correctly"""
-    adapter = open_api_endpoint_adapter
-    
-    # Skip if test file doesn't exist (will be created separately)
-    if not non_component_ref_spec_path.exists():
-      pytest.skip("Non-component reference test file not yet created")
-    
-    endpoints = adapter.adapt_from_file(non_component_ref_spec_path)
-    
-    assert len(endpoints) >= 1
-    post_pets_endpoint = endpoints[0]
-    
-    # Verify the endpoint was correctly adapted with dereferenced parameters
-    assert post_pets_endpoint['method'] == expected_post_pets_with_path_ref['method']
-    assert post_pets_endpoint['path'] == expected_post_pets_with_path_ref['path']
-    assert len(post_pets_endpoint.get('body_param_names', [])) == len(expected_post_pets_with_path_ref['body_param_names'])
+    endpoints = open_api_endpoint_adapter.adapt_from_file(non_component_ref_spec_path)
+
+    assert len(endpoints) == 2
+    assert endpoints[0] == expected_post_pets_with_path_ref
+
+  # Plain dict specs are passed to adapt() as is, so the adapter resolves every $ref itself
 
   def test_dereference_json_pointer_with_escaped_slash(self, open_api_endpoint_adapter):
     """Test that JSON pointer escaping (~1 for /) works correctly"""
-    from openapi_core import OpenAPI
-    import yaml
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {
-        '/users/{id}': {
-          'get': {
-            'parameters': [
-              {
-                'name': 'id',
-                'in': 'path',
-                'required': True,
-                'schema': {'type': 'string'}
-              }
-            ],
-            'responses': {
-              '200': {
-                'description': 'Success',
-                'content': {
-                  'application/json': {
-                    'schema': {'type': 'object'}
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    adapter = open_api_endpoint_adapter
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # Test reference to response content  - SchemaPath doesn't support array indexing via refs
-    # So we test a simpler path reference
-    ref = '#/paths/~1users~1{id}/get'
-    result = adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
-    
-    # Should get the get operation
-    assert 'parameters' in result
-    assert 'responses' in result
+    spec = _spec({
+      '/users/{id}': {
+        'get': {
+          'parameters': [{'name': 'id', 'in': 'path', 'required': True, 'schema': {'type': 'string'}}],
+          'responses': _OK,
+        },
+      },
+      '/accounts/{id}': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1users~1{id}/get/parameters/0'}],
+          'responses': _OK,
+        },
+      },
+    })
+
+    endpoints = open_api_endpoint_adapter.adapt(spec)
+
+    assert endpoints[1]['path'] == '/accounts/{id}'
+    assert endpoints[1]['aliases'] == [{'id': 1, 'name': '{id}'}]
 
   def test_dereference_json_pointer_with_array_index(self, open_api_endpoint_adapter):
-    """Test that path references work correctly"""
-    from openapi_core import OpenAPI
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {
-        '/items': {
-          'get': {
-            'parameters': [
-              {
-                'name': 'first',
-                'in': 'query',
-                'schema': {'type': 'string'}
-              },
-              {
-                'name': 'second',
-                'in': 'query',
-                'schema': {'type': 'integer'}
-              }
-            ],
-            'responses': {
-              '200': {
-                'description': 'Success'
-              }
-            }
-          }
-        }
-      }
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    adapter = open_api_endpoint_adapter
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # Test reference to the get operation
-    ref = '#/paths/~1items/get'
-    result = adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
-    
-    # Should have parameters and responses
-    assert 'parameters' in result
-    assert 'responses' in result
+    """Test that a numeric JSON pointer token indexes into a list"""
+    spec = _spec({
+      '/items': {
+        'get': {
+          'parameters': [
+            {'name': 'first', 'in': 'query', 'schema': {'type': 'string'}},
+            {'name': 'second', 'in': 'query', 'schema': {'type': 'integer'}},
+          ],
+          'responses': _OK,
+        },
+      },
+      '/products': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1items/get/parameters/1'}],
+          'responses': _OK,
+        },
+      },
+    })
 
-  def test_dereference_external_reference_raises_error_in_strict_mode(self, open_api_endpoint_adapter):
+    endpoints = open_api_endpoint_adapter.adapt(spec)
+
+    params = _summarize(endpoints[1]['query_param_names'], 'query_param_name_id')
+    assert params == [(1, 'second', 'second', 'Integer', False, None)]
+
+  def test_dereference_external_reference_raises_error_in_strict_mode(self):
     """Test that external references raise a ValueError in strict mode"""
-    from openapi_core import OpenAPI
-    from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import OpenApiEndpointAdapter
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {}
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    
-    # Create adapter in strict mode
+    spec = _spec({
+      '/pets': {
+        'post': {
+          'requestBody': {'content': {'application/json': {'schema': {
+            'type': 'object',
+            'properties': {'owner': {'$ref': 'external-file.yaml#/components/schemas/Owner'}},
+          }}}},
+          'responses': _OK,
+        },
+      },
+    })
+
     adapter = OpenApiEndpointAdapter(strict_refs=True)
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # External reference should raise ValueError in strict mode
-    ref = 'external-file.yaml#/components/schemas/Pet'
-    
+
     with pytest.raises(ValueError, match='External references are not supported'):
-      adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
-  
-  def test_dereference_external_reference_returns_placeholder_in_lenient_mode(self, open_api_endpoint_adapter):
-    """Test that external references return a placeholder in lenient mode (default)"""
-    from openapi_core import OpenAPI
-    from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import OpenApiEndpointAdapter
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {}
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    
-    # Create adapter in lenient mode (default)
-    adapter = OpenApiEndpointAdapter(strict_refs=False)
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # External reference should return placeholder in lenient mode
-    ref = 'external-file.yaml#/components/schemas/Pet'
-    
-    result = adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
-    
-    # Should return a placeholder object
-    assert result['type'] == 'object'
-    assert 'x-external-ref' in result
-    assert result['x-external-ref'] == ref
+      adapter.adapt(spec)
+
+  def test_dereference_external_reference_returns_placeholder_in_lenient_mode(self):
+    """Test that external references become an object placeholder in lenient mode (default)"""
+    spec = _spec({
+      '/pets': {
+        'post': {
+          'requestBody': {'content': {'application/json': {'schema': {
+            'type': 'object',
+            'properties': {'owner': {'$ref': 'external-file.yaml#/components/schemas/Owner'}},
+          }}}},
+          'responses': _OK,
+        },
+      },
+    })
+
+    endpoints = OpenApiEndpointAdapter(strict_refs=False).adapt(spec)
+
+    params = _summarize(endpoints[0]['body_param_names'], 'body_param_name_id')
+    assert params == [(1, 'owner', 'owner', 'Hash', False, None)]
 
   def test_dereference_nonexistent_path_raises_error(self, open_api_endpoint_adapter):
     """Test that referencing a non-existent path raises a ValueError"""
-    from openapi_core import OpenAPI
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {
-        '/users': {
-          'get': {
-            'responses': {
-              '200': {'description': 'Success'}
-            }
-          }
-        }
-      }
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    adapter = open_api_endpoint_adapter
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # Reference to non-existent path should raise ValueError
-    ref = '#/paths/~1products/get'
-    
-    with pytest.raises(ValueError, match='Could not resolve reference path'):
-      adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
+    spec = _spec({
+      '/users': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1products/get/parameters/0'}],
+          'responses': _OK,
+        },
+      },
+    })
+
+    with pytest.raises(ValueError, match=re.escape('Could not resolve reference path "#/paths/~1products/get/parameters/0"')):
+      open_api_endpoint_adapter.adapt(spec)
 
   def test_dereference_recursive_refs(self, open_api_endpoint_adapter):
     """Test that recursive references (ref within ref) are resolved correctly"""
-    from openapi_core import OpenAPI
-    
-    spec_dict = {
-      'openapi': '3.0.0',
-      'info': {'title': 'Test', 'version': '1.0.0'},
-      'paths': {
-        '/pets': {
-          'get': {
-            'responses': {
-              '200': {
-                'description': 'Success',
-                'content': {
-                  'application/json': {
-                    'schema': {
-                      '$ref': '#/components/schemas/Pet'
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'responses': {'200': {'description': 'Success', 'content': {'application/json': {
+            'schema': {'$ref': '#/components/schemas/Pet'},
+          }}}},
+        },
       },
-      'components': {
-        'schemas': {
-          'Pet': {
-            'type': 'object',
-            'properties': {
-              'name': {'type': 'string'},
-              'tag': {'type': 'string'}
-            },
-            'required': ['name']
-          }
-        }
-      }
-    }
-    
-    openApi = OpenAPI.from_dict(spec_dict)
-    spec = openApi.spec
-    adapter = open_api_endpoint_adapter
-    adapter.spec = spec
-    components = spec.get("components", {})
-    
-    # Reference to response content schema which itself has a $ref
-    ref = '#/paths/~1pets/get/responses/200/content/application~1json/schema'
-    result = adapter._OpenApiEndpointAdapter__dereference(components, ref, spec)
-    
-    # Should resolve through the $ref to the actual Pet schema
-    assert result['type'] == 'object'
-    assert 'name' in result['properties']
-    required = result['required']
-    assert (required.read_value() if hasattr(required, 'read_value') else required) == ['name']
+      '/animals': {
+        'get': {
+          'responses': {'200': {'description': 'Success', 'content': {'application/json': {
+            'schema': {'$ref': '#/paths/~1pets/get/responses/200/content/application~1json/schema'},
+          }}}},
+        },
+      },
+    }, {'schemas': {'Pet': _PET}})
+
+    endpoints = open_api_endpoint_adapter.adapt(spec)
+
+    params = _summarize(endpoints[1]['response_param_names'], 'response_param_name_id')
+    assert params == [
+      (1, 'name', 'name', 'String', True, None),
+      (2, 'tag', 'tag', 'String', False, None),
+    ]
