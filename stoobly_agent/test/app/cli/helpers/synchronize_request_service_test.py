@@ -2,13 +2,19 @@ import copy
 import json
 import pdb
 import pytest
-from stoobly_agent.app.cli.helpers.request_synchronize_handler import RequestSynchronizeHandler
+
+from unittest.mock import MagicMock, call, patch
 
 from stoobly_agent.app.cli.helpers.request_synchronize_handler import RequestSynchronizeHandler
 from stoobly_agent.app.cli.helpers.synchronize_request_service import SynchronizeRequestService
 from stoobly_agent.app.proxy.test.helpers.request_component_names_facade import RequestComponentNamesFacade
 from stoobly_agent.app.settings.constants import request_component
+from stoobly_agent.app.models.factories.resource.local_db.helpers.request_builder import RequestBuilder
+from stoobly_agent.app.settings import Settings
+from stoobly_agent.config.constants.lifecycle_hooks import BEFORE_REQUEST_COMPONENT_CREATE, BEFORE_REQUEST_COMPONENT_DELETE
+from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.test.mock_data.endpoint_show_response import endpoint_show_response
+from stoobly_agent.test.test_helper import reset
 
 
 @pytest.mark.openapi
@@ -170,3 +176,206 @@ class TestSynchronizeRequestService():
     def __decorate_with_values(self, facade: RequestComponentNamesFacade, query: str, value):
       facade.query_index[query]['values'] = value
 
+
+
+def _component_name(name: str, inferred_type: str = 'String', is_required: bool = False, values=None, query: str = None):
+  component_name = {
+    'name': name,
+    'query': query or name,
+    'inferred_type': inferred_type,
+    'is_required': is_required,
+    'is_deterministic': True,
+  }
+  if values is not None:
+    component_name['values'] = values
+  return component_name
+
+
+def _endpoint(query_param_names=None, body_param_names=None, response_param_names=None):
+  return {
+    'aliases': [],
+    'query_param_names': query_param_names or [],
+    'body_param_names': body_param_names or [],
+    'response_param_names': response_param_names or [],
+  }
+
+
+def _build_request(settings: Settings, url: str, method: str = 'GET', body=None, content_type: str = 'application/json') -> Request:
+  properties = {
+    'method': method,
+    'url': url,
+    'status_code': 200,
+    'response_body': {},
+    'response_headers': {'content-type': 'application/json'},
+  }
+  if body is not None:
+    properties['request_body'] = body
+    properties['request_headers'] = {'content-type': content_type}
+
+  status = RequestBuilder(**properties).with_settings(settings).build()[1]
+  assert status == 200
+  return Request.last()
+
+
+@pytest.mark.openapi
+class TestSynchronizeRequest():
+  """
+  synchronize_request rewrites a stored request's query string and body to fit the endpoint
+  contract, then saves each rewritten part through local_db_request_adapter.update.
+  """
+
+  @pytest.fixture(scope='class', autouse=True)
+  @classmethod
+  def settings(cls) -> Settings:
+    return reset()
+
+  @pytest.fixture(scope='function')
+  def local_db_request_adapter(self) -> MagicMock:
+    return MagicMock()
+
+  @pytest.fixture(scope='function')
+  def synchronize_request_service(self, local_db_request_adapter: MagicMock) -> SynchronizeRequestService:
+    return SynchronizeRequestService(local_db_request_adapter=local_db_request_adapter)
+
+  class TestQueryParams():
+    def test_removes_undocumented_and_adds_required_params(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets?limit=3&extra=1')
+      endpoint = _endpoint(query_param_names=[
+        _component_name('limit', 'Integer'),
+        _component_name('sort', is_required=True, values=['name', 'age']),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets?limit=3&sort=name'),
+      ]
+
+    def test_required_param_without_values_is_dropped(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets?limit=3')
+      endpoint = _endpoint(query_param_names=[
+        _component_name('limit', 'Integer'),
+        _component_name('sort', is_required=True),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      # The missing param is added as None, which the query string holds as 'None' and then removes.
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets?limit=3'),
+      ]
+
+    def test_literal_none_value_is_dropped(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets?limit=None&sort=name')
+      endpoint = _endpoint(query_param_names=[_component_name('limit'), _component_name('sort')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets?sort=name'),
+      ]
+
+    def test_repeated_param_keeps_every_value(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets?tags=a&tags=b')
+      endpoint = _endpoint(query_param_names=[
+        _component_name('tags', 'Array'),
+        _component_name('TagsElement', query='tags[*]'),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets?tags=a&tags=b'),
+      ]
+
+    def test_request_without_query_still_saves_url(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets')
+
+      synchronize_request_service.synchronize_request(request, _endpoint())
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+      ]
+
+    def test_before_create_and_delete_hooks_can_veto_changes(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets?extra=1')
+      endpoint = _endpoint(query_param_names=[_component_name('sort', is_required=True, values=['name'])])
+      events = []
+
+      def veto(event):
+        events.append((type(event).__name__, event.key, event.value, event.is_query_param))
+        return True
+
+      lifecycle_hooks = {
+        BEFORE_REQUEST_COMPONENT_CREATE: veto,
+        BEFORE_REQUEST_COMPONENT_DELETE: veto,
+      }
+      synchronize_request_service.synchronize_request(request, endpoint, lifecycle_hooks)
+
+      assert events == [
+        ('SynchronizeCreateEvent', 'sort', 'name', True),
+        ('SynchronizeDeleteEvent', 'extra', None, True),
+      ]
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets?extra=1'),
+      ]
+
+  class TestBody():
+    def test_json_body_removes_undocumented_and_adds_required_params(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST', body={'name': 'a', 'extra': 1}
+      )
+      endpoint = _endpoint(body_param_names=[
+        _component_name('name', is_required=True),
+        _component_name('tag', is_required=True, values=['best']),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='{"name": "a", "tag": "best"}'),
+      ]
+
+    def test_empty_body_with_documented_params_saves_body_unchanged(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets', method='POST')
+      endpoint = _endpoint(body_param_names=[_component_name('name', is_required=True, values=['a'])])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      # Without a content type the body is not decoded, so no params are added.
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body=b''),
+      ]
+
+    @pytest.mark.xfail(strict=True, reason='Form bodies decode to bytes keys with list values, so no field matches the contract and every field is dropped')
+    def test_form_body_keeps_documented_params(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='name=a&extra=1', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name', is_required=True)])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=a'),
+      ]
+
+  class TestWhenSynchronizeFails():
+    def test_nothing_is_saved(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets?extra=1', method='POST', body={'extra': 1}
+      )
+      endpoint = _endpoint(
+        query_param_names=[_component_name('limit')],
+        body_param_names=[_component_name('name')],
+      )
+
+      with patch.object(SynchronizeRequestService, 'synchronize_component', return_value=(False, 'error')) as synchronize_component:
+        synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert synchronize_component.call_count == 2
+      assert local_db_request_adapter.update.call_count == 0
