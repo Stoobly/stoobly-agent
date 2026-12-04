@@ -3,6 +3,7 @@ from typing import List, Optional
 import pytest
 import yaml
 
+from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
 from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import OpenApiEndpointAdapter
 
 _STRING = {'type': 'string'}
@@ -23,7 +24,7 @@ def _body(schema: dict) -> dict:
 
 def _adapt(
   tmp_path, operation: Optional[dict] = None, servers: Optional[list] = None, security_schemes: Optional[dict] = None,
-  path_parameters: Optional[list] = None, schemas: Optional[dict] = None,
+  path_parameters: Optional[list] = None, schemas: Optional[dict] = None, path: str = '/pets',
 ) -> List[dict]:
   path_item = {'post': {'responses': {'200': {'description': 'ok'}}, **(operation or {})}}
   if path_parameters:
@@ -32,7 +33,7 @@ def _adapt(
   spec = {
     'openapi': '3.0.0',
     'info': {'title': 'test', 'version': '1.0.0'},
-    'paths': {'/pets': path_item},
+    'paths': {path: path_item},
     'components': {'schemas': {'Pet': _PET, **(schemas or {})}},
   }
 
@@ -421,6 +422,51 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (3, 'name', 'filter.name', 2, False),
     ]
 
+  def test_additional_properties_true_adds_no_params(self, tmp_path):
+    # Shape: { a?: string, [k: string]: any }
+    # An open map with no value schema is the default, so it looks the same as omitting it.
+    schema = _object({'a': _STRING}, additionalProperties=True)
+
+    params = _adapt(tmp_path, _body(schema))[0]['body_param_names']
+
+    assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('a', None)]
+
+  def test_nested_additional_properties_true_does_not_mark_the_object(self, tmp_path):
+    schema = _object({'p': _object({'a': _STRING}, additionalProperties=True)})
+
+    params = _adapt(tmp_path, _body(schema))[0]['body_param_names']
+
+    assert [(p['query'], p['inferred_type'], p.get('allows_additional_properties')) for p in params] == [
+      ('p', 'Hash', None),
+      ('p.a', 'String', None),
+    ]
+
+  def test_root_object_with_only_additional_properties_true_has_no_body_params(self, tmp_path):
+    endpoints = _adapt(tmp_path, _body({'type': 'object', 'additionalProperties': True}))
+
+    assert 'body_param_names' not in endpoints[0]
+
+  def test_empty_additional_properties_schema_emits_a_wildcard_param(self, tmp_path):
+    # Shape: { p: { [k: string]: any } } written as additionalProperties: {}
+    # Unlike `true`, an empty schema is walked and becomes an untyped wildcard.
+    schema = _object({'p': {'type': 'object', 'additionalProperties': {}}})
+
+    params = _body_params(tmp_path, schema)
+
+    assert params == [
+      (1, 'p', 'p', None, False),
+      (2, 'AdditionalProperty', 'p.*', 1, False),
+    ]
+    assert _adapt(tmp_path, _body(schema))[0]['body_param_names'][1]['inferred_type'] == 'Hash'
+
+  @pytest.mark.xfail(strict=True, reason='An object with no properties is walked as a leaf, so additionalProperties: false is dropped')
+  def test_closed_object_without_properties_is_marked_closed(self, tmp_path):
+    schema = _object({'p': {'type': 'object', 'additionalProperties': False}})
+
+    params = _adapt(tmp_path, _body(schema))[0]['body_param_names']
+
+    assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('p', False)]
+
   @pytest.mark.xfail(strict=True, reason='Required names are shared across the walk, so they leak into sibling objects')
   def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
     schema = _object({
@@ -444,6 +490,63 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     endpoints = _adapt(tmp_path, _body({'$ref': '#/components/schemas/Node'}), schemas={'Node': node})
 
     assert endpoints[0]['body_param_names']
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterEmptySpecFile():
+  @pytest.mark.parametrize('content', ['', '\n', '# only a comment\n', '{}', 'null'])
+  def test_empty_spec_file_has_no_endpoints(self, tmp_path, content):
+    spec_path = tmp_path / 'spec.yaml'
+    spec_path.write_text(content)
+
+    assert OpenApiEndpointAdapter().adapt_from_file(spec_path) == []
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterPathAliases():
+  _ID = {'name': 'id', 'in': 'path', 'required': True, 'schema': _STRING}
+
+  def _spec(self, operation_parameters: list, path_parameters: Optional[list] = None) -> dict:
+    path_item = {'get': {'parameters': operation_parameters, 'responses': {'200': {'description': 'ok'}}}}
+    if path_parameters:
+      path_item['parameters'] = path_parameters
+
+    return {'openapi': '3.0.0', 'info': {'title': 'test', 'version': '1.0.0'}, 'paths': {'/pets/{id}': path_item}}
+
+  def test_alias_declared_on_the_path_item_and_the_operation_is_listed_once(self, tmp_path):
+    endpoints = _adapt(tmp_path, {'parameters': [self._ID]}, path_parameters=[self._ID], path='/pets/{id}')
+
+    assert endpoints[0]['aliases'] == [{'id': 1, 'name': '{id}'}]
+
+  def test_alias_used_twice_in_the_path_is_listed_once(self, tmp_path):
+    endpoints = _adapt(tmp_path, {'parameters': [self._ID]}, path='/pets/{id}/owners/{id}')
+
+    assert endpoints[0]['aliases'] == [{'id': 1, 'name': '{id}'}]
+    assert endpoints[0]['path_segment_names'] == [
+      {'name': 'pets', 'type': 'static'},
+      {'name': ':id', 'type': 'alias'},
+      {'name': 'owners', 'type': 'static'},
+      {'name': ':id', 'type': 'alias'},
+    ]
+
+  def test_query_param_with_the_same_name_as_an_alias_is_kept_separate(self, tmp_path):
+    operation = {'parameters': [self._ID, {'name': 'id', 'in': 'query', 'schema': _STRING}]}
+
+    endpoints = _adapt(tmp_path, operation, path='/pets/{id}')
+
+    assert endpoints[0]['aliases'] == [{'id': 1, 'name': '{id}'}]
+    assert [param['query'] for param in endpoints[0]['query_param_names']] == ['id']
+
+  # A spec file is validated first, which rejects the same parameter twice in one list
+  def test_duplicate_alias_in_one_parameter_list_is_rejected_from_a_file(self, tmp_path):
+    with pytest.raises(OpenAPIValidationError):
+      _adapt(tmp_path, {'parameters': [self._ID, self._ID]}, path='/pets/{id}')
+
+  @pytest.mark.xfail(strict=True, reason="The duplicate check compares 'id' with the stored '{id}', so it never matches")
+  def test_duplicate_alias_in_a_plain_dict_spec_is_listed_once(self):
+    endpoint = OpenApiEndpointAdapter().adapt(self._spec([self._ID, dict(self._ID)]))[0]
+
+    assert endpoint['aliases'] == [{'id': 1, 'name': '{id}'}]
 
 
 @pytest.mark.openapi
@@ -585,6 +688,29 @@ class TestOpenApiEndpointAdapterServerVariables():
     servers = [{'url': 'https://{env}.example.com', 'variables': {'env': {'default': 'dev'}}}]
 
     assert self._hosts_and_paths(tmp_path, servers) == [('dev.example.com', '/pets')]
+
+  def test_default_is_used_when_the_enum_is_empty(self, tmp_path):
+    servers = [{'url': 'https://{env}.example.com', 'variables': {'env': {'default': 'dev', 'enum': []}}}]
+
+    assert self._hosts_and_paths(tmp_path, servers) == [('dev.example.com', '/pets')]
+
+  def test_default_only_variable_combines_with_enum_values(self, tmp_path):
+    servers = [{
+      'url': 'https://{env}.example.com/{version}',
+      'variables': {'env': {'default': 'dev'}, 'version': {'default': 'v1', 'enum': ['v1', 'v2']}},
+    }]
+
+    assert self._hosts_and_paths(tmp_path, servers) == [('dev.example.com', '/v1/pets'), ('dev.example.com', '/v2/pets')]
+
+  def test_default_without_enum_in_a_plain_dict_spec(self):
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'servers': [{'url': 'https://{env}.example.com', 'variables': {'env': {'default': 'dev'}}}],
+      'paths': {'/pets': {'get': {'responses': {'200': {'description': 'ok'}}}}},
+    }
+
+    assert [endpoint['host'] for endpoint in OpenApiEndpointAdapter().adapt(spec)] == ['dev.example.com']
 
   def test_variable_in_the_path(self, tmp_path):
     servers = [{'url': 'https://example.com/{version}', 'variables': {'version': {'default': 'v1', 'enum': ['v1', 'v2']}}}]
