@@ -9,14 +9,13 @@ on:
       - '**/*.md'
       - '.github/**/*.yaml'
       - '.github/**/*.yml'
+  # No paths filters on pull_request: the required "Tests passed" check must report on every PR.
+  # Docs-only changes are skipped by the `changes` job instead.
   pull_request:
     branches:
       - 'master'
       - 'main'
-    paths-ignore:
-      - '**/*.md'
-      - '.github/**/*.yaml'
-      - '.github/**/*.yml'
+  merge_group:
 
 # Workflow-level permissions are inherited by all jobs unless a job overrides them.
 permissions:
@@ -24,8 +23,47 @@ permissions:
   actions: write
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Detect non-docs changes
+        id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+          MQ_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: |
+          case "$EVENT" in
+            pull_request) BASE="$PR_BASE"; HEAD="$PR_HEAD" ;;
+            merge_group) BASE="$MQ_BASE"; HEAD="$MQ_HEAD" ;;
+            *) echo "code=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+
+          # Kept on its own line so a failed diff fails the job instead of silently skipping tests.
+          git diff --name-only "$BASE"..."$HEAD" > changed_files.txt
+          cat changed_files.txt
+
+          # Docs-only: Markdown files and .github config, except this workflow itself.
+          if grep -vE '\.md$|^\.github/' changed_files.txt | grep -q . || grep -qx '.github/workflows/tests.yaml' changed_files.txt; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -57,6 +95,8 @@ jobs:
 
   pytest:
     name: Tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -84,6 +124,8 @@ jobs:
 
   e2e_request_log_forward_proxy_docker:
     name: E2E Request Log - Forward Proxy Docker
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -135,6 +177,8 @@ jobs:
 
   e2e_request_log_reverse_proxy_docker:
     name: E2E Request Log - Reverse Proxy Docker
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -186,6 +230,8 @@ jobs:
 
   e2e_request_log_multi_namespace_docker:
     name: E2E Request Log - Multi-Namespace Docker
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -237,6 +283,8 @@ jobs:
 
   e2e_request_log_forward_proxy_local:
     name: E2E Request Log - Forward Proxy Local
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -263,6 +311,8 @@ jobs:
 
   e2e_workflow_cli:
     name: E2E Workflow and CLI
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: true
@@ -315,3 +365,29 @@ jobs:
           make test/e2e/workflow-cli
 
       - *cancel-on-failure
+
+  tests-passed:
+    name: Tests passed
+    needs:
+      - changes
+      - lint
+      - pytest
+      - e2e_request_log_forward_proxy_docker
+      - e2e_request_log_reverse_proxy_docker
+      - e2e_request_log_multi_namespace_docker
+      - e2e_request_log_forward_proxy_local
+      - e2e_workflow_cli
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "changes: $CHANGES_RESULT"
+          echo "all: $RESULTS"
+          [ "$CHANGES_RESULT" = success ] || exit 1
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
