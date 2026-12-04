@@ -23,7 +23,7 @@ def _body(schema: dict) -> dict:
 
 def _adapt(
   tmp_path, operation: Optional[dict] = None, servers: Optional[list] = None, security_schemes: Optional[dict] = None,
-  path_parameters: Optional[list] = None,
+  path_parameters: Optional[list] = None, schemas: Optional[dict] = None,
 ) -> List[dict]:
   path_item = {'post': {'responses': {'200': {'description': 'ok'}}, **(operation or {})}}
   if path_parameters:
@@ -33,7 +33,7 @@ def _adapt(
     'openapi': '3.0.0',
     'info': {'title': 'test', 'version': '1.0.0'},
     'paths': {'/pets': path_item},
-    'components': {'schemas': {'Pet': _PET}},
+    'components': {'schemas': {'Pet': _PET, **(schemas or {})}},
   }
 
   if servers:
@@ -420,6 +420,30 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (2, 'filter', 'filter', None, False),
       (3, 'name', 'filter.name', 2, False),
     ]
+
+  @pytest.mark.xfail(strict=True, reason='Required names are shared across the walk, so they leak into sibling objects')
+  def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
+    schema = _object({
+      'owner': _object({'name': _STRING}, required=['id']),
+      'pet': _object({'id': {'type': 'integer'}}),
+    })
+
+    params = _body_params(tmp_path, schema)
+
+    assert params == [
+      (1, 'owner', 'owner', None, False),
+      (2, 'name', 'owner.name', 1, False),
+      (3, 'pet', 'pet', None, False),
+      (4, 'id', 'pet.id', 3, False),
+    ]
+
+  @pytest.mark.xfail(strict=True, raises=RecursionError, reason='Self-referencing schemas are walked without a cycle guard')
+  def test_self_referencing_schema_is_walked(self, tmp_path):
+    node = _object({'name': _STRING, 'children': {'type': 'array', 'items': {'$ref': '#/components/schemas/Node'}}})
+
+    endpoints = _adapt(tmp_path, _body({'$ref': '#/components/schemas/Node'}), schemas={'Node': node})
+
+    assert endpoints[0]['body_param_names']
 
 
 @pytest.mark.openapi
