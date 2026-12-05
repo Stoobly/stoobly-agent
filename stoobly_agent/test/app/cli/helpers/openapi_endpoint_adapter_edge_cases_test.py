@@ -448,16 +448,16 @@ class TestOpenApiEndpointAdapterSchemaWalking():
 
   def test_empty_additional_properties_schema_emits_a_wildcard_param(self, tmp_path):
     # Shape: { p: { [k: string]: any } } written as additionalProperties: {}
-    # Unlike `true`, an empty schema is walked and becomes an untyped wildcard.
+    # Unlike `true`, an empty schema is walked; with no type it defaults to an object, so the wildcard is a Hash.
     schema = _object({'p': {'type': 'object', 'additionalProperties': {}}})
 
-    params = _body_params(tmp_path, schema)
+    params = _adapt(tmp_path, _body(schema))[0]['body_param_names']
 
-    assert params == [
+    assert _summarize(params, 'body_param_name_id') == [
       (1, 'p', 'p', None, False),
       (2, 'AdditionalProperty', 'p.*', 1, False),
     ]
-    assert _adapt(tmp_path, _body(schema))[0]['body_param_names'][1]['inferred_type'] == 'Hash'
+    assert next(p for p in params if p['query'] == 'p.*')['inferred_type'] == 'Hash'
 
   @pytest.mark.xfail(strict=True, reason='An object with no properties is walked as a leaf, so additionalProperties: false is dropped')
   def test_closed_object_without_properties_is_marked_closed(self, tmp_path):
@@ -506,13 +506,7 @@ class TestOpenApiEndpointAdapterEmptySpecFile():
 class TestOpenApiEndpointAdapterPathAliases():
   _ID = {'name': 'id', 'in': 'path', 'required': True, 'schema': _STRING}
 
-  def _spec(self, operation_parameters: list, path_parameters: Optional[list] = None) -> dict:
-    path_item = {'get': {'parameters': operation_parameters, 'responses': {'200': {'description': 'ok'}}}}
-    if path_parameters:
-      path_item['parameters'] = path_parameters
-
-    return {'openapi': '3.0.0', 'info': {'title': 'test', 'version': '1.0.0'}, 'paths': {'/pets/{id}': path_item}}
-
+  # The path item's copy is dropped when merging parameters, so this does not reach the alias dedup check (see bug below)
   def test_alias_declared_on_the_path_item_and_the_operation_is_listed_once(self, tmp_path):
     endpoints = _adapt(tmp_path, {'parameters': [self._ID]}, path_parameters=[self._ID], path='/pets/{id}')
 
@@ -544,7 +538,13 @@ class TestOpenApiEndpointAdapterPathAliases():
 
   @pytest.mark.xfail(strict=True, reason="The duplicate check compares 'id' with the stored '{id}', so it never matches")
   def test_duplicate_alias_in_a_plain_dict_spec_is_listed_once(self):
-    endpoint = OpenApiEndpointAdapter().adapt(self._spec([self._ID, dict(self._ID)]))[0]
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets/{id}': {'get': {'parameters': [self._ID, dict(self._ID)], 'responses': {'200': {'description': 'ok'}}}}},
+    }
+
+    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
 
     assert endpoint['aliases'] == [{'id': 1, 'name': '{id}'}]
 
