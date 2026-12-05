@@ -1,3 +1,5 @@
+import json
+
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
@@ -343,8 +345,13 @@ class TestOptionalProjectKey:
     assert str(pk.id) == "7"
 
 
-def _response(status_code=200, body=None, text=""):
-  return SimpleNamespace(status_code=status_code, json=lambda: body, text=text)
+def _response(status_code=200, body=None, text=None):
+  """A real requests.Response; its content is `text` when given, else `body` as JSON."""
+  res = requests.Response()
+  res.status_code = status_code
+  res.encoding = "utf-8"
+  res._content = (text if text is not None else json.dumps(body)).encode()
+  return res
 
 
 class TestEndpointCacheLoadOpenApi:
@@ -358,8 +365,12 @@ class TestEndpointCacheLoadOpenApi:
     assert warning.call_count == 1
     assert warning.call_args[0][0] == "Failed to load OpenAPI spec %s: %s"
 
-  def test_missing_spec_file_yields_no_endpoints(self, tmp_path):
-    assert endpoint_cache_module.load_openapi_endpoints_from_file(str(tmp_path / "missing.yaml")) == []
+  def test_missing_spec_file_logs_and_yields_no_endpoints(self, tmp_path):
+    with patch.object(endpoint_cache_module.logger, "warning") as warning:
+      assert endpoint_cache_module.load_openapi_endpoints_from_file(str(tmp_path / "missing.yaml")) == []
+
+    assert warning.call_count == 1
+    assert warning.call_args[0][0] == "Failed to load OpenAPI spec %s: %s"
 
   def test_openapi_endpoints_without_id_are_skipped(self):
     endpoints = [
