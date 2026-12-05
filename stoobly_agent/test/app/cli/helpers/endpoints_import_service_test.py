@@ -8,6 +8,7 @@ import yaml
 from stoobly_agent.app.cli.helpers.endpoints_import_context import EndpointsImportContext
 from stoobly_agent.app.cli.helpers.endpoints_import_service import (
   cleanup_endpoint,
+  error_handler,
   import_body_param_name,
   import_component_names,
   import_endpoint,
@@ -59,6 +60,11 @@ class FakeResource():
 
 class ExplodingResource(FakeResource):
   def create(self, *args, **kwargs):
+    raise ValueError('boom')
+
+
+class ExplodingDestroyResource(FakeResource):
+  def destroy(self, endpoint_id, **kwargs):
     raise ValueError('boom')
 
 
@@ -328,6 +334,26 @@ class TestImportEndpoints():
     assert [(args[0], args[1]['name']) for args, _ in resources['header_name'].created] == [(10, 'X-Id'), (11, 'X-User')]
     assert resources['endpoint'].destroyed == []
 
+  def test_it_raises_non_http_cleanup_errors(self, capsys):
+    resources = _resources(endpoint=ExplodingDestroyResource(first_id=ENDPOINT_ID), header_name=FakeResource([422]))
+    context = _context([_endpoint('/pets', header_names=[{'name': 'X-Id'}])], resources)
+
+    with pytest.raises(ValueError):
+      import_endpoints(context)
+
+    # The component error is reported before cleanup is attempted
+    assert 'Failed to import endpoint: GET /pets' in capsys.readouterr().err
+
+
+class TestErrorHandler():
+
+  def test_it_prints_only_response_without_message(self, capsys):
+    error = requests.HTTPError(response=_response(500, {'error': 'oops'}))
+
+    error_handler(error)
+
+    assert capsys.readouterr().err == '{"error": "oops"}\nError 500 Reason\n'
+
   def test_it_skips_components_of_existing_endpoint(self):
     resources = _resources(endpoint=FakeResource([409, 201], first_id=10))
     context = _context([
@@ -398,6 +424,7 @@ class TestImportEndpoints():
     assert resources['endpoint'].destroyed == []
 
 
+@pytest.mark.openapi
 class TestImportFromSpec():
   SPEC = {
     'openapi': '3.0.0',
