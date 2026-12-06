@@ -40,7 +40,7 @@ def emit_request_diff_header(
   status_code: Optional[str] = None,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Shared layout: === Request METHOD URL STATUS, then --- snapshot path and +++ resource key."""
+  """Shared layout: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path."""
   request_parts = [part for part in (method, url_line, status_code) if part]
   emit(f"=== Request {' '.join(request_parts)}".rstrip())
   emit_key_and_path(request_key, display_snapshot_path(snapshot_path), emit=emit)
@@ -52,9 +52,9 @@ def emit_key_and_path(
   *,
   emit: Callable[[str], None] = print,
 ) -> None:
-  """Emit --- snapshot path (old) and +++ resource key (new), matching content diffs."""
-  emit(f"--- {path}")
-  emit(f"+++ {key}")
+  """Emit --- resource key (old/DB) and +++ snapshot path (new), matching content diffs."""
+  emit(f"--- {key}")
+  emit(f"+++ {path}")
 
 
 def display_snapshot_path(snapshot_path: str) -> str:
@@ -253,8 +253,9 @@ def emit_request_diff(
     analysis.url_line,
     analysis.request_key_str,
     analysis.snapshot_path,
-    method=_inline_token_diff(analysis.snapshot_method, analysis.current_method),
-    status_code=_inline_token_diff(analysis.snapshot_status_code, analysis.current_status_code),
+    # DB (current) is old/red; snapshot YAML is new/green — additions to YAML show green.
+    method=_inline_token_diff(analysis.current_method, analysis.snapshot_method),
+    status_code=_inline_token_diff(analysis.current_status_code, analysis.snapshot_status_code),
     emit=emit,
   )
 
@@ -263,23 +264,23 @@ def emit_request_diff(
     sections.append(
       (
         "~ Request headers",
-        diff_strings(analysis.snapshot_req_headers_str or "", analysis.current_req_headers_str or ""),
+        diff_strings(analysis.current_req_headers_str or "", analysis.snapshot_req_headers_str or ""),
       )
     )
   if full and analysis.request_body_has_diff:
     sections.append(
-      ("~ Request body", diff_strings(analysis.snapshot_req_body or "", analysis.current_req_body or ""))
+      ("~ Request body", diff_strings(analysis.current_req_body or "", analysis.snapshot_req_body or ""))
     )
   if full and analysis.response_headers_has_diff:
     sections.append(
       (
         "~ Response headers",
-        diff_strings(analysis.snapshot_res_headers_str or "", analysis.current_res_headers_str or ""),
+        diff_strings(analysis.current_res_headers_str or "", analysis.snapshot_res_headers_str or ""),
       )
     )
   if full and analysis.response_body_has_diff:
     sections.append(
-      ("~ Response body", diff_strings(analysis.snapshot_res_body or "", analysis.current_res_body or ""))
+      ("~ Response body", diff_strings(analysis.current_res_body or "", analysis.snapshot_res_body or ""))
     )
 
   for title, body in sections:
@@ -290,9 +291,9 @@ def print_request_diff(request_snapshot: Any, current_request: Any, *, full: boo
   """
   Print diffs for a single request, returning True if any diffs were printed.
   Follows formatting used by scenario diffs:
-    - Header: === Request METHOD URL STATUS, then --- snapshot path and +++ resource key
+    - Header: === Request METHOD URL STATUS, then --- resource key and +++ snapshot path
     - When full=True: ~ Request headers / ~ Request body / ~ Response headers / ~ Response body with unified diffs
-  Snapshot is treated as previous, current as next.
+  Current (DB) is treated as previous, snapshot YAML as next — additions are green, deletions red.
   """
   analysis = analyze_request_diff(request_snapshot, current_request)
   if analysis is None or not analysis.has_diff:
