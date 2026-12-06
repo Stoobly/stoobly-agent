@@ -574,25 +574,29 @@ class TestEndpointCacheFetchProjectEndpoints:
 
     assert cache.index() == []
 
-  def test_request_exception_propagates_and_project_is_not_retried(self):
-    remote = [{"id": 1, "method": "GET", "host": "", "port": "", "match_pattern": "/pets"}]
+  def test_request_exception_propagates(self):
     failure = requests.exceptions.ConnectionError("unreachable")
 
-    with self._remote_index(failure, _response(body=remote)) as (_resource_class, resource):
+    with self._remote_index(failure):
       cache = endpoint_cache_module.EndpointCache()
       # EndpointsResource does not catch network errors, so they reach the caller.
       with pytest.raises(requests.exceptions.ConnectionError):
         cache.with_project("42")
 
-      # The merge key was recorded before the failed fetch, so the same call is now a no-op.
+  @pytest.mark.xfail(strict=True, reason="#969: the merge key is recorded before the fetch, so a failed project is never refetched")
+  def test_project_is_refetched_after_request_exception(self):
+    remote = [{"id": 1, "method": "GET", "host": "", "port": "", "match_pattern": "/pets"}]
+    failure = requests.exceptions.ConnectionError("unreachable")
+
+    with self._remote_index(failure, _response(body=remote)) as (_resource_class, resource):
+      cache = endpoint_cache_module.EndpointCache()
+      with pytest.raises(requests.exceptions.ConnectionError):
+        cache.with_project("42")
+
       cache.with_project("42")
-      assert cache.index() == []
-      assert resource.index.call_count == 1
 
-      # A different param set still fetches.
-      cache.with_project("42", page=1)
+      assert resource.index.call_count == 2
       assert cache.index() == remote
-
 
 class TestEndpointCacheIndex:
   def _cache_with_openapi(self, endpoints):
@@ -609,7 +613,8 @@ class TestEndpointCacheIndex:
 
     assert resource_class.call_count == 0
 
-  def test_without_params_returns_cached_endpoints_sorted_by_id_string(self):
+  @pytest.mark.xfail(strict=True, reason='#968: ids are sorted as strings, so "10" comes before "2"')
+  def test_without_params_returns_cached_endpoints_sorted_by_id(self):
     endpoints = [
       {"id": 10, "method": "GET", "match_pattern": "/b"},
       {"id": 2, "method": "GET", "match_pattern": "/a"},
@@ -617,8 +622,7 @@ class TestEndpointCacheIndex:
     ]
     cache = self._cache_with_openapi(endpoints)
 
-    # Ids are compared as strings, so "10" sorts before "2".
-    assert [ep["id"] for ep in cache.index()] == [1, 10, 2]
+    assert [ep["id"] for ep in cache.index()] == [1, 2, 10]
 
   def test_with_params_queries_remote_instead_of_cache(self):
     remote = [{"id": 77, "method": "GET", "match_pattern": "/remote"}]
