@@ -1,0 +1,42 @@
+openapi: "3.0.0"
+info:
+  version: 1.0.0
+  title: Swagger Petstore (non-component references)
+servers:
+  - url: http://petstore.swagger.io
+paths:
+  /v1/pets:
+    post:
+      summary: Create a pet, reusing the v2 request body and limit parameter by path reference
+      parameters:
+        - $ref: '#/paths/~1v2~1pets/post/parameters/0'
+      requestBody:
+        $ref: '#/paths/~1v2~1pets/post/requestBody'
+      responses:
+        '200':
+          description: pet response
+  /v2/pets:
+    post:
+      summary: Create a pet
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                tag:
+                  type: string
+      responses:
+        '200':
+          description: pet response
