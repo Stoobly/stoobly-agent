@@ -98,6 +98,28 @@ def _create_service(
   assert result.exit_code == 0
 
 
+class TestScaffoldApplyOptionHidden:
+  def test_apply_absent_from_app_create_help(self, runner: CliRunner):
+    result = runner.invoke(scaffold, ['app', 'create', '--help'])
+    assert result.exit_code == 0
+    assert '--apply' not in result.output
+
+  def test_app_create_apply_still_succeeds(self, runner: CliRunner, tmp_path):
+    app_dir_path = tmp_path / 'app'
+    app_dir_path.mkdir()
+    _prepare_app_dir(app_dir_path)
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0
+
+
 class TestScaffoldAppCreateValidation:
   def test_context_dir_path_must_exist(self, runner: CliRunner, tmp_path):
     app_dir_path = tmp_path / 'app'

@@ -111,6 +111,7 @@ command:
                 - name: runtime
                   acceptedValues: [docker, local]
             - name: apply
+              hidden: true
               description: Create scaffold files. Without this, only write to scaffold.yml.
             - name: ui-port
               description: UI service port. Default 4200.
@@ -163,6 +164,7 @@ command:
             - name: quiet
               description: Disable log output.
             - name: apply
+              hidden: true
               description: Create scaffold files. Without this, only write to scaffold.yml.
             - name: scheme
               description: Defaults to https if hostname is set.
@@ -337,6 +339,7 @@ command:
             - name: quiet
               description: Disable log output.
             - name: apply
+              hidden: true
               description: Create scaffold files. Without this, only write to scaffold.yml.
             - name: service
               description: Specify the service(s) to create the workflow for. May be specified multiple times.
@@ -370,6 +373,7 @@ command:
               arguments:
                 - name: path
             - name: apply
+              hidden: true
               description: Apply without saving to scaffold.yml.
             - name: service
               description: Specify service(s) to add the workflow to. May be specified multiple times.
@@ -724,6 +728,7 @@ command:
               arguments:
                 - name: path
             - name: apply
+              hidden: true
               description: Apply to build init scripts. Without this, only write to scaffold.yml.
             - name: workflow
               description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
@@ -741,6 +746,7 @@ command:
               arguments:
                 - name: path
             - name: apply
+              hidden: true
               description: Apply to build init scripts. Without this, only write to scaffold.yml.
             - name: workflow
               description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
@@ -778,6 +784,7 @@ command:
                 - name: strategy
                   acceptedValues: [contract, custom, diff, full, fuzzy, minimal]
             - name: apply
+              hidden: true
               description: Apply to build init scripts. Without this, only write to scaffold.yml.
             - name: workflow
               description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
@@ -934,6 +941,7 @@ command:
                   arguments:
                     - name: pattern
                 - name: apply
+                  hidden: true
                   description: Apply to build init scripts. Without this, only write to scaffold.yml.
                 - name: workflow
                   description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
@@ -976,6 +984,7 @@ command:
                   arguments:
                     - name: pattern
                 - name: apply
+                  hidden: true
                   description: Apply to build init scripts. Without this, only write to scaffold.yml.
                 - name: workflow
                   description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
@@ -1043,6 +1052,7 @@ command:
                   arguments:
                     - name: value
                 - name: apply
+                  hidden: true
                   description: Apply to build init scripts. Without this, only write to scaffold.yml.
                 - name: workflow
                   description: Workflow(s) whose build init script to update. Defaults to all. May be specified multiple times.
