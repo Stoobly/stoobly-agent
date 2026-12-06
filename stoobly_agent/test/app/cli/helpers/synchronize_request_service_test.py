@@ -349,7 +349,7 @@ class TestSynchronizeRequest():
         call(request.id, body=b''),
       ]
 
-    @pytest.mark.xfail(strict=True, reason='Form bodies decode to bytes keys with list values, so no field matches the contract and every field is dropped')
+    @pytest.mark.xfail(strict=True, reason='#967: form bodies decode to bytes keys with list values, so every field is dropped')
     def test_form_body_keeps_documented_params(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(
         settings, 'https://api.example.com/v1/pets', method='POST',
