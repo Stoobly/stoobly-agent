@@ -361,7 +361,6 @@ class TestSynchronizeRequest():
       saved_bodies = [c.kwargs['body'] for c in local_db_request_adapter.update.call_args_list if 'body' in c.kwargs]
       assert [body for body in saved_bodies if body] == []
 
-    @pytest.mark.xfail(strict=True, reason='#967: form bodies decode to bytes keys with list values, so every field is dropped')
     def test_form_body_keeps_documented_params(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(
         settings, 'https://api.example.com/v1/pets', method='POST',
@@ -374,6 +373,37 @@ class TestSynchronizeRequest():
       assert local_db_request_adapter.update.call_args_list == [
         call(request.id, url='https://api.example.com/v1/pets'),
         call(request.id, body='name=a'),
+      ]
+
+    def test_form_body_adds_missing_required_param(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='tag=best', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[
+        _component_name('name', is_required=True, values=['a']),
+        _component_name('tag'),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='tag=best&name=a'),
+      ]
+
+    def test_form_body_keeps_repeated_and_escaped_values(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='name=a+b%26c&tag=x&tag=y', content_type='application/x-www-form-urlencoded; charset=utf-8',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name'), _component_name('tag')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=a+b%26c&tag=x&tag=y'),
       ]
 
   class TestWhenSynchronizeFails():
