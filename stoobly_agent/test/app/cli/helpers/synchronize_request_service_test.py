@@ -4,6 +4,7 @@ import pdb
 import pytest
 
 from unittest.mock import MagicMock, call, patch
+from urllib.parse import parse_qs, urlparse
 
 from stoobly_agent.app.cli.helpers.request_synchronize_handler import RequestSynchronizeHandler
 from stoobly_agent.app.cli.helpers.synchronize_request_service import SynchronizeRequestService
@@ -251,7 +252,8 @@ class TestSynchronizeRequest():
         call(request.id, url='https://api.example.com/v1/pets?limit=3&sort=name'),
       ]
 
-    def test_required_param_without_values_is_dropped(self, settings, synchronize_request_service, local_db_request_adapter):
+    @pytest.mark.xfail(strict=True, reason="#973: the missing required param is added as None, then the 'None' cleanup removes it")
+    def test_required_param_without_values_is_kept(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(settings, 'https://api.example.com/v1/pets?limit=3')
       endpoint = _endpoint(query_param_names=[
         _component_name('limit', 'Integer'),
@@ -260,19 +262,19 @@ class TestSynchronizeRequest():
 
       synchronize_request_service.synchronize_request(request, endpoint)
 
-      # The missing param is added as None, which the query string holds as 'None' and then removes.
-      assert local_db_request_adapter.update.call_args_list == [
-        call(request.id, url='https://api.example.com/v1/pets?limit=3'),
-      ]
+      assert local_db_request_adapter.update.call_count == 1
+      saved_url = local_db_request_adapter.update.call_args.kwargs['url']
+      assert 'sort' in parse_qs(urlparse(saved_url).query, keep_blank_values=True)
 
-    def test_literal_none_value_is_dropped(self, settings, synchronize_request_service, local_db_request_adapter):
+    @pytest.mark.xfail(strict=True, reason="#972: any query value equal to the string 'None' is treated as a placeholder and deleted")
+    def test_literal_none_value_is_kept(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(settings, 'https://api.example.com/v1/pets?limit=None&sort=name')
       endpoint = _endpoint(query_param_names=[_component_name('limit'), _component_name('sort')])
 
       synchronize_request_service.synchronize_request(request, endpoint)
 
       assert local_db_request_adapter.update.call_args_list == [
-        call(request.id, url='https://api.example.com/v1/pets?sort=name'),
+        call(request.id, url='https://api.example.com/v1/pets?limit=None&sort=name'),
       ]
 
     def test_repeated_param_keeps_every_value(self, settings, synchronize_request_service, local_db_request_adapter):

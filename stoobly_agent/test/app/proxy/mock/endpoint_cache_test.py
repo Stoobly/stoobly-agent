@@ -527,7 +527,7 @@ class TestEndpointCachePrefetch:
 
 
 class TestEndpointCacheFetchProjectEndpoints:
-  """_fetch_project_endpoints: one EndpointsResource.index call per (project, params); failures cache []."""
+  """_fetch_project_endpoints: one EndpointsResource.index call per (project, params); failures yield []."""
 
   @contextmanager
   def _remote_index(self, *responses):
@@ -553,19 +553,31 @@ class TestEndpointCacheFetchProjectEndpoints:
       call(project_id="42", ignored_components=1, page=2),
     ]
 
-  def test_non_200_response_logs_and_caches_empty_list(self):
-    with self._remote_index(_response(status_code=500, text="boom")) as (_resource_class, resource), patch.object(
+  def test_non_200_response_logs_and_yields_no_endpoints(self):
+    with self._remote_index(_response(status_code=500, text="boom")), patch.object(
       endpoint_cache_module.logger, "warning"
     ) as warning:
       cache = endpoint_cache_module.EndpointCache()
       cache.with_project("42")
-      cache.with_project("42")
 
       assert cache.index() == []
-      assert cache._fetch_project_endpoints("42", ignored_components=1) == []
 
-    assert resource.index.call_count == 1
     warning.assert_called_once_with("Endpoints index failed for project %s: %s %s", "42", 500, "boom")
+
+  @pytest.mark.xfail(strict=True, reason="#970: a non-200 response is cached as [], so the project is never refetched")
+  def test_project_is_refetched_after_non_200_response(self):
+    remote = [{"id": 1, "method": "GET", "host": "", "port": "", "match_pattern": "/pets"}]
+
+    with self._remote_index(_response(status_code=500, text="boom"), _response(body=remote)) as (
+      _resource_class,
+      resource,
+    ), patch.object(endpoint_cache_module.logger, "warning"):
+      cache = endpoint_cache_module.EndpointCache()
+      cache.with_project("42")
+      cache.with_project("42")
+
+      assert resource.index.call_count == 2
+      assert cache.index() == remote
 
   def test_non_list_json_is_treated_as_empty(self):
     with self._remote_index(_response(body={"error": "unexpected"})):
@@ -605,13 +617,26 @@ class TestEndpointCacheIndex:
       cache.with_openapi_specification("tmp/spec.yaml")
     return cache
 
-  def test_empty_cache_returns_empty_list_without_remote_call(self):
+  def test_empty_cache_without_params_returns_empty_list_without_remote_call(self):
     with patch.object(endpoint_cache_module, "EndpointsResource") as resource_class:
       cache = endpoint_cache_module.EndpointCache()
       assert cache.index() == []
-      assert cache.index(project_id="42") == []
 
     assert resource_class.call_count == 0
+
+  @pytest.mark.xfail(strict=True, reason="#971: index() returns [] for an empty cache before checking params, so the API is skipped")
+  def test_empty_cache_with_params_queries_remote(self):
+    remote = [{"id": 77, "method": "GET", "match_pattern": "/remote"}]
+    resource = MagicMock()
+    resource.index.return_value = _response(body=remote)
+
+    with patch.object(endpoint_cache_module.Settings, "instance", return_value=_make_settings()), patch.object(
+      endpoint_cache_module, "EndpointsResource", return_value=resource
+    ):
+      cache = endpoint_cache_module.EndpointCache()
+      assert cache.index(project_id="42") == remote
+
+    resource.index.assert_called_once_with(project_id="42")
 
   @pytest.mark.xfail(strict=True, reason='#968: ids are sorted as strings, so "10" comes before "2"')
   def test_without_params_returns_cached_endpoints_sorted_by_id(self):
