@@ -603,7 +603,6 @@ class TestOpenApiEndpointAdapterExamples():
       {'id': 1, 'is_deterministic': True, 'is_required': False, 'name': 'X-Trace', 'values': ['abc']},
     ]
 
-  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
   def test_header_param_examples_with_a_value_become_its_values(self, tmp_path):
     operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'required': True, 'schema': _STRING, 'examples': {
       'first': {'value': 'abc'},
@@ -624,7 +623,6 @@ class TestOpenApiEndpointAdapterExamples():
 
     assert endpoints[0]['header_names'][0]['values'] == []
 
-  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
   def test_response_header_examples_become_its_values(self, tmp_path):
     operation = {'responses': {'200': {'description': 'ok', 'headers': {
       'X-Rate': {'schema': {'type': 'integer'}, 'example': 10},
@@ -633,12 +631,23 @@ class TestOpenApiEndpointAdapterExamples():
 
     endpoints = _adapt(tmp_path, operation)
 
+    # _adapt writes the spec with sorted keys, so headers and examples come back in key order
     assert endpoints[0]['response_header_names'] == [
+      {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1h', '1m']},
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': [10]},
-      {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1m', '1h']},
     ]
 
-  # A plain dict spec passed to adapt() keeps examples as a dict, so their values are read today
+  def test_object_examples_from_a_file_become_plain_values(self, tmp_path):
+    operation = {'responses': {'200': {'description': 'ok', 'headers': {
+      'X-Meta': {'schema': {'type': 'object'}, 'example': {'a': 1}},
+      'X-Tags': {'schema': {'type': 'array'}, 'examples': {'nested': {'value': [{'b': 2}]}}},
+    }}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert [header['values'] for header in endpoints[0]['response_header_names']] == [[{'a': 1}], [[{'b': 2}]]]
+
+  # A plain dict spec passed to adapt() keeps examples as a dict
   def test_examples_in_a_plain_dict_spec_become_values(self):
     spec = {
       'openapi': '3.0.0',
