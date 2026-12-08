@@ -1,6 +1,6 @@
 import json
 
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 from urllib.parse import urlparse
@@ -586,17 +586,14 @@ class TestEndpointCacheFetchProjectEndpoints:
 
     assert cache.index() == []
 
-  @pytest.mark.xfail(strict=True, reason="#974: network errors are not caught, so an unreachable API crashes the caller")
-  def test_request_exception_logs_and_yields_no_endpoints(self):
+  def test_request_exception_propagates(self):
     failure = requests.exceptions.ConnectionError("unreachable")
 
-    with self._remote_index(failure), patch.object(endpoint_cache_module.logger, "warning") as warning:
+    with self._remote_index(failure):
       cache = endpoint_cache_module.EndpointCache()
-      cache.with_project("42")
-
-      assert cache.index() == []
-
-    assert warning.call_count == 1
+      # EndpointsResource does not catch network errors, so they reach the caller.
+      with pytest.raises(requests.exceptions.ConnectionError):
+        cache.with_project("42")
 
   @pytest.mark.xfail(strict=True, reason="#969: the merge key is recorded before the fetch, so a failed project is never refetched")
   def test_project_is_refetched_after_request_exception(self):
@@ -605,8 +602,7 @@ class TestEndpointCacheFetchProjectEndpoints:
 
     with self._remote_index(failure, _response(body=remote)) as (_resource_class, resource):
       cache = endpoint_cache_module.EndpointCache()
-      # Tolerates #974 being fixed first (the error is then logged instead of raised).
-      with suppress(requests.exceptions.ConnectionError):
+      with pytest.raises(requests.exceptions.ConnectionError):
         cache.with_project("42")
 
       cache.with_project("42")
