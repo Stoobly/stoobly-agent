@@ -82,7 +82,8 @@ class SynchronizeRequestService():
       success = result[0]
       if success:
         if is_form:
-          encoded_response = urlencode(self.__multi_items(body_params))
+          # mitmproxy decodes form values with surrogateescape; round-trip non-UTF-8 bytes the same way
+          encoded_response = urlencode(self.__multi_items(body_params), encoding='utf-8', errors='surrogateescape')
         else:
           encoded_response = encode_response(body_params, content_type)
         params: RequestShowResponse = {}

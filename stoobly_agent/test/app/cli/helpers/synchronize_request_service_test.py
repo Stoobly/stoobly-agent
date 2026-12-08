@@ -406,6 +406,20 @@ class TestSynchronizeRequest():
         call(request.id, body='name=a+b%26c&tag=x&tag=y'),
       ]
 
+    def test_form_body_keeps_non_utf8_percent_encoded_value(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='name=%E9', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=%E9'),
+      ]
+
   class TestWhenSynchronizeFails():
     def test_nothing_is_saved(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(
