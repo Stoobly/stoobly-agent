@@ -345,11 +345,21 @@ class TestSynchronizeRequest():
 
       synchronize_request_service.synchronize_request(request, endpoint)
 
-      # Without a content type the body is not decoded, so no params are added.
+      # Only dict and list bodies are synchronized (see the TODO in contract.matches), so no params are added.
       assert local_db_request_adapter.update.call_args_list == [
         call(request.id, url='https://api.example.com/v1/pets'),
         call(request.id, body=b''),
       ]
+
+    @pytest.mark.xfail(strict=True, reason='#975: an empty JSON body fails to parse, then is serialized back as the string ""')
+    def test_empty_json_body_stays_empty(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(settings, 'https://api.example.com/v1/pets', method='POST', body='')
+      endpoint = _endpoint(body_param_names=[_component_name('name')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      saved_bodies = [c.kwargs['body'] for c in local_db_request_adapter.update.call_args_list if 'body' in c.kwargs]
+      assert [body for body in saved_bodies if body] == []
 
     @pytest.mark.xfail(strict=True, reason='#967: form bodies decode to bytes keys with list values, so every field is dropped')
     def test_form_body_keeps_documented_params(self, settings, synchronize_request_service, local_db_request_adapter):
