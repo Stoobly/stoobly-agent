@@ -378,6 +378,7 @@ def delete(**kwargs):
   help="Update a service config"
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option('--context-dir-path', default=None, help='Path to Stoobly data directory.')
 @click.option('--detached', type=bool, default=None, help='Use isolated and non-persistent context directory.')
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', type=bool, default=None, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
@@ -391,7 +392,7 @@ def delete(**kwargs):
 @click.option('--upstream-scheme', type=click.Choice(['http', 'https']), help='Upstream service scheme.')
 @click.argument('service_name')
 def update(**kwargs):
-  app = App(kwargs['app_dir_path'])
+  app = App(kwargs['app_dir_path'], **kwargs)
   __validate_app(app)
 
   service = Service(kwargs['service_name'], app)

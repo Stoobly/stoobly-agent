@@ -1,4 +1,5 @@
 import os
+import pathlib
 import shutil
 import tempfile
 
@@ -10,6 +11,8 @@ from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.constants import SERVICES_NAMESPACE
 from stoobly_agent.app.cli.scaffold.service import Service
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
+from stoobly_agent.config.constants import env_vars
+from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.test_helper import reset
 
@@ -48,6 +51,12 @@ class TestScaffoldServiceUpdate:
     def create_scaffold_app(cls, runner: CliRunner, app_dir_path: str, app_name: str):
         LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
         yield
+
+    def test_help_includes_context_dir_path(self, runner: CliRunner):
+        result = runner.invoke(scaffold, ['service', 'update', '--help'])
+        assert result.exit_code == 0
+        assert '--context-dir-path' in result.output
+        assert 'Path to Stoobly data directory.' in result.output
 
     class TestUpdateHostname:
 
@@ -196,3 +205,102 @@ class TestScaffoldServiceUpdate:
             service = Service(service_name, app)
             service_config = ServiceConfig(service.dir_path)
             assert service_config.openapi_specification is True
+
+    class TestUpdateUsesContextDirPath:
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            return 'context-dir-update-service'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def hostname(cls):
+            return 'context-dir.example.com'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def updated_hostname(cls):
+            return 'context-dir-updated.example.com'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def context_layout(cls, temp_dir, app_name, runner: CliRunner, service_name: str, hostname: str):
+            app_dir = pathlib.Path(temp_dir) / 'context-app'
+            context_dir = pathlib.Path(temp_dir) / 'e2e'
+            outside = pathlib.Path(temp_dir) / 'outside'
+            app_dir.mkdir()
+            context_dir.mkdir()
+            outside.mkdir()
+
+            result = runner.invoke(scaffold, [
+                'app', 'create',
+                '--apply',
+                '--app-dir-path', str(app_dir),
+                '--context-dir-path', str(context_dir),
+                '--quiet',
+                app_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', str(app_dir),
+                '--context-dir-path', str(context_dir),
+                '--hostname', hostname,
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            return str(app_dir), str(context_dir), str(outside)
+
+        def test_update_fails_without_context_dir_path(
+            self, runner: CliRunner, context_layout, service_name: str, updated_hostname: str, monkeypatch
+        ):
+            app_dir, _context_dir, outside = context_layout
+            monkeypatch.chdir(outside)
+            monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            monkeypatch.setenv(env_vars.CONTEXT_DIR, outside)
+            DataDir._instances = None
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir,
+                '--hostname', updated_hostname,
+                service_name,
+            ])
+            assert result.exit_code != 0
+            assert '.stoobly' in result.output
+
+        def test_update_uses_context_dir_path(
+            self,
+            runner: CliRunner,
+            context_layout,
+            service_name: str,
+            hostname: str,
+            updated_hostname: str,
+            monkeypatch,
+        ):
+            app_dir, context_dir, outside = context_layout
+            monkeypatch.chdir(outside)
+            monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            monkeypatch.setenv(env_vars.CONTEXT_DIR, outside)
+            DataDir._instances = None
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir,
+                '--context-dir-path', context_dir,
+                '--hostname', updated_hostname,
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir, context_dir_path=context_dir)
+            assert app.context_dir_path == os.path.abspath(context_dir)
+            service = Service(service_name, app)
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.hostname != hostname
+            assert service_config.hostname == updated_hostname
