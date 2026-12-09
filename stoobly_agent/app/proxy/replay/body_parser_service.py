@@ -15,6 +15,7 @@ from .multipart import decode as multipart_decode, encode as multipart_encode
 EVENT_STREAM = 'text/event-stream'
 JSON = 'application/json'
 MULTIPART_FORM = 'multipart/form-data'
+PROTOBUF = 'application/protobuf'
 WWW_FORM_URLENCODED = 'application/x-www-form-urlencoded'
 XML = 'application/xml'
 
@@ -144,12 +145,20 @@ def is_event_stream(content_type: str):
     _content_type = content_type.lower().split(';')[0]
     return _content_type == EVENT_STREAM
 
+def is_protobuf(content_type: str):
+    if not content_type:
+        return False
+
+    _content_type = content_type.lower().split(';')[0]
+    # e.g. application/x-protobuf, application/vnd.google.protobuf
+    return _content_type == PROTOBUF or (_content_type.startswith('application/') and _content_type.endswith('protobuf'))
+
 def is_xml(content_type: str):
     if not content_type:
         return False
 
     _content_type = content_type.lower().split(';')[0]
-    # e.g. custom json content-type: application/x-amz-json
+    # e.g. custom xml content-type: application/atom+xml
     return _content_type == XML or (_content_type.startswith('application/') and _content_type.endswith('xml'))
 
 def __parse_separated_header(header: str):
