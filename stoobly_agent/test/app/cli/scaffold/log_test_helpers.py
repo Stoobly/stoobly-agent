@@ -5,14 +5,20 @@ from typing import List
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 
 
-def wait_for_forward_proxy_ready(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 0.5) -> bool:
+def _http_target(hostname: str, port: int = None) -> str:
+    """Build an http URL host[:port] fragment for proxy probe requests."""
+    return f'{hostname}:{port}' if port is not None else hostname
+
+
+def wait_for_forward_proxy_ready(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 0.5, port: int = None) -> bool:
     """Poll until the forward proxy is accepting and processing HTTP requests."""
     import requests
+    target = _http_target(hostname, port)
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             requests.get(
-                f'http://{hostname}/',
+                f'http://{target}/',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False,
                 timeout=5.0,
@@ -24,14 +30,15 @@ def wait_for_forward_proxy_ready(proxy_url: str, hostname: str, timeout: float =
     return False
 
 
-def wait_for_forward_proxy_intercept(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 1.0) -> bool:
+def wait_for_forward_proxy_intercept(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 1.0, port: int = None) -> bool:
     """Poll until the forward proxy returns 499 for unrecorded requests, confirming intercept mode is active."""
     import requests
+    target = _http_target(hostname, port)
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             resp = requests.get(
-                f'http://{hostname}/',
+                f'http://{target}/',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False,
                 timeout=5.0,
