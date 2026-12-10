@@ -426,9 +426,16 @@ class TestDockerRecordRequestLogE2e():
         @classmethod
         def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name, api_server):
             ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-            # --local so upstream is host.docker.internal:<port> (JsonApiServer on the CI host)
+            # Traefik keeps host port 80; --local upstream is host.docker.internal:LOCAL_JSON_API_PORT
             ScaffoldCliInvoker.cli_service_create(
-                runner, app_dir_path, hostname, service_name, False, port=LOCAL_JSON_API_PORT, local=True
+                runner,
+                app_dir_path,
+                hostname,
+                service_name,
+                False,
+                port=80,
+                local=True,
+                upstream_port=LOCAL_JSON_API_PORT,
             )
 
         @pytest.fixture(scope='class', autouse=True)

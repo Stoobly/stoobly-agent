@@ -92,7 +92,16 @@ class ScaffoldCliInvoker():
     enable_intercept_in_build_init_scripts(app_dir_path)
 
   @staticmethod
-  def cli_service_create(runner: CliRunner, app_dir_path: str, hostname: str, service_name: str, https: bool, port: int = None, local: bool = False):
+  def cli_service_create(
+    runner: CliRunner,
+    app_dir_path: str,
+    hostname: str,
+    service_name: str,
+    https: bool,
+    port: int = None,
+    local: bool = False,
+    upstream_port: int = None,
+  ):
     scheme = 'http'
     default_port = '80'
     if https == True:
@@ -117,6 +126,8 @@ class ScaffoldCliInvoker():
     ]
     if local:
       args.append('--local')
+    if upstream_port is not None:
+      args.extend(['--upstream-port', str(upstream_port)])
     args.append(service_name)
 
     result = runner.invoke(scaffold, args)
