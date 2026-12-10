@@ -269,7 +269,7 @@ command:
               arguments:
                 - name: path
             - name: context-dir-path
-              description: Path to Stoobly data directory.
+              description: Path to a Stoobly context directory. May be specified multiple times.
               arguments:
                 - name: path
             - name: detached
