@@ -378,6 +378,12 @@ def delete(**kwargs):
   help="Update a service config"
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option(
+  '--context-dir-path',
+  multiple=True,
+  type=click.Path(exists=True, file_okay=False, dir_okay=True),
+  help='Path to a Stoobly context directory. May be specified multiple times.',
+)
 @click.option('--detached', type=bool, default=None, help='Use isolated and non-persistent context directory.')
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', type=bool, default=None, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
@@ -391,7 +397,17 @@ def delete(**kwargs):
 @click.option('--upstream-scheme', type=click.Choice(['http', 'https']), help='Upstream service scheme.')
 @click.argument('service_name')
 def update(**kwargs):
-  app = App(kwargs['app_dir_path'])
+  context_dir_paths = kwargs.get('context_dir_path') or ()
+  # App expects a single existing context path. New context dirs are initialized later
+  # via add_context_service (same as service create --apply).
+  app_kwargs = dict(kwargs)
+  app_context = None
+  for context_dir_path in context_dir_paths:
+    if os.path.exists(os.path.join(context_dir_path, DATA_DIR_NAME)):
+      app_context = context_dir_path
+      break
+  app_kwargs['context_dir_path'] = app_context
+  app = App(kwargs['app_dir_path'], **app_kwargs)
   __validate_app(app)
 
   service = Service(kwargs['service_name'], app)
@@ -452,6 +468,11 @@ def update(**kwargs):
     'service',
     kwargs,
   )
+
+  # Same as service create --apply: register the service on each context dir.
+  for context_dir_path in context_dir_paths:
+    add_context_service(context_dir_path, app.app_dir_path, service.service_name)
+
   click.echo(f"Updated {scaffold_path}")
 
 @workflow.command(
