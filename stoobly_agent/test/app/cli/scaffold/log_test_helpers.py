@@ -30,15 +30,27 @@ def wait_for_forward_proxy_ready(proxy_url: str, hostname: str, timeout: float =
     return False
 
 
-def wait_for_forward_proxy_intercept(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 1.0, port: int = None) -> bool:
-    """Poll until the forward proxy returns 499 for unrecorded requests, confirming intercept mode is active."""
+def wait_for_forward_proxy_intercept(
+    proxy_url: str,
+    hostname: str,
+    timeout: float = 30.0,
+    interval: float = 1.0,
+    port: int = None,
+    path: str = '/__intercept_ready__',
+) -> bool:
+    """Poll until the forward proxy returns 499 for unrecorded requests, confirming intercept mode is active.
+
+    Default path is intentionally not the recorded fixture root (`/`), so mock workflows that
+    already recorded `/` still observe 499 instead of a mocked 200.
+    """
     import requests
     target = _http_target(hostname, port)
+    probe_path = path if path.startswith('/') else f'/{path}'
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             resp = requests.get(
-                f'http://{target}/',
+                f'http://{target}{probe_path}',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False,
                 timeout=5.0,

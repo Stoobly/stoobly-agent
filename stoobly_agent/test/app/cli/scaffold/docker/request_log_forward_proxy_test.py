@@ -34,15 +34,22 @@ def find_log_entry(output: str, message: str, method: str = None) -> Optional[di
     return None
 
 
-def wait_for_forward_proxy_intercept(proxy_url: str, hostname: str, timeout: float = 30.0, interval: float = 0.5) -> bool:
+def wait_for_forward_proxy_intercept(
+    proxy_url: str,
+    hostname: str,
+    timeout: float = 30.0,
+    interval: float = 0.5,
+    path: str = '/__intercept_ready__',
+) -> bool:
     """Poll until the forward proxy is intercepting (returns 499 for unrecorded requests)."""
     deadline = time.time() + timeout
     last_status = None
     last_exc = None
+    probe_path = path if path.startswith('/') else f'/{path}'
     while time.time() < deadline:
         try:
             resp = requests.get(
-                f'http://{hostname}/',
+                f'http://{hostname}{probe_path}',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False,
                 timeout=5.0,

@@ -17,10 +17,14 @@ class TestJsonApiServer:
     assert second_body['ok'] is True
     assert first_body['id'] != second_body['id']
 
-  def test_unknown_path_returns_404(self):
+  def test_unknown_path_returns_json_404(self):
     with JsonApiServer() as server:
       res = requests.get(f'{server.base_url}/unknown-endpoint', timeout=5)
     assert res.status_code == 404
+    assert 'application/json' in res.headers['Content-Type']
+    body = res.json()
+    assert body['ok'] is False
+    assert body['path'] == '/unknown-endpoint'
 
   def test_options_returns_no_content(self):
     with JsonApiServer() as server:
