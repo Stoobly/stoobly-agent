@@ -1628,6 +1628,8 @@ def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
     except (IOError, ValueError):
       row['started'] = None
 
+  row['context'] = workflow_info.get('context_dir_path')
+
   return row
 
 def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig, verbose: bool):
