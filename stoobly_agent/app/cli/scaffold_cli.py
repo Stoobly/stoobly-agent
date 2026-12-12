@@ -52,6 +52,10 @@ from stoobly_agent.app.cli.scaffold.workflow_create_command import WorkflowCreat
 from stoobly_agent.app.cli.scaffold.workflow_copy_command import WorkflowCopyCommand
 from stoobly_agent.app.cli.scaffold.workflow_config import WorkflowConfig
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
+from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
+  apply_workflow_namespace_option_defaults,
+  save_workflow_namespace_options,
+)
 from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
 from stoobly_agent.app.cli.scaffold.local.workflow.run_command import LocalWorkflowRunCommand
 from stoobly_agent.app.cli.scaffold.workflow_validate_command import WorkflowValidateCommand
@@ -550,16 +554,25 @@ def copy(**kwargs):
 @click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information, including services. Ignored when --format is set.')
 @click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers. Only applies with --format.')
 @click.argument('workflow_name', required=False, default=None)
-def show(**kwargs):
-  app = App(kwargs['app_dir_path'])
-  __validate_app(app)
-
+@click.pass_context
+def show(ctx, **kwargs):
   workflow_name = kwargs.get('workflow_name')
   namespace = kwargs.get('namespace')
 
   if namespace and not workflow_name:
     click.echo("Error: --namespace requires a workflow_name argument.", err=True)
     sys.exit(1)
+
+  if workflow_name:
+    __with_namespace_defaults(kwargs)
+    app = __app_from_kwargs(kwargs)
+    __validate_app(app)
+    app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx)
+  else:
+    app = App(kwargs['app_dir_path'])
+    __validate_app(app)
+
+  namespace = kwargs.get('namespace')
 
   app_config = AppConfig(app.scaffold_namespace_path)
   verbose = kwargs.get('verbose', False)
@@ -612,7 +625,8 @@ def show(**kwargs):
 @click.option('--service', multiple=True, help='Select which services to log. Defaults to all.')
 @click.option('--user-id', default=os.getuid(), help='OS user ID of the owner of context dir path.')
 @click.argument('workflow_name')
-def down(**kwargs):
+@click.pass_context
+def down(ctx, **kwargs):
   os.environ[env_vars.LOG_LEVEL] = kwargs['log_level']
 
   containerized = kwargs['containerized']
@@ -620,6 +634,7 @@ def down(**kwargs):
 
   app = __app_from_kwargs(kwargs)
   __validate_app(app)
+  app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx, mkdir=False)
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
@@ -762,13 +777,15 @@ def down(**kwargs):
 @click.option('--script-path', help='Path to intermediate script path.')
 @click.option('--service', multiple=True, help='Select which services to log. Defaults to all.')
 @click.argument('workflow_name')
-def tail(**kwargs):
+@click.pass_context
+def tail(ctx, **kwargs):
   os.environ[env_vars.LOG_LEVEL] = kwargs['log_level']
 
   __with_namespace_defaults(kwargs)
 
   app = __app_from_kwargs(kwargs)
   __validate_app(app)
+  app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx, mkdir=False)
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
@@ -939,6 +956,15 @@ def up(**kwargs):
       **command_args,
       **kwargs
     )
+
+    # Persist shared options for dependent commands (down/tail/show).
+    if not dry_run:
+      save_kwargs = dict(kwargs)
+      if not save_kwargs.get('app_dir_path'):
+        save_kwargs['app_dir_path'] = app.dir_path
+      if not save_kwargs.get('context_dir_path'):
+        save_kwargs['context_dir_path'] = app.context_dir_path
+      save_workflow_namespace_options(workflow_namespace, save_kwargs)
   finally:
     if script:
       script.close()
@@ -1190,6 +1216,22 @@ def __apply_context_service_defaults(context_dir_path, kwargs):
   context_services = get_context_services(context_dir_path)
   if context_services:
     kwargs['service'] = tuple(context_services)
+
+def __with_workflow_namespace_option_defaults(app: App, kwargs, ctx=None, mkdir: bool = False):
+  """Apply shared options saved in the workflow namespace, then rebuild App if paths changed."""
+  workflow_namespace = WorkflowNamespace(app, kwargs['namespace'], mkdir=mkdir)
+  if not os.path.exists(workflow_namespace.path):
+    return app
+
+  applied = apply_workflow_namespace_option_defaults(workflow_namespace, kwargs, ctx=ctx)
+  if not applied:
+    return app
+
+  if 'app_dir_path' in applied or 'context_dir_path' in applied:
+    app = __app_from_kwargs(kwargs)
+    __validate_app(app)
+
+  return app
 
 def __get_services(app: App, **kwargs):
   selected_services = list(kwargs['service'])
