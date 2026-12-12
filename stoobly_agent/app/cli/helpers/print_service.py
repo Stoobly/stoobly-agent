@@ -157,3 +157,10 @@ def print_traces(traces, **kwargs: TabulatePrintOptions):
         headers=not kwargs.get('without_headers'),
         select=kwargs.get('select') or []
         )
+
+def print_workflows(workflows, **kwargs: TabulatePrintOptions):
+    tabulate_print(
+        workflows,
+        headers=not kwargs.get('without_headers'),
+        select=kwargs.get('select') or []
+    )

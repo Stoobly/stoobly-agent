@@ -395,13 +395,18 @@ command:
               description: Path to application directory.
               arguments:
                 - name: path
+            - name: format
+              description: Format output.
+              arguments:
+                - name: format
+                  acceptedValues: [json, simple]
             - name: namespace
               description: Workflow namespace. Only valid when workflow_name is provided.
               arguments:
                 - name: namespace
             - name: verbose
               aliases: [v]
-              description: Show detailed information.
+              description: Show detailed information. Ignored when --format is set.
 
         - name: up
           description: Start a scaffold workflow and bring up service(s)
