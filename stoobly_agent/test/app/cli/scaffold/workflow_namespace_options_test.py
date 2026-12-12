@@ -71,6 +71,31 @@ class TestContextDirPathPersistence:
       '/other/context',
     ) == '/other/context'
 
+  def test_symlinked_context_outside_app_keeps_path_as_given(self, tmp_path):
+    # macOS temp dirs sit behind a symlink (/var -> /private/var)
+    real_dir_path = tmp_path / 'real'
+    (real_dir_path / 'app').mkdir(parents=True)
+    (real_dir_path / 'context').mkdir()
+    link_dir_path = tmp_path / 'link'
+    link_dir_path.symlink_to(real_dir_path)
+
+    assert context_dir_path_for_options(
+      str(link_dir_path / 'app'),
+      str(link_dir_path / 'context'),
+    ) == str(link_dir_path / 'context')
+
+  def test_symlinked_context_under_app_is_stored_relative(self, tmp_path):
+    real_app_dir_path = tmp_path / 'real-app'
+    (real_app_dir_path / 'apps' / 'app-1').mkdir(parents=True)
+    link_app_dir_path = tmp_path / 'link-app'
+    link_app_dir_path.symlink_to(real_app_dir_path)
+
+    # Context given through the real path is still recognized as under the symlinked app
+    assert context_dir_path_for_options(
+      str(link_app_dir_path),
+      str(real_app_dir_path / 'apps' / 'app-1'),
+    ) == 'apps/app-1'
+
   def test_resolve_joins_relative_context_to_app(self):
     assert resolve_context_dir_path('/app', 'apps/app-1') == '/app/apps/app-1'
 
