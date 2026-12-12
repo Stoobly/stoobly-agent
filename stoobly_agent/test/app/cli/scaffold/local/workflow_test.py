@@ -22,6 +22,7 @@ from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import mode
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.orm.request import Request
+from stoobly_agent.test.api_server import JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import wait_for_forward_proxy_ready
 from stoobly_agent.test.test_helper import reset
@@ -92,15 +93,24 @@ class TestLocalScaffoldE2e():
     def target_workflow_name(cls):
       yield WORKFLOW_RECORD_TYPE
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+      """Local JSON upstream so record works under scaffold --policy api."""
+      with JsonApiServer() as server:
+        yield server
+
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def create_scaffold_setup(cls, runner: CliRunner, app_dir_path: str, app_name: str, external_service_name: str, external_https_service_name: str, local_service_name: str, hostname: str, https_service_hostname: str, local_hostname: str):
+    def create_scaffold_setup(cls, runner: CliRunner, app_dir_path: str, app_name: str, external_service_name: str, external_https_service_name: str, local_service_name: str, hostname: str, local_hostname: str, api_server: JsonApiServer):
       # Create app with local runtime
       LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
 
-      # Create external user defined services
+      # Create external user defined services (HTTP hostname + local JSON API)
       LocalScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, external_service_name, False)
-      LocalScaffoldCliInvoker.cli_service_create(runner, app_dir_path, https_service_hostname, external_https_service_name, True)
+      LocalScaffoldCliInvoker.cli_service_create(
+        runner, app_dir_path, api_server.host, external_https_service_name, False, port=api_server.port
+      )
 
       # Create local user defined service
       LocalScaffoldCliInvoker.cli_service_create_local(runner, app_dir_path, local_hostname, local_service_name)
@@ -128,9 +138,9 @@ class TestLocalScaffoldE2e():
       except requests.exceptions.ProxyError as e:
         assert True
 
-    def test_request_proxied(self, proxy_url: str):
+    def test_request_proxied(self, proxy_url: str, api_server: JsonApiServer):
       # Use http send request with proxy, do this in python, make the following not check ssl cert
-      res = requests.get('https://docs.stoobly.com', proxies={'http': proxy_url, 'https': proxy_url}, verify=False)
+      res = requests.get(api_server.url, proxies={'http': proxy_url, 'https': proxy_url}, verify=False)
       assert res.status_code == 200, "HTTP request with HTTP_PROXY and HTTPS_PROXY set to the local service should succeed"
 
     def test_app_configuration(self, app_dir_path: str):
@@ -163,9 +173,9 @@ class TestLocalScaffoldE2e():
     def test_intercept_mode_active(self, settings: Settings):
       assert settings.proxy.intercept.active
 
-    def test_records(self, settings: Settings, proxy_url: str):
+    def test_records(self, settings: Settings, proxy_url: str, api_server: JsonApiServer):
       before = len(Request.all())
-      res = requests.get('https://docs.stoobly.com', proxies={'http': proxy_url, 'https': proxy_url}, verify=False)
+      res = requests.get(api_server.url, proxies={'http': proxy_url, 'https': proxy_url}, verify=False)
       assert res.status_code == 200, "HTTP request with HTTP_PROXY and HTTPS_PROXY set to the local service should succeed"
       _requests = Request.all()
       assert len(_requests) == before + 1, "Expected 1 additional request to be recorded"

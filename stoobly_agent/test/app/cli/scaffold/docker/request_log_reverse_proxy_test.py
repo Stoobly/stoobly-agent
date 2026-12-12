@@ -18,8 +18,13 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 from stoobly_agent.config.data_dir import DataDir
+from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliInvoker, _append_error_to_tmp_log, _dump_docker_state
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entries, find_all_log_entries
+
+# Host-local JSON API for docker reverse-proxy record E2E under scaffold --policy api.
+LOCAL_JSON_API_HOSTNAME = 'json-api.test'
+LOCAL_JSON_API_PORT = 18767
 
 
 def find_log_entry(output: str, message: str, method: str = None) -> Optional[dict]:
@@ -388,10 +393,17 @@ class TestDockerRecordRequestLogE2e():
     def app_dir_path(cls, temp_dir):
         yield temp_dir
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+        """JSON upstream on the host; docker proxy reaches it via host.docker.internal."""
+        with JsonApiServer(host='0.0.0.0', port=LOCAL_JSON_API_PORT) as server:
+            yield server
+
     @pytest.fixture(scope='class')
     @classmethod
     def hostname(cls):
-        yield "http.badssl.com"
+        yield LOCAL_JSON_API_HOSTNAME
 
     class TestReverseProxyRecordRequestLog():
 
@@ -412,13 +424,23 @@ class TestDockerRecordRequestLogE2e():
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name):
+        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name, api_server):
             ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-            ScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, False)
+            # Traefik keeps host port 80; --local upstream is host.docker.internal:LOCAL_JSON_API_PORT
+            ScaffoldCliInvoker.cli_service_create(
+                runner,
+                app_dir_path,
+                hostname,
+                service_name,
+                False,
+                port=80,
+                local=True,
+                upstream_port=LOCAL_JSON_API_PORT,
+            )
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
+        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name, api_server):
             ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
             assert wait_for_port('localhost', 80), "Reverse proxy did not become ready on port 80"
             assert wait_for_reverse_proxy_ready(hostname), "stoobly proxy behind Traefik did not become ready"
@@ -438,7 +460,7 @@ class TestDockerRecordRequestLogE2e():
             runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
 
             res = requests.get(
-                'http://localhost:80/',
+                f'http://localhost:80{DEFAULT_PATH}',
                 headers={'Host': hostname},
             )
 
