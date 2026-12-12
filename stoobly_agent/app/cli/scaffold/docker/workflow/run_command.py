@@ -540,7 +540,7 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
       sys.exit(1)
 
     self.workflow_namespace.write_context_file(self.workflow_name, self.context_dir_path)
-    
+
     return timestamp_file
 
   def __release(self):

@@ -122,9 +122,11 @@ class TestScaffoldWorkflowShow:
             assert result.exit_code == 0, result.output
             lines = result.stdout.splitlines()
             assert lines[0].split() == ['name', 'namespace', 'runtime', 'pid', 'context']
-            assert [line.split()[:3] for line in lines[1:]] == [
-                ['record', 'custom', 'local'],
-                ['mock', 'mock', 'local'],
+            pid = str(os.getpid())
+            # An unknown context renders as a blank cell
+            assert [line.split() for line in lines[1:]] == [
+                ['record', 'custom', 'local', pid],
+                ['mock', 'mock', 'local', pid, app_dir_path],
             ]
 
         def test_without_headers_and_select(self, runner: CliRunner, app_dir_path: str):
