@@ -63,12 +63,14 @@ def _deserialize_option_value(key: str, value: Any) -> Any:
 
 def context_dir_path_for_options(app_dir_path: str, context_dir_path: str) -> str:
   """Return context path for options.yml: relative to app when under app, else absolute."""
+  # Resolve symlinks only to decide whether the context is under the app. An outside
+  # context keeps the path as given, matching how an in-app context comes back via app_dir_path.
   app_path = Path(app_dir_path).resolve()
   context_path = Path(context_dir_path).resolve()
   try:
     return context_path.relative_to(app_path).as_posix()
   except ValueError:
-    return str(context_path)
+    return os.path.abspath(context_dir_path)
 
 
 def resolve_context_dir_path(app_dir_path: Optional[str], context_dir_path: Optional[str]) -> Optional[str]:
