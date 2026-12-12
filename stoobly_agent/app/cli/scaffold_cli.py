@@ -359,7 +359,11 @@ def show(ctx, **kwargs):
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.argument('service_name')
 def delete(**kwargs):
-  app = App(kwargs['app_dir_path'])
+  # Pin to --app-dir-path so deletes/scaffold.yml updates do not walk up or use cwd.
+  if kwargs.get('app_dir_path'):
+    app = App(kwargs['app_dir_path'], skip_find_app_dir=True)
+  else:
+    app = App(kwargs['app_dir_path'])
   __validate_app(app)
 
   service = Service(kwargs['service_name'], app)
@@ -412,6 +416,10 @@ def update(**kwargs):
       app_context = context_dir_path
       break
   app_kwargs['context_dir_path'] = app_context
+  # Pin to --app-dir-path so service/.config.yml and scaffold.yml writes land there
+  # instead of AppDataDir walking up to a parent scaffold or falling back to cwd.
+  if kwargs.get('app_dir_path'):
+    app_kwargs['skip_find_app_dir'] = True
   app = App(kwargs['app_dir_path'], **app_kwargs)
   __validate_app(app)
 

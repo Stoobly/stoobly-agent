@@ -12,10 +12,16 @@ from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE
 from stoobly_agent.app.cli.scaffold.service import Service
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
+from stoobly_agent.config.app_data_dir import AppDataDir
 from stoobly_agent.config.constants import env_vars
 from stoobly_agent.config.data_dir import DATA_DIR_NAME, DataDir
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.test_helper import reset
+
+
+def _reset_data_dirs():
+    AppDataDir._instance = None
+    DataDir._instances = None
 
 
 def _read_context_config(context_dir_path: str) -> dict:
@@ -392,3 +398,185 @@ class TestScaffoldServiceUpdate:
             )
             assert create_step['options']['context_dir_path'] == [context_a, context_b]
             assert create_step['options']['port'] == 9090
+
+    class TestUpdatePinsAppDirPath:
+        """--app-dir-path must pin writes; do not walk up or fall back to cwd."""
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            return 'pin-app-dir-service'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def hostname(cls):
+            return 'pin-app-dir.example.com'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def walk_up_layout(cls, temp_dir, runner: CliRunner, service_name: str, hostname: str):
+            parent = pathlib.Path(temp_dir) / 'walk-up-parent'
+            nested = parent / 'nested'
+            outside = pathlib.Path(temp_dir) / 'walk-up-outside'
+            parent.mkdir()
+            nested.mkdir()
+            outside.mkdir()
+
+            result = runner.invoke(scaffold, [
+                'app', 'create',
+                '--apply',
+                '--app-dir-path', str(parent),
+                '--quiet',
+                'walk-up-parent',
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', str(parent),
+                '--hostname', hostname,
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            return str(parent), str(nested), str(outside)
+
+        def test_update_does_not_walk_up_to_parent_scaffold(
+            self,
+            runner: CliRunner,
+            walk_up_layout,
+            service_name: str,
+            hostname: str,
+            monkeypatch,
+        ):
+            parent, nested, outside = walk_up_layout
+            monkeypatch.chdir(outside)
+            monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            _reset_data_dirs()
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', nested,
+                '--hostname', 'should-not-apply.example.com',
+                service_name,
+            ])
+            assert result.exit_code != 0
+            assert 'No scaffold found' in result.output or 'does not exist' in result.output
+
+            _reset_data_dirs()
+            app = App(parent, skip_find_app_dir=True)
+            service = Service(service_name, app)
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.hostname == hostname
+
+            # Must not create a scaffold under the nested --app-dir-path.
+            assert not (pathlib.Path(nested) / DATA_DIR_NAME / 'services').exists()
+            nested_scaffold = pathlib.Path(nested) / DATA_DIR_NAME / 'scaffold.yml'
+            assert not nested_scaffold.exists()
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def cwd_fallback_layout(cls, temp_dir, runner: CliRunner, service_name: str, hostname: str):
+            app_a = pathlib.Path(temp_dir) / 'cwd-app-a'
+            app_b = pathlib.Path(temp_dir) / 'cwd-app-b'
+            app_a.mkdir()
+            app_b.mkdir()
+
+            result = runner.invoke(scaffold, [
+                'app', 'create',
+                '--apply',
+                '--app-dir-path', str(app_a),
+                '--quiet',
+                'cwd-app-a',
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', str(app_a),
+                '--hostname', hostname,
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            # Incomplete .stoobly at B (no services/.config.yml) used to trigger cwd fallback to A.
+            (app_b / DATA_DIR_NAME).mkdir()
+            (app_b / DATA_DIR_NAME / 'scaffold.yml').write_text('version: "1.0"\ncommands: []\n')
+
+            return str(app_a), str(app_b)
+
+        def test_update_does_not_fall_back_to_cwd_scaffold(
+            self,
+            runner: CliRunner,
+            cwd_fallback_layout,
+            service_name: str,
+            hostname: str,
+            monkeypatch,
+        ):
+            app_a, app_b = cwd_fallback_layout
+            monkeypatch.chdir(app_a)
+            monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            _reset_data_dirs()
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_b,
+                '--hostname', 'should-not-apply.example.com',
+                service_name,
+            ])
+            assert result.exit_code != 0
+            assert 'No scaffold found' in result.output or 'does not exist' in result.output
+
+            _reset_data_dirs()
+            app = App(app_a, skip_find_app_dir=True)
+            service = Service(service_name, app)
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.hostname == hostname
+
+            # Must not steal writes into cwd's scaffold.yml or mutate B's stub file.
+            assert not (pathlib.Path(app_a) / DATA_DIR_NAME / 'scaffold.yml').exists()
+            assert (pathlib.Path(app_b) / DATA_DIR_NAME / 'scaffold.yml').read_text() == (
+                'version: "1.0"\ncommands: []\n'
+            )
+
+        def test_update_writes_to_explicit_app_dir(
+            self, runner: CliRunner, app_dir_path: str, temp_dir, monkeypatch
+        ):
+            service_name = 'explicit-app-dir-service'
+            hostname = 'explicit.example.com'
+            updated = 'explicit-updated.example.com'
+            outside = pathlib.Path(temp_dir) / 'explicit-outside'
+            outside.mkdir(exist_ok=True)
+
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            monkeypatch.chdir(outside)
+            monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            _reset_data_dirs()
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--hostname', updated,
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+            assert f'Updated {os.path.join(app_dir_path, DATA_DIR_NAME, "scaffold.yml")}' in result.output
+
+            _reset_data_dirs()
+            app = App(app_dir_path, skip_find_app_dir=True)
+            service = Service(service_name, app)
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.hostname == updated
