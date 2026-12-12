@@ -546,9 +546,9 @@ def copy(**kwargs):
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace. Only valid when workflow_name is provided.')
-@click.option('--select', multiple=True, help='Select column(s) to display. Ignored with --verbose unless --format is set.')
+@click.option('--select', multiple=True, help='Select column(s) to display. Only applies with --format.')
 @click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information, including services. Ignored when --format is set.')
-@click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers. Ignored with --verbose unless --format is set.')
+@click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers. Only applies with --format.')
 @click.argument('workflow_name', required=False, default=None)
 def show(**kwargs):
   app = App(kwargs['app_dir_path'])
@@ -571,7 +571,7 @@ def show(**kwargs):
     if namespace:
       found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
 
-  if not verbose or kwargs.get('format'):
+  if kwargs.get('format'):
     rows = [__workflow_status_row(w, app_config) for w in found_workflows]
     rows.sort(key=lambda r: (r['namespace'], r['name']))
     print_options = select_print_options(kwargs)
