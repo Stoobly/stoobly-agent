@@ -68,7 +68,7 @@ from stoobly_agent.config.constants import env_vars
 from stoobly_agent.config.data_dir import DataDir, DATA_DIR_NAME
 from stoobly_agent.lib.api.keys.project_key import ProjectKey
 from stoobly_agent.lib.logger import bcolors, DEBUG, ERROR, INFO, Logger, WARNING
-from .helpers.print_service import FORMATS, print_services, select_print_options
+from .helpers.print_service import FORMATS, JSON_FORMAT, print_services, print_workflows, select_print_options
 from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
@@ -544,8 +544,11 @@ def copy(**kwargs):
   help="Show information about running workflow(s)"
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace. Only valid when workflow_name is provided.')
-@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information.')
+@click.option('--select', multiple=True, help='Select column(s) to display. Only applies with --format.')
+@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information, including services. Ignored when --format is set.')
+@click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers. Only applies with --format.')
 @click.argument('workflow_name', required=False, default=None)
 def show(**kwargs):
   app = App(kwargs['app_dir_path'])
@@ -555,7 +558,7 @@ def show(**kwargs):
   namespace = kwargs.get('namespace')
 
   if namespace and not workflow_name:
-    click.echo("Error: --namespace requires a workflow_name argument.")
+    click.echo("Error: --namespace requires a workflow_name argument.", err=True)
     sys.exit(1)
 
   app_config = AppConfig(app.scaffold_namespace_path)
@@ -567,6 +570,17 @@ def show(**kwargs):
     found_workflows = [w for w in found_workflows if w['workflow_name'] == workflow_name]
     if namespace:
       found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
+
+  # Stable order for every output format
+  found_workflows.sort(key=lambda w: (w['namespace'], w['workflow_name']))
+
+  if kwargs.get('format'):
+    rows = [__workflow_status_row(w, app_config) for w in found_workflows]
+    print_options = select_print_options(kwargs)
+    # Print nothing for an empty table; JSON still prints []
+    if rows or print_options['format'] == JSON_FORMAT:
+      print_workflows(rows, **print_options)
+    return
 
   if not found_workflows:
     if workflow_name and namespace:
@@ -1592,6 +1606,27 @@ def __find_running_workflows(app: App, app_config: AppConfig):
 
   return found_workflows
 
+def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
+  """Build a machine-readable row for a running workflow."""
+  row = {
+    'name': workflow_info['workflow_name'],
+    'namespace': workflow_info['namespace'],
+  }
+
+  if app_config.runtime_local:
+    row['runtime'] = 'local'
+    row['pid'] = workflow_info['pid']
+  else:
+    row['runtime'] = 'docker'
+    try:
+      with open(workflow_info['file_path'], 'r') as f:
+        timestamp = float(f.read().strip())
+      row['started'] = datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+    except (IOError, ValueError):
+      row['started'] = None
+
+  return row
+
 def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig, verbose: bool):
   """Print status for a single workflow."""
   workflow_name = workflow_info['workflow_name']
@@ -1616,12 +1651,8 @@ def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig
     click.echo(f"  {'PID':<12}{workflow_info['pid']}")
   else:
     # Read timestamp for Docker runtime
-    try:
-      with open(workflow_info['file_path'], 'r') as f:
-        timestamp = float(f.read().strip())
-      started = datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M:%S')
-    except (IOError, ValueError):
-      started = "unknown"
+    # Same UTC ISO-8601 value as the table and JSON output
+    started = __workflow_status_row(workflow_info, app_config)['started'] or "unknown"
     click.echo(f"  {'Runtime':<12}docker")
     click.echo(f"  {'Started':<12}{started}")
 
