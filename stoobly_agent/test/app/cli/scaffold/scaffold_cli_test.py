@@ -1270,3 +1270,22 @@ class TestScaffoldWorkflowShowContext:
     command._DockerWorkflowRunCommand__release()
     assert not os.path.exists(workflow_namespace.timestamp_file_path('record'))
     assert not os.path.exists(workflow_namespace.context_file_path('record'))
+
+  def test_context_file_write_failure_does_not_abort_up(self, runner: CliRunner, tmp_path):
+    from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
+    from stoobly_agent.app.cli.scaffold.local.workflow.run_command import LocalWorkflowRunCommand
+
+    workflow_namespace = self._create_app(runner, tmp_path, 'docker')
+    # A directory at the context file path makes the write fail
+    os.makedirs(workflow_namespace.context_file_path('record'))
+    app = App(str(tmp_path), context_dir_path=str(tmp_path))
+
+    docker_command = DockerWorkflowRunCommand(app, workflow_name='record', workflow_namespace=workflow_namespace)
+    docker_command._DockerWorkflowRunCommand__create_timestamp_file()
+    assert os.path.exists(workflow_namespace.timestamp_file_path('record'))
+
+    local_command = LocalWorkflowRunCommand(app, workflow_name='record', workflow_namespace=workflow_namespace)
+    local_command._LocalWorkflowRunCommand__create_pid_file(os.getpid())
+    assert os.path.exists(workflow_namespace.pid_file_path('record'))
+
+    assert workflow_namespace.read_context_file('record') is None

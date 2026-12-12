@@ -133,11 +133,19 @@ class WorkflowNamespace():
     return os.path.join(self.path, self.timestamp_file_name(workflow_name))
 
   def write_context_file(self, workflow_name: str, context_dir_path: str):
-    """Save the context dir path the workflow was started with, next to its PID/timestamp file."""
+    """Save the context dir path the workflow was started with, next to its PID/timestamp file.
+
+    The file is informational (workflow show falls back to 'unknown'), so a failure only warns
+    and never aborts a workflow that has already started.
+    """
     context_file_path = self.context_file_path(workflow_name)
-    os.makedirs(os.path.dirname(context_file_path), exist_ok=True)
-    with open(context_file_path, 'w') as f:
-      f.write(context_dir_path)
+    try:
+      os.makedirs(os.path.dirname(context_file_path), exist_ok=True)
+      with open(context_file_path, 'w') as f:
+        f.write(context_dir_path)
+    except Exception as e:
+      Logger.instance(LOG_ID).warning(f"Failed to create context file: {e}")
+      return None
     return context_file_path
 
   def traefik_config_relative_path(self, path: str):
