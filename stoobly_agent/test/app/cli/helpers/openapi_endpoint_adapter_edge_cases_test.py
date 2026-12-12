@@ -25,6 +25,7 @@ def _body(schema: dict) -> dict:
 def _adapt(
   tmp_path, operation: Optional[dict] = None, servers: Optional[list] = None, security_schemes: Optional[dict] = None,
   path_parameters: Optional[list] = None, schemas: Optional[dict] = None, path: str = '/pets',
+  components: Optional[dict] = None, sort_keys: bool = True,
 ) -> List[dict]:
   path_item = {'post': {'responses': {'200': {'description': 'ok'}}, **(operation or {})}}
   if path_parameters:
@@ -43,8 +44,10 @@ def _adapt(
   if security_schemes:
     spec['components']['securitySchemes'] = security_schemes
 
+  spec['components'].update(components or {})
+
   spec_path = tmp_path / 'spec.yaml'
-  spec_path.write_text(yaml.safe_dump(spec))
+  spec_path.write_text(yaml.safe_dump(spec, sort_keys=sort_keys))
 
   return OpenApiEndpointAdapter().adapt_from_file(spec_path)
 
@@ -603,7 +606,6 @@ class TestOpenApiEndpointAdapterExamples():
       {'id': 1, 'is_deterministic': True, 'is_required': False, 'name': 'X-Trace', 'values': ['abc']},
     ]
 
-  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
   def test_header_param_examples_with_a_value_become_its_values(self, tmp_path):
     operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'required': True, 'schema': _STRING, 'examples': {
       'first': {'value': 'abc'},
@@ -624,21 +626,39 @@ class TestOpenApiEndpointAdapterExamples():
 
     assert endpoints[0]['header_names'][0]['values'] == []
 
-  @pytest.mark.xfail(strict=True, raises=AttributeError, reason='Examples loaded from a file are a SchemaPath, which has no values()')
   def test_response_header_examples_become_its_values(self, tmp_path):
     operation = {'responses': {'200': {'description': 'ok', 'headers': {
       'X-Rate': {'schema': {'type': 'integer'}, 'example': 10},
       'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
     }}}}
 
-    endpoints = _adapt(tmp_path, operation)
+    endpoints = _adapt(tmp_path, operation, sort_keys=False)
 
     assert endpoints[0]['response_header_names'] == [
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': [10]},
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1m', '1h']},
     ]
 
-  # A plain dict spec passed to adapt() keeps examples as a dict, so their values are read today
+  def test_object_examples_from_a_file_become_plain_values(self, tmp_path):
+    operation = {'responses': {'200': {'description': 'ok', 'headers': {
+      'X-Meta': {'schema': {'type': 'object'}, 'example': {'a': 1}},
+      'X-Tags': {'schema': {'type': 'array'}, 'examples': {'nested': {'value': [{'b': 2}]}}},
+    }}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert [header['values'] for header in endpoints[0]['response_header_names']] == [[{'a': 1}], [[{'b': 2}]]]
+
+  def test_ref_examples_from_a_file_become_values(self, tmp_path):
+    operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
+      'shared': {'$ref': '#/components/examples/Trace'},
+    }}]}
+
+    endpoints = _adapt(tmp_path, operation, components={'examples': {'Trace': {'value': 'abc'}}})
+
+    assert endpoints[0]['header_names'][0]['values'] == ['abc']
+
+  # A plain dict spec passed to adapt() keeps examples as a dict
   def test_examples_in_a_plain_dict_spec_become_values(self):
     spec = {
       'openapi': '3.0.0',
@@ -660,6 +680,24 @@ class TestOpenApiEndpointAdapterExamples():
     assert endpoint['header_names'][0]['values'] == ['abc', 'def']
     assert endpoint['response_header_names'][0]['values'] == ['1m', '1h']
 
+
+  @pytest.mark.xfail(strict=True, reason='#979: a $ref entry in examples is not dereferenced in a plain dict spec')
+  def test_ref_examples_in_a_plain_dict_spec_become_values(self):
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets': {'get': {
+        'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
+          'shared': {'$ref': '#/components/examples/Trace'},
+        }}],
+        'responses': {'200': {'description': 'ok'}},
+      }}},
+      'components': {'examples': {'Trace': {'value': 'abc'}}},
+    }
+
+    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
+
+    assert endpoint['header_names'][0]['values'] == ['abc']
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterServerVariables():

@@ -704,12 +704,13 @@ class OpenApiEndpointAdapter():
     values = []
 
     if 'example' in definition:
-      values = [definition['example']]
+      values = [_read_value(definition['example'])]
 
     examples = definition.get('examples', {})
     if examples:
-      for example in examples.values():
+      # Spec files load as SchemaPath, which has items() but no values()
+      for _, example in examples.items():
         if 'value' in example:
-          values.append(example['value'])
+          values.append(_read_value(example['value']))
 
     return values
