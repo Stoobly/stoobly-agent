@@ -52,6 +52,11 @@ from stoobly_agent.app.cli.scaffold.workflow_create_command import WorkflowCreat
 from stoobly_agent.app.cli.scaffold.workflow_copy_command import WorkflowCopyCommand
 from stoobly_agent.app.cli.scaffold.workflow_config import WorkflowConfig
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
+from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
+  apply_workflow_namespace_option_defaults,
+  prepare_workflow_namespace_options_for_save,
+  save_workflow_namespace_options,
+)
 from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
 from stoobly_agent.app.cli.scaffold.local.workflow.run_command import LocalWorkflowRunCommand
 from stoobly_agent.app.cli.scaffold.workflow_validate_command import WorkflowValidateCommand
@@ -68,7 +73,7 @@ from stoobly_agent.config.constants import env_vars
 from stoobly_agent.config.data_dir import DataDir, DATA_DIR_NAME
 from stoobly_agent.lib.api.keys.project_key import ProjectKey
 from stoobly_agent.lib.logger import bcolors, DEBUG, ERROR, INFO, Logger, WARNING
-from .helpers.print_service import FORMATS, print_services, select_print_options
+from .helpers.print_service import FORMATS, JSON_FORMAT, print_services, print_workflows, select_print_options
 from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
@@ -378,6 +383,12 @@ def delete(**kwargs):
   help="Update a service config"
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option(
+  '--context-dir-path',
+  multiple=True,
+  type=click.Path(exists=True, file_okay=False, dir_okay=True),
+  help='Path to a Stoobly context directory. May be specified multiple times.',
+)
 @click.option('--detached', type=bool, default=None, help='Use isolated and non-persistent context directory.')
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', type=bool, default=None, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
@@ -391,7 +402,17 @@ def delete(**kwargs):
 @click.option('--upstream-scheme', type=click.Choice(['http', 'https']), help='Upstream service scheme.')
 @click.argument('service_name')
 def update(**kwargs):
-  app = App(kwargs['app_dir_path'])
+  context_dir_paths = kwargs.get('context_dir_path') or ()
+  # App expects a single existing context path. New context dirs are initialized later
+  # via add_context_service (same as service create --apply).
+  app_kwargs = dict(kwargs)
+  app_context = None
+  for context_dir_path in context_dir_paths:
+    if os.path.exists(os.path.join(context_dir_path, DATA_DIR_NAME)):
+      app_context = context_dir_path
+      break
+  app_kwargs['context_dir_path'] = app_context
+  app = App(kwargs['app_dir_path'], **app_kwargs)
   __validate_app(app)
 
   service = Service(kwargs['service_name'], app)
@@ -452,6 +473,11 @@ def update(**kwargs):
     'service',
     kwargs,
   )
+
+  # Same as service create --apply: register the service on each context dir.
+  for context_dir_path in context_dir_paths:
+    add_context_service(context_dir_path, app.app_dir_path, service.service_name)
+
   click.echo(f"Updated {scaffold_path}")
 
 @workflow.command(
@@ -523,19 +549,32 @@ def copy(**kwargs):
   help="Show information about running workflow(s)"
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace. Only valid when workflow_name is provided.')
-@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information.')
+@click.option('--select', multiple=True, help='Select column(s) to display. Only applies with --format.')
+@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information, including services. Ignored when --format is set.')
+@click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers. Only applies with --format.')
 @click.argument('workflow_name', required=False, default=None)
-def show(**kwargs):
-  app = App(kwargs['app_dir_path'])
-  __validate_app(app)
-
+@click.pass_context
+def show(ctx, **kwargs):
   workflow_name = kwargs.get('workflow_name')
-  namespace = kwargs.get('namespace')
+  # Keep the explicit CLI namespace for filtering. __with_namespace_defaults fills
+  # namespace from workflow_name for option lookup only; omitting --namespace must
+  # still list all matching workflows (including custom namespaces).
+  namespace_filter = kwargs.get('namespace')
 
-  if namespace and not workflow_name:
-    click.echo("Error: --namespace requires a workflow_name argument.")
+  if namespace_filter and not workflow_name:
+    click.echo("Error: --namespace requires a workflow_name argument.", err=True)
     sys.exit(1)
+
+  if workflow_name:
+    __with_namespace_defaults(kwargs)
+    app = __app_from_kwargs(kwargs)
+    __validate_app(app)
+    app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx)
+  else:
+    app = App(kwargs['app_dir_path'])
+    __validate_app(app)
 
   app_config = AppConfig(app.scaffold_namespace_path)
   verbose = kwargs.get('verbose', False)
@@ -544,12 +583,23 @@ def show(**kwargs):
 
   if workflow_name:
     found_workflows = [w for w in found_workflows if w['workflow_name'] == workflow_name]
-    if namespace:
-      found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
+    if namespace_filter:
+      found_workflows = [w for w in found_workflows if w['namespace'] == namespace_filter]
+
+  # Stable order for every output format
+  found_workflows.sort(key=lambda w: (w['namespace'], w['workflow_name']))
+
+  if kwargs.get('format'):
+    rows = [__workflow_status_row(w, app_config) for w in found_workflows]
+    print_options = select_print_options(kwargs)
+    # Print nothing for an empty table; JSON still prints []
+    if rows or print_options['format'] == JSON_FORMAT:
+      print_workflows(rows, **print_options)
+    return
 
   if not found_workflows:
-    if workflow_name and namespace:
-      click.echo(f"No running workflow found for '{workflow_name}' with namespace '{namespace}'.")
+    if workflow_name and namespace_filter:
+      click.echo(f"No running workflow found for '{workflow_name}' with namespace '{namespace_filter}'.")
     elif workflow_name:
       click.echo(f"No running workflow found for '{workflow_name}'.")
     else:
@@ -577,7 +627,8 @@ def show(**kwargs):
 @click.option('--service', multiple=True, help='Select which services to log. Defaults to all.')
 @click.option('--user-id', default=os.getuid(), help='OS user ID of the owner of context dir path.')
 @click.argument('workflow_name')
-def down(**kwargs):
+@click.pass_context
+def down(ctx, **kwargs):
   os.environ[env_vars.LOG_LEVEL] = kwargs['log_level']
 
   containerized = kwargs['containerized']
@@ -585,6 +636,7 @@ def down(**kwargs):
 
   app = __app_from_kwargs(kwargs)
   __validate_app(app)
+  app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx, mkdir=False)
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
@@ -727,13 +779,15 @@ def down(**kwargs):
 @click.option('--script-path', help='Path to intermediate script path.')
 @click.option('--service', multiple=True, help='Select which services to log. Defaults to all.')
 @click.argument('workflow_name')
-def tail(**kwargs):
+@click.pass_context
+def tail(ctx, **kwargs):
   os.environ[env_vars.LOG_LEVEL] = kwargs['log_level']
 
   __with_namespace_defaults(kwargs)
 
   app = __app_from_kwargs(kwargs)
   __validate_app(app)
+  app = __with_workflow_namespace_option_defaults(app, kwargs, ctx=ctx, mkdir=False)
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
@@ -904,6 +958,13 @@ def up(**kwargs):
       **command_args,
       **kwargs
     )
+
+    # Persist shared options for dependent commands (down/tail/show).
+    if not dry_run:
+      save_workflow_namespace_options(
+        workflow_namespace,
+        prepare_workflow_namespace_options_for_save(app, kwargs),
+      )
   finally:
     if script:
       script.close()
@@ -1155,6 +1216,22 @@ def __apply_context_service_defaults(context_dir_path, kwargs):
   context_services = get_context_services(context_dir_path)
   if context_services:
     kwargs['service'] = tuple(context_services)
+
+def __with_workflow_namespace_option_defaults(app: App, kwargs, ctx=None, mkdir: bool = False):
+  """Apply shared options saved in the workflow namespace, then rebuild App if paths changed."""
+  workflow_namespace = WorkflowNamespace(app, kwargs['namespace'], mkdir=mkdir)
+  if not os.path.exists(workflow_namespace.path):
+    return app
+
+  applied = apply_workflow_namespace_option_defaults(workflow_namespace, kwargs, ctx=ctx)
+  if not applied:
+    return app
+
+  if 'app_dir_path' in applied or 'context_dir_path' in applied:
+    app = __app_from_kwargs(kwargs)
+    __validate_app(app)
+
+  return app
 
 def __get_services(app: App, **kwargs):
   selected_services = list(kwargs['service'])
@@ -1571,6 +1648,27 @@ def __find_running_workflows(app: App, app_config: AppConfig):
 
   return found_workflows
 
+def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
+  """Build a machine-readable row for a running workflow."""
+  row = {
+    'name': workflow_info['workflow_name'],
+    'namespace': workflow_info['namespace'],
+  }
+
+  if app_config.runtime_local:
+    row['runtime'] = 'local'
+    row['pid'] = workflow_info['pid']
+  else:
+    row['runtime'] = 'docker'
+    try:
+      with open(workflow_info['file_path'], 'r') as f:
+        timestamp = float(f.read().strip())
+      row['started'] = datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+    except (IOError, ValueError):
+      row['started'] = None
+
+  return row
+
 def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig, verbose: bool):
   """Print status for a single workflow."""
   workflow_name = workflow_info['workflow_name']
@@ -1595,12 +1693,8 @@ def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig
     click.echo(f"  {'PID':<12}{workflow_info['pid']}")
   else:
     # Read timestamp for Docker runtime
-    try:
-      with open(workflow_info['file_path'], 'r') as f:
-        timestamp = float(f.read().strip())
-      started = datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d %H:%M:%S')
-    except (IOError, ValueError):
-      started = "unknown"
+    # Same UTC ISO-8601 value as the table and JSON output
+    started = __workflow_status_row(workflow_info, app_config)['started'] or "unknown"
     click.echo(f"  {'Runtime':<12}docker")
     click.echo(f"  {'Started':<12}{started}")
 

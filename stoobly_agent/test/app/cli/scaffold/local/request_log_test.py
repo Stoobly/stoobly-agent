@@ -26,13 +26,12 @@ from stoobly_agent.lib.intercepted_requests.logger import InterceptedRequestsLog
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.lib.intercepted_requests.scaffold_logger import ScaffoldInterceptedRequestsLogger
+from stoobly_agent.test.api_server import JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import wait_for_forward_proxy_intercept
 from stoobly_agent.test.test_helper import (
     DETERMINISTIC_GET_REQUEST_HOST,
     DETERMINISTIC_GET_REQUEST_URL,
-    NON_DETERMINISTIC_GET_REQUEST_HOST,
-    NON_DETERMINISTIC_GET_REQUEST_URL,
     reset,
 )
 from typing import Optional
@@ -51,11 +50,6 @@ def find_log_entry(output: str, message: str, method: str = None) -> Optional[di
         except json.JSONDecodeError:
             continue
     return None
-
-
-@pytest.fixture
-def non_deterministic_get_request_unknown_url():
-    return NON_DETERMINISTIC_GET_REQUEST_URL.rstrip('/') + '/unknown-endpoint'
 
 
 @pytest.fixture
@@ -220,15 +214,31 @@ class TestRequestLogWithRecordedRequestsE2e():
         path = os.path.abspath(os.path.join(data_dir.tmp_dir_path, '..', '..'))
         yield path
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+        with JsonApiServer() as server:
+            yield server
+
     @pytest.fixture(scope='class')
     @classmethod
-    def hostname(cls):
-        yield NON_DETERMINISTIC_GET_REQUEST_HOST
+    def hostname(cls, api_server: JsonApiServer):
+        yield api_server.host
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def request_url(cls, api_server: JsonApiServer):
+        yield api_server.url
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def unknown_request_url(cls, api_server: JsonApiServer):
+        yield f'{api_server.base_url}/unknown-endpoint'
 
     @pytest.fixture(scope='class')
     @classmethod
     def service_name(cls):
-        yield "dog-api"
+        yield "local-json-api"
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -237,13 +247,15 @@ class TestRequestLogWithRecordedRequestsE2e():
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, hostname: str):
+    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, api_server: JsonApiServer):
         LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-        LocalScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, True)
+        LocalScaffoldCliInvoker.cli_service_create(
+            runner, app_dir_path, api_server.host, service_name, False, port=api_server.port
+        )
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def record_then_mock_workflow(cls, create_scaffold_setup, runner: CliRunner, app_dir_path: str, proxy_url: str, settings: Settings):
+    def record_then_mock_workflow(cls, create_scaffold_setup, runner: CliRunner, app_dir_path: str, proxy_url: str, settings: Settings, request_url: str):
         """Record a request, then switch to mock workflow for testing."""
         # Pre-generate CA certs so workflow up skips sudo cert install
         CertificateAuthority(certs_dir=DataDir.instance().ca_certs_dir_path).generate_certs()
@@ -254,9 +266,8 @@ class TestRequestLogWithRecordedRequestsE2e():
         settings.load()
 
         # Record a request
-
         requests.get(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -277,14 +288,14 @@ class TestRequestLogWithRecordedRequestsE2e():
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_MOCK_TYPE)
         time.sleep(1)
 
-    def test_successful_mock_logged_at_info_level(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str):
+    def test_successful_mock_logged_at_info_level(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str, request_url: str, hostname: str):
         """Test that successful mock requests are logged at INFO level (default)."""
         # Clear log first
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
         # Make the recorded request - should succeed with mocked response
         res = requests.get(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -307,7 +318,7 @@ class TestRequestLogWithRecordedRequestsE2e():
         # Check specific field values
         assert entry['level'] == 'INFO'
         assert entry['method'] == 'GET'
-        assert NON_DETERMINISTIC_GET_REQUEST_HOST in entry.get('url', '')
+        assert hostname in entry.get('url', '')
         assert entry['status_code'] == 200
         assert 'scenario_key' in entry
 
@@ -316,14 +327,14 @@ class TestRequestLogWithRecordedRequestsE2e():
         assert entry.get('user_agent'), "user_agent should exist and not be empty"
         assert entry.get('latency_ms') is not None, "latency_ms should exist"
 
-    def test_unrecorded_request_logged_as_error(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str, non_deterministic_get_request_unknown_url: str):
+    def test_unrecorded_request_logged_as_error(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str, unknown_request_url: str):
         """Test that unrecorded requests in mock mode are logged as errors."""
         # Clear log first
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
         # Make an unrecorded request - should trigger 499
         res = requests.get(
-            non_deterministic_get_request_unknown_url,
+            unknown_request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -341,14 +352,14 @@ class TestRequestLogWithRecordedRequestsE2e():
         assert entry['level'] == 'ERROR'
         assert entry['status_code'] == NOT_FOUND
 
-    def test_options_request_not_logged_as_failure(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str):
+    def test_options_request_not_logged_as_failure(self, app_dir_path, record_then_mock_workflow, runner: CliRunner, proxy_url: str, request_url: str):
         """Test that OPTIONS requests are not logged as mock failures."""
         # Clear log first
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
         # Make an OPTIONS request - should get CORS response, not logged as failure
         res = requests.options(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -583,15 +594,26 @@ class TestRequestLogWithRecordWorkflowE2e():
         path = os.path.abspath(os.path.join(data_dir.tmp_dir_path, '..', '..'))
         yield path
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+        with JsonApiServer() as server:
+            yield server
+
     @pytest.fixture(scope='class')
     @classmethod
-    def hostname(cls):
-        yield NON_DETERMINISTIC_GET_REQUEST_HOST
+    def hostname(cls, api_server: JsonApiServer):
+        yield api_server.host
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def request_url(cls, api_server: JsonApiServer):
+        yield api_server.url
 
     @pytest.fixture(scope='class')
     @classmethod
     def service_name(cls):
-        yield "dog-api-record"
+        yield "local-json-api-record"
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -600,9 +622,11 @@ class TestRequestLogWithRecordWorkflowE2e():
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, hostname: str):
+    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, api_server: JsonApiServer):
         LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-        LocalScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, True)
+        LocalScaffoldCliInvoker.cli_service_create(
+            runner, app_dir_path, api_server.host, service_name, False, port=api_server.port
+        )
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -621,12 +645,12 @@ class TestRequestLogWithRecordWorkflowE2e():
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_RECORD_TYPE)
         time.sleep(1)
 
-    def test_successful_record_logged_at_info_level(self, app_dir_path, record_workflow, runner: CliRunner, proxy_url: str):
+    def test_successful_record_logged_at_info_level(self, app_dir_path, record_workflow, runner: CliRunner, proxy_url: str, request_url: str, hostname: str):
         """Test that successfully recorded requests are logged at INFO level."""
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_RECORD_TYPE, '--app-dir-path', app_dir_path])
 
         res = requests.get(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -646,21 +670,21 @@ class TestRequestLogWithRecordWorkflowE2e():
 
         assert entry['level'] == 'INFO'
         assert entry['method'] == 'GET'
-        assert NON_DETERMINISTIC_GET_REQUEST_HOST in entry.get('url', '')
+        assert hostname in entry.get('url', '')
         assert entry['status_code'] == 200
 
         assert entry.get('timestamp'), "timestamp should exist and not be empty"
         assert entry.get('user_agent'), "user_agent should exist and not be empty"
         assert entry.get('latency_ms') is not None, "latency_ms should exist"
 
-    def test_options_request_not_logged_as_failure(self, app_dir_path, record_workflow, runner: CliRunner, proxy_url: str):
+    def test_options_request_not_logged_as_failure(self, app_dir_path, record_workflow, runner: CliRunner, proxy_url: str, request_url: str):
         """Test that OPTIONS requests are not logged as record failures."""
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_RECORD_TYPE, '--app-dir-path', app_dir_path])
 
-        # In record mode, OPTIONS is forwarded to the real server (e.g. returns 405).
+        # In record mode, OPTIONS is forwarded to the real server.
         # Unlike mock mode, there is no synthetic CORS 200 — status code is not relevant here.
         requests.options(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -701,15 +725,26 @@ class TestRequestLogWithDevelopWorkflowE2e():
         path = os.path.abspath(os.path.join(data_dir.tmp_dir_path, '..', '..'))
         yield path
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+        with JsonApiServer() as server:
+            yield server
+
     @pytest.fixture(scope='class')
     @classmethod
-    def hostname(cls):
-        yield NON_DETERMINISTIC_GET_REQUEST_HOST
+    def hostname(cls, api_server: JsonApiServer):
+        yield api_server.host
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def request_url(cls, api_server: JsonApiServer):
+        yield api_server.url
 
     @pytest.fixture(scope='class')
     @classmethod
     def service_name(cls):
-        yield "dog-api-develop"
+        yield "local-json-api-develop"
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -718,9 +753,11 @@ class TestRequestLogWithDevelopWorkflowE2e():
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
-    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, hostname: str):
+    def create_scaffold_setup(cls, settings, runner: CliRunner, app_dir_path: str, app_name: str, service_name: str, api_server: JsonApiServer):
         LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-        LocalScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, True)
+        LocalScaffoldCliInvoker.cli_service_create(
+            runner, app_dir_path, api_server.host, service_name, False, port=api_server.port
+        )
 
     @pytest.fixture(scope="class", autouse=True)
     @classmethod
@@ -739,12 +776,12 @@ class TestRequestLogWithDevelopWorkflowE2e():
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_DEVELOP_TYPE)
         time.sleep(1)
 
-    def test_successful_develop_logged_at_info_level(self, app_dir_path, develop_workflow, runner: CliRunner, proxy_url: str):
+    def test_successful_develop_logged_at_info_level(self, app_dir_path, develop_workflow, runner: CliRunner, proxy_url: str, request_url: str, hostname: str):
         """Test that successfully developed requests are logged at INFO level."""
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_DEVELOP_TYPE, '--app-dir-path', app_dir_path])
 
         res = requests.get(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
@@ -764,21 +801,21 @@ class TestRequestLogWithDevelopWorkflowE2e():
 
         assert entry['level'] == 'INFO'
         assert entry['method'] == 'GET'
-        assert NON_DETERMINISTIC_GET_REQUEST_HOST in entry.get('url', '')
+        assert hostname in entry.get('url', '')
         assert entry['status_code'] == 200
 
         assert entry.get('timestamp'), "timestamp should exist and not be empty"
         assert entry.get('user_agent'), "user_agent should exist and not be empty"
         assert entry.get('latency_ms') is not None, "latency_ms should exist"
 
-    def test_options_request_not_logged_as_failure(self, app_dir_path, develop_workflow, runner: CliRunner, proxy_url: str):
+    def test_options_request_not_logged_as_failure(self, app_dir_path, develop_workflow, runner: CliRunner, proxy_url: str, request_url: str):
         """Test that OPTIONS requests are not logged as develop failures."""
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_DEVELOP_TYPE, '--app-dir-path', app_dir_path])
 
         # In develop mode, OPTIONS is forwarded to the real server.
         # It should not appear as a "Develop failure" in the request log.
         requests.options(
-            NON_DETERMINISTIC_GET_REQUEST_URL,
+            request_url,
             proxies={'http': proxy_url, 'https': proxy_url},
             verify=False
         )
