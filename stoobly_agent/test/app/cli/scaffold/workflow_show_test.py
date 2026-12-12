@@ -327,8 +327,13 @@ class TestScaffoldWorkflowShowContext:
         # Same helper workflow up uses to build options.yml
         save_workflow_namespace_options(workflow_namespace, prepare_workflow_namespace_options_for_save(app, {}))
 
-    def test_containerized_up_shows_host_context(self, runner: CliRunner, tmp_path):
+    def test_containerized_up_shows_host_context(self, runner: CliRunner, tmp_path, monkeypatch):
         # Makefile runs: workflow up --containerized --app-dir-path <host> --context-dir-path <host>
+        # Stand in for the container's home dir, which can't be created outside a container
+        import stoobly_agent.app.cli.scaffold.app as app_module
+        container_home_dir_path = tmp_path / 'container-home'
+        monkeypatch.setattr(app_module, 'STOOBLY_HOME_DIR', str(container_home_dir_path))
+
         workflow_namespace = self._create_app(runner, tmp_path, 'local')
         self._write_running_pid(workflow_namespace)
         host_context_dir_path = tmp_path / 'contexts' / 'dev'
@@ -338,6 +343,7 @@ class TestScaffoldWorkflowShowContext:
             context_dir_path=str(host_context_dir_path),
             containerized=True,
         )
+        assert containerized_app.context_dir_path == str(container_home_dir_path)
         self._save_as_up(workflow_namespace, containerized_app)
 
         output = self._show(runner, tmp_path)
