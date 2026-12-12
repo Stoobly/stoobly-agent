@@ -9,7 +9,10 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from stoobly_agent import COMMAND
 from stoobly_agent.app.cli.scaffold.constants import CORE_WORKFLOWS
-from stoobly_agent.app.cli.scaffold.path_options import relativize_options
+from stoobly_agent.app.cli.scaffold.path_options import (
+  relativize_absolute_options,
+  relativize_options,
+)
 from stoobly_agent.config.data_dir import DataDir
 
 HTTP_METHODS = ['GET', 'POST', 'OPTIONS', 'PATCH', 'PUT', 'DELETE']
@@ -408,6 +411,10 @@ def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> st
 
     merged = _merge_options_into_create(dict(existing_options), patch)
     merged[name_key] = target_name
+    # Patch relativization only covers keys present on this update. Absolute
+    # paths left on the create step (common when update omits --app-dir-path)
+    # must still be rewritten relative to scaffold.yml.
+    merged = relativize_absolute_options(merged, _config_dir_for_scaffold_path(path))
 
     _assign_mapping(existing, {
       'resource': resource,

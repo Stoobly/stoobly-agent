@@ -68,3 +68,38 @@ def relativize_options(options: Dict[str, Any], config_dir: str) -> Dict[str, An
     else:
       relativized[key] = value
   return relativized
+
+
+def relativize_absolute_path_value(value: Any, config_dir: str) -> Any:
+  """Convert absolute stored paths to config-dir-relative; leave relatives alone.
+
+  Relative values in scaffold.yml are already relative to the config file
+  directory (unlike CLI input, which is cwd-relative), so they must not be
+  re-resolved against cwd.
+  """
+  if not isinstance(value, str):
+    return value
+
+  expanded = os.path.expanduser(value)
+  if not os.path.isabs(expanded):
+    return value.replace('\\', '/')
+
+  return os.path.relpath(os.path.abspath(expanded), os.path.abspath(config_dir)).replace(
+    '\\', '/'
+  )
+
+
+def relativize_absolute_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
+  """Rewrite absolute path options; preserve paths already relative to config_dir."""
+  relativized = {}
+  for key, value in options.items():
+    if key in PATH_OPTION_KEYS:
+      if isinstance(value, list):
+        relativized[key] = [
+          relativize_absolute_path_value(item, config_dir) for item in value
+        ]
+      else:
+        relativized[key] = relativize_absolute_path_value(value, config_dir)
+    else:
+      relativized[key] = value
+  return relativized

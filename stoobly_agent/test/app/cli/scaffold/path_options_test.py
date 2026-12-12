@@ -3,6 +3,8 @@ import os
 from stoobly_agent.app.cli.scaffold.path_options import (
   expand_options,
   expand_path_value,
+  relativize_absolute_options,
+  relativize_absolute_path_value,
   relativize_options,
   relativize_path_value,
 )
@@ -56,6 +58,34 @@ class TestRelativizePathValue:
     )
 
     assert relativize_path_value(str(tmp_path / 'apps' / 'web'), str(config_dir)) == '../apps/web'
+
+
+class TestRelativizeAbsolutePathValue:
+  def test_absolute_becomes_relative(self, tmp_path):
+    config_dir = tmp_path / '.stoobly'
+    config_dir.mkdir()
+    assert relativize_absolute_path_value(str(tmp_path), str(config_dir)) == '..'
+
+  def test_relative_preserved(self, tmp_path, monkeypatch):
+    config_dir = tmp_path / 'app' / '.stoobly'
+    config_dir.mkdir(parents=True)
+    # cwd elsewhere so abspath('..') would resolve incorrectly if misused
+    monkeypatch.chdir(tmp_path)
+    assert relativize_absolute_path_value('..', str(config_dir)) == '..'
+    assert relativize_absolute_path_value('../apps/web', str(config_dir)) == '../apps/web'
+
+  def test_options_only_rewrites_absolutes(self, tmp_path):
+    config_dir = tmp_path / '.stoobly'
+    config_dir.mkdir()
+    options = {
+      'app_dir_path': str(tmp_path),
+      'context_dir_path': ['../apps/web', str(tmp_path / 'ctx')],
+      'hostname': 'api.example.com',
+    }
+    result = relativize_absolute_options(options, str(config_dir))
+    assert result['app_dir_path'] == '..'
+    assert result['context_dir_path'] == ['../apps/web', '../ctx']
+    assert result['hostname'] == 'api.example.com'
 
 
 class TestExpandPathValue:

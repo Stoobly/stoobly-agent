@@ -216,6 +216,54 @@ class TestScaffoldSaveCli:
     assert os.path.exists(os.path.join(app_dir, DATA_DIR_NAME, 'services', 'api'))
     assert not os.path.exists(scaffold_path)
 
+  def test_service_update_rewrites_existing_absolute_paths(
+    self, runner: CliRunner, app_dir: str, monkeypatch
+  ):
+    """Update must relativize absolute paths already on the create step (#992).
+
+    When --app-dir-path is omitted, it is absent from the update patch; without
+    post-merge absolute normalization those paths would remain absolute.
+    """
+    _create_app(runner, app_dir, '--apply')
+    _create_service(
+      runner, app_dir, 'api',
+      '--hostname', 'api.example.com',
+      '--scheme', 'https',
+      '--port', '443',
+      '--apply',
+    )
+    scaffold_path = _scaffold_path(app_dir)
+    with open(scaffold_path, 'w') as fp:
+      yaml.safe_dump({
+        'version': 1,
+        'commands': [{
+          'resource': 'service',
+          'action': 'create',
+          'options': {
+            'service_name': 'api',
+            'app_dir_path': app_dir,
+            'hostname': 'api.example.com',
+            'port': 443,
+          },
+        }],
+      }, fp, default_flow_style=False, sort_keys=False)
+
+    monkeypatch.chdir(app_dir)
+    DataDir.handle_chdir()
+
+    result = runner.invoke(scaffold, [
+      'service', 'update',
+      '--port', '8443',
+      'api',
+    ])
+    assert result.exit_code == 0, result.output
+
+    data = _read_scaffold(scaffold_path)
+    step = data['commands'][0]
+    assert step['options']['port'] == 8443
+    assert step['options']['app_dir_path'] == '..'
+    assert not os.path.isabs(step['options']['app_dir_path'])
+
   def test_service_update_merges_into_create(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--apply')
     _create_service(
