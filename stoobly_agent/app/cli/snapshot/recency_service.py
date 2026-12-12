@@ -134,6 +134,18 @@ def unprocessed_put_created_at_ts(
   resource_id: str,
 ) -> Optional[float]:
   """Unix seconds for the collapsed unprocessed PUT, if any."""
+  created_at_ms = _unprocessed_put_created_at_ms(log, resource, resource_id)
+  if created_at_ms is None:
+    return None
+  return created_at_ms / float(HISTORY_TIMESTAMP_SCALE)
+
+
+def _unprocessed_put_created_at_ms(
+  log: Optional[Log],
+  resource: str,
+  resource_id: str,
+) -> Optional[int]:
+  """Millisecond epoch for the collapsed unprocessed PUT, if any."""
   if log is None:
     log = Log()
   for event in log.unprocessed_events:
@@ -141,9 +153,7 @@ def unprocessed_put_created_at_ts(
       continue
     if event.resource != resource or event.resource_id != resource_id:
       continue
-    if event.created_at is None:
-      return None
-    return event.created_at / float(HISTORY_TIMESTAMP_SCALE)
+    return event.created_at
   return None
 
 
@@ -160,13 +170,16 @@ def pending_put_covers_files(
   new persist when the user edits files after create (which also leaves a
   pending PUT).
   """
-  event_ts = unprocessed_put_created_at_ts(log, resource, resource_id)
-  if event_ts is None:
+  event_ms = _unprocessed_put_created_at_ms(log, resource, resource_id)
+  if event_ms is None:
     return False
   if file_mtime is None:
     return True
-  # File edits after the pending PUT must have a strictly newer mtime.
-  return file_mtime <= event_ts
+  # History PUT created_at is millisecond-resolution. Compare file mtime at the
+  # same granularity so sub-ms filesystem clocks cannot outrun a just-written PUT
+  # (persist rewrites blobs then appends the event in the same wall-clock ms).
+  file_ms = int(file_mtime * HISTORY_TIMESTAMP_SCALE)
+  return file_ms <= event_ms
 
 
 def _ref_blob_mtimes(snapshot: RequestSnapshot) -> List[float]:

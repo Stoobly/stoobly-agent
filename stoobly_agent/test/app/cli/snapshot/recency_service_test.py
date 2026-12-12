@@ -9,9 +9,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 from stoobly_agent.app.cli.snapshot.recency_service import (
   SOURCE_DB,
   SOURCE_FILE,
+  pending_put_covers_files,
   request_snapshot_diff_source,
   scenario_snapshot_diff_source,
   to_unix_ts,
@@ -19,6 +23,11 @@ from stoobly_agent.app.cli.snapshot.recency_service import (
 from stoobly_agent.app.cli.scenario_cli import scenario
 from stoobly_agent.app.cli.snapshot_cli import snapshot
 from stoobly_agent.app.models.factories.resource.local_db.helpers.log import Log
+from stoobly_agent.app.models.factories.resource.local_db.helpers.log_event import (
+  HISTORY_TIMESTAMP_SCALE,
+  PUT_ACTION,
+  REQUEST_RESOURCE,
+)
 from stoobly_agent.app.models.factories.resource.local_db.helpers.request_snapshot import (
   RequestSnapshot,
 )
@@ -89,6 +98,33 @@ class TestToUnixTs:
 
   def test_none(self):
     assert to_unix_ts(None) is None
+
+
+class TestPendingPutCoversFiles:
+  def _log_with_put(self, resource_id: str, created_at_ms: int):
+    event = SimpleNamespace(
+      action=PUT_ACTION,
+      resource=REQUEST_RESOURCE,
+      resource_id=resource_id,
+      created_at=created_at_ms,
+    )
+    log = MagicMock()
+    log.unprocessed_events = [event]
+    return log
+
+  def test_sub_millisecond_file_mtime_still_covered(self):
+    """Regression: history PUT timestamps are ms-truncated; FS mtimes are not."""
+    created_at_ms = 1_700_000_000_500
+    log = self._log_with_put('req-uuid', created_at_ms)
+    # Same millisecond as the PUT, with extra sub-ms noise on the file clock.
+    file_mtime = created_at_ms / float(HISTORY_TIMESTAMP_SCALE) + 0.0007
+    assert pending_put_covers_files(log, REQUEST_RESOURCE, 'req-uuid', file_mtime) is True
+
+  def test_full_millisecond_newer_file_is_not_covered(self):
+    created_at_ms = 1_700_000_000_500
+    log = self._log_with_put('req-uuid', created_at_ms)
+    file_mtime = (created_at_ms + 1) / float(HISTORY_TIMESTAMP_SCALE)
+    assert pending_put_covers_files(log, REQUEST_RESOURCE, 'req-uuid', file_mtime) is False
 
 
 class TestRequestSnapshotDiffSource:
