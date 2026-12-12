@@ -454,6 +454,7 @@ class TestScaffoldServiceUpdate:
             parent, nested, outside = walk_up_layout
             monkeypatch.chdir(outside)
             monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            monkeypatch.delenv(env_vars.CONTEXT_DIR, raising=False)
             _reset_data_dirs()
 
             result = runner.invoke(scaffold, [
@@ -463,10 +464,12 @@ class TestScaffoldServiceUpdate:
                 service_name,
             ])
             assert result.exit_code != 0
-            assert 'No scaffold found' in result.output or 'does not exist' in result.output
+            # Pinning to nested (non-scaffold) must fail on the given path, not a parent/cwd context.
+            assert 'No scaffold found' in result.output
+            assert nested in result.output
 
             _reset_data_dirs()
-            app = App(parent, skip_find_app_dir=True)
+            app = App(parent, skip_find_app_dir=True, context_dir_path=parent)
             service = Service(service_name, app)
             service_config = ServiceConfig(service.dir_path)
             assert service_config.hostname == hostname
@@ -475,14 +478,23 @@ class TestScaffoldServiceUpdate:
             assert not (pathlib.Path(nested) / DATA_DIR_NAME / 'services').exists()
             nested_scaffold = pathlib.Path(nested) / DATA_DIR_NAME / 'scaffold.yml'
             assert not nested_scaffold.exists()
+            # Clear DataDir cache built while cwd was outside (would otherwise resolve to ~/).
+            _reset_data_dirs()
 
-        @pytest.fixture(scope='class')
-        @classmethod
-        def cwd_fallback_layout(cls, temp_dir, runner: CliRunner, service_name: str, hostname: str):
+        def test_update_does_not_fall_back_to_cwd_scaffold(
+            self,
+            runner: CliRunner,
+            temp_dir,
+            service_name: str,
+            hostname: str,
+            monkeypatch,
+        ):
+            # Build layout inside the test so prior chdir/DataDir cache cannot poison setup.
             app_a = pathlib.Path(temp_dir) / 'cwd-app-a'
             app_b = pathlib.Path(temp_dir) / 'cwd-app-b'
-            app_a.mkdir()
-            app_b.mkdir()
+            app_a.mkdir(exist_ok=True)
+            app_b.mkdir(exist_ok=True)
+            _reset_data_dirs()
 
             result = runner.invoke(scaffold, [
                 'app', 'create',
@@ -504,27 +516,17 @@ class TestScaffoldServiceUpdate:
             assert result.exit_code == 0, result.output
 
             # Incomplete .stoobly at B (no services/.config.yml) used to trigger cwd fallback to A.
-            (app_b / DATA_DIR_NAME).mkdir()
+            (app_b / DATA_DIR_NAME).mkdir(exist_ok=True)
             (app_b / DATA_DIR_NAME / 'scaffold.yml').write_text('version: "1.0"\ncommands: []\n')
 
-            return str(app_a), str(app_b)
-
-        def test_update_does_not_fall_back_to_cwd_scaffold(
-            self,
-            runner: CliRunner,
-            cwd_fallback_layout,
-            service_name: str,
-            hostname: str,
-            monkeypatch,
-        ):
-            app_a, app_b = cwd_fallback_layout
             monkeypatch.chdir(app_a)
             monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            monkeypatch.delenv(env_vars.CONTEXT_DIR, raising=False)
             _reset_data_dirs()
 
             result = runner.invoke(scaffold, [
                 'service', 'update',
-                '--app-dir-path', app_b,
+                '--app-dir-path', str(app_b),
                 '--hostname', 'should-not-apply.example.com',
                 service_name,
             ])
@@ -532,16 +534,17 @@ class TestScaffoldServiceUpdate:
             assert 'No scaffold found' in result.output or 'does not exist' in result.output
 
             _reset_data_dirs()
-            app = App(app_a, skip_find_app_dir=True)
+            app = App(str(app_a), skip_find_app_dir=True, context_dir_path=str(app_a))
             service = Service(service_name, app)
             service_config = ServiceConfig(service.dir_path)
             assert service_config.hostname == hostname
 
             # Must not steal writes into cwd's scaffold.yml or mutate B's stub file.
-            assert not (pathlib.Path(app_a) / DATA_DIR_NAME / 'scaffold.yml').exists()
-            assert (pathlib.Path(app_b) / DATA_DIR_NAME / 'scaffold.yml').read_text() == (
+            assert not (app_a / DATA_DIR_NAME / 'scaffold.yml').exists()
+            assert (app_b / DATA_DIR_NAME / 'scaffold.yml').read_text() == (
                 'version: "1.0"\ncommands: []\n'
             )
+            _reset_data_dirs()
 
         def test_update_writes_to_explicit_app_dir(
             self, runner: CliRunner, app_dir_path: str, temp_dir, monkeypatch
@@ -551,6 +554,7 @@ class TestScaffoldServiceUpdate:
             updated = 'explicit-updated.example.com'
             outside = pathlib.Path(temp_dir) / 'explicit-outside'
             outside.mkdir(exist_ok=True)
+            _reset_data_dirs()
 
             result = runner.invoke(scaffold, [
                 'service', 'create',
@@ -564,11 +568,13 @@ class TestScaffoldServiceUpdate:
 
             monkeypatch.chdir(outside)
             monkeypatch.delenv(env_vars.APP_DIR, raising=False)
+            monkeypatch.delenv(env_vars.CONTEXT_DIR, raising=False)
             _reset_data_dirs()
 
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
+                '--context-dir-path', app_dir_path,
                 '--hostname', updated,
                 service_name,
             ])
@@ -576,7 +582,8 @@ class TestScaffoldServiceUpdate:
             assert f'Updated {os.path.join(app_dir_path, DATA_DIR_NAME, "scaffold.yml")}' in result.output
 
             _reset_data_dirs()
-            app = App(app_dir_path, skip_find_app_dir=True)
+            app = App(app_dir_path, skip_find_app_dir=True, context_dir_path=app_dir_path)
             service = Service(service_name, app)
             service_config = ServiceConfig(service.dir_path)
             assert service_config.hostname == updated
+            _reset_data_dirs()
