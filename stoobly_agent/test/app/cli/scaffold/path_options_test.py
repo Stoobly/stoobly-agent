@@ -27,9 +27,7 @@ class TestRelativizePathValue:
     monkeypatch.chdir(project)
 
     assert relativize_path_value('my-project', str(config_dir)) == '..'
-    assert relativize_path_value('apps/web', str(config_dir)) == os.path.join(
-      '..', '..', 'apps', 'web'
-    )
+    assert relativize_path_value('apps/web', str(config_dir)) == '../../apps/web'
 
   def test_home_path_expanded(self, tmp_path, monkeypatch):
     home = tmp_path / 'home'
@@ -46,7 +44,18 @@ class TestRelativizePathValue:
 
     assert relativize_path_value('~/svc', str(config_dir)) == os.path.relpath(
       str(target), str(config_dir)
+    ).replace('\\', '/')
+
+  def test_uses_posix_separators(self, tmp_path, monkeypatch):
+    config_dir = tmp_path / '.stoobly'
+    config_dir.mkdir()
+    monkeypatch.setattr(
+      os.path,
+      'relpath',
+      lambda path, start=None: '..\\apps\\web',
     )
+
+    assert relativize_path_value(str(tmp_path / 'apps' / 'web'), str(config_dir)) == '../apps/web'
 
 
 class TestExpandPathValue:
@@ -80,8 +89,8 @@ class TestOptionsRoundTrip:
     }
     stored = relativize_options(options, str(config_dir))
     assert stored['app_dir_path'] == '..'
-    assert stored['context_dir_path'] == [os.path.join('..', '..', 'apps', 'web')]
-    assert stored['docker_socket_path'] == os.path.join('..', 'docker.sock')
+    assert stored['context_dir_path'] == ['../../apps/web']
+    assert stored['docker_socket_path'] == '../docker.sock'
     assert stored['hostname'] == 'api.example.com'
 
     expanded = expand_options(stored, str(config_dir))

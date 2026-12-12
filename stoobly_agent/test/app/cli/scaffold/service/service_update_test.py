@@ -391,8 +391,8 @@ class TestScaffoldServiceUpdate:
                 and (step.get('options') or {}).get('service_name') == service_name
             )
             expected_context_paths = [
-              os.path.relpath(context_a, os.path.join(app_dir, DATA_DIR_NAME)),
-              os.path.relpath(context_b, os.path.join(app_dir, DATA_DIR_NAME)),
+              pathlib.Path(os.path.relpath(context_a, os.path.join(app_dir, DATA_DIR_NAME))).as_posix(),
+              pathlib.Path(os.path.relpath(context_b, os.path.join(app_dir, DATA_DIR_NAME))).as_posix(),
             ]
             assert create_step['options']['context_dir_path'] == expected_context_paths
             assert create_step['options']['port'] == 9090

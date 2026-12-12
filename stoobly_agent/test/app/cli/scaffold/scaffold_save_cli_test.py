@@ -101,7 +101,7 @@ class TestScaffoldSaveCli:
     assert step['options']['app_name'] == 'test-app'
     # Paths are stored relative to scaffold.yml (under .stoobly/).
     assert step['options']['app_dir_path'] == '..'
-    assert step['options']['docker_socket_path'] == os.path.join('..', 'docker.sock')
+    assert step['options']['docker_socket_path'] == '../docker.sock'
     assert 'apply' not in step['options']
     assert 'save' not in step['options']
 
@@ -135,8 +135,8 @@ class TestScaffoldSaveCli:
     data = _read_scaffold(scaffold_path)
     step = data['commands'][0]
     assert step['options']['app_dir_path'] == '..'
-    assert step['options']['context_dir_path'] == [os.path.join('..', '..', 'apps', 'web')]
-    assert step['options']['docker_socket_path'] == os.path.join('..', 'docker.sock')
+    assert step['options']['context_dir_path'] == ['../../apps/web']
+    assert step['options']['docker_socket_path'] == '../docker.sock'
 
     # Apply from the saved file must resolve against .stoobly/, not recreate under it.
     apply_result = runner.invoke(scaffold, ['apply', scaffold_path])

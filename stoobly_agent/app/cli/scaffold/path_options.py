@@ -52,7 +52,9 @@ def relativize_path_value(value: Any, config_dir: str) -> Any:
 
   expanded = os.path.expanduser(value)
   absolute = os.path.abspath(expanded)
-  return os.path.relpath(absolute, os.path.abspath(config_dir))
+  # Always use POSIX separators so Windows-written scaffold.yml stays portable
+  # (Path.as_posix() alone does not rewrite backslashes on non-Windows hosts).
+  return os.path.relpath(absolute, os.path.abspath(config_dir)).replace('\\', '/')
 
 
 def relativize_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
