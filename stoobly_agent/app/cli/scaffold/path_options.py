@@ -1,0 +1,68 @@
+"""Shared path option handling for scaffold.yml save and apply."""
+
+import os
+from typing import Any, Dict
+
+# Option keys treated as filesystem paths in scaffold.yml.
+# Apply expands relative values against the config file directory;
+# save/update relativizes absolute (or cwd-relative) values to that directory.
+PATH_OPTION_KEYS = frozenset({
+  'app_dir_path',
+  'context_dir_path',
+  'script_path',
+  'ca_certs_dir_path',
+  'certs_dir_path',
+  'docker_socket_path',
+})
+
+
+def expand_path_value(value: Any, config_dir: str) -> Any:
+  """Expand ~ and resolve relative paths against the config file directory."""
+  if not isinstance(value, str):
+    return value
+
+  expanded = os.path.expanduser(value)
+  if not os.path.isabs(expanded):
+    expanded = os.path.normpath(os.path.join(config_dir, expanded))
+  return expanded
+
+
+def expand_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
+  expanded = {}
+  for key, value in options.items():
+    if key in PATH_OPTION_KEYS:
+      if isinstance(value, list):
+        expanded[key] = [expand_path_value(item, config_dir) for item in value]
+      else:
+        expanded[key] = expand_path_value(value, config_dir)
+    else:
+      expanded[key] = value
+  return expanded
+
+
+def relativize_path_value(value: Any, config_dir: str) -> Any:
+  """Store a path relative to the config file directory.
+
+  Resolves ~ and cwd-relative inputs to absolute paths first so values typed
+  against the caller's cwd become correct when apply later expands them against
+  the config file directory (typically ``.stoobly/``).
+  """
+  if not isinstance(value, str):
+    return value
+
+  expanded = os.path.expanduser(value)
+  absolute = os.path.abspath(expanded)
+  return os.path.relpath(absolute, os.path.abspath(config_dir))
+
+
+def relativize_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
+  relativized = {}
+  for key, value in options.items():
+    if key in PATH_OPTION_KEYS:
+      if isinstance(value, list):
+        relativized[key] = [relativize_path_value(item, config_dir) for item in value]
+      else:
+        relativized[key] = relativize_path_value(value, config_dir)
+    else:
+      relativized[key] = value
+  return relativized

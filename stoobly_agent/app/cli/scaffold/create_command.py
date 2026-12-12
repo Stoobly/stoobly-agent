@@ -9,6 +9,7 @@ from ruamel.yaml.util import load_yaml_guess_indent
 
 from stoobly_agent import COMMAND
 from stoobly_agent.app.cli.scaffold.constants import CORE_WORKFLOWS
+from stoobly_agent.app.cli.scaffold.path_options import relativize_options
 from stoobly_agent.config.data_dir import DataDir
 
 HTTP_METHODS = ['GET', 'POST', 'OPTIONS', 'PATCH', 'PUT', 'DELETE']
@@ -339,13 +340,26 @@ def echo_scaffold_yml_updated(scaffold_path: str) -> None:
   )
 
 
+def _config_dir_for_scaffold_path(path: str) -> str:
+  return os.path.dirname(os.path.abspath(path)) or os.getcwd()
+
+
+def _relativize_step_options(step: Dict[str, Any], path: str) -> Dict[str, Any]:
+  options = step.get('options')
+  if not isinstance(options, dict) or not options:
+    return step
+  step['options'] = relativize_options(options, _config_dir_for_scaffold_path(path))
+  return step
+
+
 def save_scaffold_command(path: str, resource: str, action: str, kwargs: dict) -> str:
   """Upsert a command step into scaffold.yml, creating the file if missing.
 
   Steps with a uniqueness identity replace a matching existing step in place;
-  otherwise the step is appended. Returns the path written.
+  otherwise the step is appended. Path options are stored relative to the
+  scaffold.yml directory. Returns the path written.
   """
-  step = build_scaffold_command_step(resource, action, kwargs)
+  step = _relativize_step_options(build_scaffold_command_step(resource, action, kwargs), path)
   data = _load_scaffold_data(path)
   _upsert_scaffold_command(data['commands'], step)
   return _write_scaffold_data(path, data)
@@ -366,7 +380,10 @@ def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> st
   if current_name is None or current_name == '':
     raise ValueError(f"Missing {name_key} for {resource} update")
 
-  patch = _build_update_option_patch(kwargs)
+  patch = relativize_options(
+    _build_update_option_patch(kwargs),
+    _config_dir_for_scaffold_path(path),
+  )
   # Do not let the current identity name be overwritten by a no-op in patch;
   # rename is handled separately via kwargs['name'].
   patch.pop(name_key, None)
@@ -403,7 +420,10 @@ def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> st
   create_kwargs[name_key] = target_name
   if 'name' in create_kwargs:
     del create_kwargs['name']
-  step = build_scaffold_command_step(resource, 'create', create_kwargs)
+  step = _relativize_step_options(
+    build_scaffold_command_step(resource, 'create', create_kwargs),
+    path,
+  )
   options = step.setdefault('options', {})
   options[name_key] = target_name
   commands.append(step)

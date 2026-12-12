@@ -99,9 +99,51 @@ class TestScaffoldSaveCli:
     assert step['resource'] == 'app'
     assert step['action'] == 'create'
     assert step['options']['app_name'] == 'test-app'
-    assert step['options']['app_dir_path'] == app_dir
+    # Paths are stored relative to scaffold.yml (under .stoobly/).
+    assert step['options']['app_dir_path'] == '..'
+    assert step['options']['docker_socket_path'] == os.path.join('..', 'docker.sock')
     assert 'apply' not in step['options']
     assert 'save' not in step['options']
+
+  def test_app_create_saves_cwd_relative_paths_relative_to_scaffold_yml(
+    self, runner: CliRunner, tmp_path, monkeypatch
+  ):
+    """Typed cwd-relative paths must be rewritten relative to .stoobly/ (#965/#992)."""
+    project = tmp_path / 'project'
+    app_dir = project / 'my-project'
+    context_dir = project / 'apps' / 'web'
+    project.mkdir()
+    app_dir.mkdir()
+    context_dir.mkdir(parents=True)
+    os.makedirs(app_dir / DATA_DIR_NAME, exist_ok=True)
+    (app_dir / 'docker.sock').touch()
+
+    monkeypatch.chdir(project)
+    DataDir.handle_chdir()
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--app-dir-path', 'my-project',
+      '--context-dir-path', 'apps/web',
+      '--docker-socket-path', 'my-project/docker.sock',
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+
+    scaffold_path = _scaffold_path(str(app_dir))
+    data = _read_scaffold(scaffold_path)
+    step = data['commands'][0]
+    assert step['options']['app_dir_path'] == '..'
+    assert step['options']['context_dir_path'] == [os.path.join('..', '..', 'apps', 'web')]
+    assert step['options']['docker_socket_path'] == os.path.join('..', 'docker.sock')
+
+    # Apply from the saved file must resolve against .stoobly/, not recreate under it.
+    apply_result = runner.invoke(scaffold, ['apply', scaffold_path])
+    assert apply_result.exit_code == 0, apply_result.output
+    assert os.path.isdir(os.path.join(str(app_dir), DATA_DIR_NAME, 'services'))
+    assert not os.path.exists(os.path.join(str(app_dir), DATA_DIR_NAME, 'my-project'))
+    assert not os.path.exists(os.path.join(str(app_dir), DATA_DIR_NAME, 'apps'))
 
   def test_app_create_apply_creates_without_save(self, runner: CliRunner, app_dir: str):
     scaffold_path = _scaffold_path(app_dir)
