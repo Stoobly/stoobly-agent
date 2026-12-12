@@ -1131,3 +1131,70 @@ class TestHostnameHelpersPreserveContext:
 
     assert app.context_dir_path == str(context_dir_path)
     assert any(hostname == 'api.example.com' for hostname in hostnames)
+
+
+class TestScaffoldWorkflowShowContext:
+  """workflow show prints the context dir saved by workflow up"""
+
+  def _create_app(self, runner: CliRunner, app_dir_path: pathlib.Path, runtime: str):
+    _prepare_app_dir(app_dir_path)
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--runtime', runtime,
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+    return WorkflowNamespace(App(str(app_dir_path)), 'record')
+
+  def _show(self, runner: CliRunner, app_dir_path: pathlib.Path):
+    result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', str(app_dir_path), 'record'])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+  def test_local_shows_context(self, runner: CliRunner, tmp_path):
+    workflow_namespace = self._create_app(runner, tmp_path, 'local')
+    with open(workflow_namespace.pid_file_path('record'), 'w') as f:
+      f.write(str(os.getpid()))
+    workflow_namespace.write_context_file('record', '/path/to/context')
+
+    output = self._show(runner, tmp_path)
+
+    assert "Context     /path/to/context" in output
+
+  def test_local_shows_unknown_context_when_not_saved(self, runner: CliRunner, tmp_path):
+    workflow_namespace = self._create_app(runner, tmp_path, 'local')
+    with open(workflow_namespace.pid_file_path('record'), 'w') as f:
+      f.write(str(os.getpid()))
+
+    output = self._show(runner, tmp_path)
+
+    assert "Context     unknown" in output
+
+  def test_docker_shows_context(self, runner: CliRunner, tmp_path, monkeypatch):
+    import stoobly_agent.app.cli.scaffold_cli as scaffold_cli
+    monkeypatch.setattr(scaffold_cli, '__is_docker_workflow_running', lambda namespace: True)
+
+    workflow_namespace = self._create_app(runner, tmp_path, 'docker')
+    with open(workflow_namespace.timestamp_file_path('record'), 'w') as f:
+      f.write('0')
+    workflow_namespace.write_context_file('record', '/path/to/context')
+
+    output = self._show(runner, tmp_path)
+
+    assert "Context     /path/to/context" in output
+    assert "Runtime     docker" in output
+
+  def test_context_file_round_trip(self, runner: CliRunner, tmp_path):
+    workflow_namespace = self._create_app(runner, tmp_path, 'local')
+
+    assert workflow_namespace.read_context_file('record') is None
+
+    workflow_namespace.write_context_file('record', '/path/to/context')
+    assert workflow_namespace.read_context_file('record') == '/path/to/context'
+
+    workflow_namespace.remove_context_file('record')
+    assert workflow_namespace.read_context_file('record') is None

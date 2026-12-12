@@ -264,6 +264,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     os.makedirs(os.path.dirname(self.pid_file_path), exist_ok=True)
     with open(self.pid_file_path, 'w') as f:
       f.write(str(pid))
+    self.workflow_namespace.write_context_file(self.workflow_name, self.context_dir_path)
 
   def __dry_run_down(self, pid: int, output_file: str):
     print(f"# Stop {self.workflow_name} (PID: {pid})", file=output_file)
@@ -271,6 +272,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     print("sleep 1", file=output_file)
     print(f"kill -0 {pid} 2>/dev/null && kill {pid} || true", file=output_file)
     print(f"rm -f {self.pid_file_path}", file=output_file)
+    print(f"rm -f {self.workflow_namespace.context_file_path(self.workflow_name)}", file=output_file)
 
   def __dry_run_logs(self, log_file: str, output_file: str, follow: bool):
     print(f"# Show logs for {self.workflow_name}", file=output_file)
@@ -333,6 +335,9 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
   def __handle_up_stale(self, folder: str, pid: str, pid_file_path: str):
     # PID file exists but process is not running, clean it up
     os.remove(pid_file_path)
+    context_file_path = pid_file_path.removesuffix(self.pid_file_extension) + self.workflow_namespace.context_file_extension
+    if os.path.exists(context_file_path):
+      os.remove(context_file_path)
 
   def __iterate_active_workflows(self, **kwargs):
     handle_active: FunctionType = kwargs.get('handle_active')
@@ -405,6 +410,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       script_lines = [
         f"# Start {self.workflow_name} in background using --detached",
         f"{command_str} > {self.pid_file_path}",
+        f"echo \"{self.context_dir_path}\" > {self.workflow_namespace.context_file_path(self.workflow_name)}",
         f"echo \"Started {self.workflow_name} with PID: $(cat {self.pid_file_path})\""
       ]
       for line in script_lines:
@@ -458,4 +464,5 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
 
   def __release(self):
     self.workflow_namespace.remove_pid_file(self.workflow_name)
+    self.workflow_namespace.remove_context_file(self.workflow_name)
     self.context_lock.release()

@@ -1564,6 +1564,7 @@ def __find_running_workflows(app: App, app_config: AppConfig):
 
       file_path = os.path.join(folder_path, file)
       workflow_name = file.removesuffix(file_extension)
+      context_dir_path = WorkflowNamespace(app, folder, mkdir=False).read_context_file(workflow_name)
 
       # For local runtime, verify process is running
       if app_config.runtime_local:
@@ -1576,7 +1577,8 @@ def __find_running_workflows(app: App, app_config: AppConfig):
             'workflow_name': workflow_name,
             'namespace': folder,
             'file_path': file_path,
-            'pid': pid
+            'pid': pid,
+            'context_dir_path': context_dir_path,
           })
         except (OSError, ProcessLookupError, ValueError):
           continue
@@ -1587,7 +1589,8 @@ def __find_running_workflows(app: App, app_config: AppConfig):
         found_workflows.append({
           'workflow_name': workflow_name,
           'namespace': folder,
-          'file_path': file_path
+          'file_path': file_path,
+          'context_dir_path': context_dir_path,
         })
 
   return found_workflows
@@ -1610,6 +1613,7 @@ def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig
   # Aligned key-value pairs
   click.echo(f"  {'Status':<12}{status_value}")
   click.echo(f"  {'Namespace':<12}{namespace}")
+  click.echo(f"  {'Context':<12}{workflow_info.get('context_dir_path') or 'unknown'}")
 
   if app_config.runtime_local:
     click.echo(f"  {'Runtime':<12}local")
