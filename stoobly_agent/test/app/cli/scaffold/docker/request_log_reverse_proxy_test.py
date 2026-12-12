@@ -18,7 +18,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 from stoobly_agent.config.data_dir import DataDir
-from stoobly_agent.test.api_server import JsonApiServer
+from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliInvoker, _append_error_to_tmp_log, _dump_docker_state
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entries, find_all_log_entries
 
@@ -460,7 +460,7 @@ class TestDockerRecordRequestLogE2e():
             runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
 
             res = requests.get(
-                'http://localhost:80/',
+                f'http://localhost:80{DEFAULT_PATH}',
                 headers={'Host': hostname},
             )
 

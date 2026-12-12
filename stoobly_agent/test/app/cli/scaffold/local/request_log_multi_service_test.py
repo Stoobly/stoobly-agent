@@ -16,7 +16,7 @@ from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.lib.api.keys.project_key import LOCAL_PROJECT_ID
 from stoobly_agent.lib.intercepted_requests.logger import InterceptedRequestsLogger
 from stoobly_agent.lib.orm.scenario import Scenario
-from stoobly_agent.test.api_server import JsonApiServer
+from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import (
     count_log_entries,
@@ -29,7 +29,7 @@ from stoobly_agent.test.test_helper import reset
 PROXY_URL = os.environ.get("STOOBLY_PROXY_URL", "http://localhost:8081")
 LOCAL_API_HOST = '127.0.0.1'
 LOCAL_API_PORT = 18766
-LOCAL_API_URL = f'http://{LOCAL_API_HOST}:{LOCAL_API_PORT}/'
+LOCAL_API_URL = f'http://{LOCAL_API_HOST}:{LOCAL_API_PORT}{DEFAULT_PATH}'
 EXTERNAL_HTTPS_SERVICES = ['example.com', 'docs.stoobly.com']
 SERVICES = [LOCAL_API_HOST] + EXTERNAL_HTTPS_SERVICES
 

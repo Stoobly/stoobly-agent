@@ -2,11 +2,11 @@
 Local JSON API upstream for non-deterministic record/mock E2E tests.
 
 Serves ``application/json`` so responses are recorded under ``--policy api``.
-Each response body includes a fresh UUID so payloads are non-deterministic.
+The dedicated ``/non-deterministic`` endpoint includes a fresh UUID each time.
 
 Usage:
   python -m stoobly_agent.test.api_server [--port 8766]
-  curl http://127.0.0.1:8766/
+  curl http://127.0.0.1:8766/non-deterministic
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional, Sequence
 from urllib.parse import urlparse
 
-DEFAULT_PATH = '/'
+DEFAULT_PATH = '/non-deterministic'
 DEFAULT_CONTENT_TYPE = 'application/json'
 
 
@@ -73,7 +73,7 @@ class _JsonApiHTTPRequestHandler(BaseHTTPRequestHandler):
 
 
 class JsonApiServer:
-  """Threading HTTP server that returns non-deterministic ``application/json`` bodies."""
+  """Threading HTTP server with a dedicated non-deterministic JSON endpoint."""
 
   def __init__(
     self,
