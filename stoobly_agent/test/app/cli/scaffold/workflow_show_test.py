@@ -47,14 +47,21 @@ class TestScaffoldWorkflowShow:
             assert result.exit_code == 0, result.output
             assert json.loads(result.stdout) == []
 
-        def test_simple_prints_nothing(self, runner: CliRunner, app_dir_path: str):
+        def test_simple_prints_no_rows(self, runner: CliRunner, app_dir_path: str):
             result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'simple')
 
             assert result.exit_code == 0, result.output
-            assert result.stdout == ''
+            assert result.stdout.strip() == ''
 
-        def test_default_output_unchanged(self, runner: CliRunner, app_dir_path: str):
-            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
+        def test_default_matches_simple(self, runner: CliRunner, app_dir_path: str):
+            default = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
+            simple = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'simple')
+
+            assert default.exit_code == 0, default.output
+            assert default.stdout == simple.stdout
+
+        def test_verbose_prints_message(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--verbose')
 
             assert result.exit_code == 0, result.output
             assert result.stdout == 'No workflows are currently running.\n'
@@ -111,8 +118,23 @@ class TestScaffoldWorkflowShow:
                 ['record', 'custom', 'local'],
             ]
 
-        def test_default_output_unchanged(self, runner: CliRunner, app_dir_path: str):
-            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
+        def test_default_matches_simple(self, runner: CliRunner, app_dir_path: str):
+            default = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
+            simple = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'simple')
+
+            assert default.exit_code == 0, default.output
+            assert default.stdout == simple.stdout
+
+        def test_without_headers_and_select(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(
+                self, runner, app_dir_path, '--without-headers', '--select', 'name', '--namespace', 'custom', 'record'
+            )
+
+            assert result.exit_code == 0, result.output
+            assert result.stdout == 'record\n'
+
+        def test_verbose_prints_detailed_status(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--verbose')
 
             assert result.exit_code == 0, result.output
             assert 'Workflow: mock' in result.stdout

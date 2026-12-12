@@ -68,8 +68,7 @@ from stoobly_agent.config.constants import env_vars
 from stoobly_agent.config.data_dir import DataDir, DATA_DIR_NAME
 from stoobly_agent.lib.api.keys.project_key import ProjectKey
 from stoobly_agent.lib.logger import bcolors, DEBUG, ERROR, INFO, Logger, WARNING
-from .helpers.json_print import json_print
-from .helpers.print_service import FORMATS, JSON_FORMAT, print_services, print_workflows, select_print_options
+from .helpers.print_service import FORMATS, print_services, print_workflows, select_print_options
 from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
@@ -547,7 +546,9 @@ def copy(**kwargs):
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace. Only valid when workflow_name is provided.')
-@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information. Ignored when --format is set.')
+@click.option('--select', multiple=True, help='Select column(s) to display.')
+@click.option('--verbose', '-v', is_flag=True, default=False, help='Show detailed information, including services. Ignored when --format is set.')
+@click.option('--without-headers', is_flag=True, default=False, help='Disable printing column headers.')
 @click.argument('workflow_name', required=False, default=None)
 def show(**kwargs):
   app = App(kwargs['app_dir_path'])
@@ -570,13 +571,9 @@ def show(**kwargs):
     if namespace:
       found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
 
-  format = kwargs.get('format')
-  if format:
+  if not verbose or kwargs.get('format'):
     rows = [__workflow_status_row(w, app_config) for w in found_workflows]
-    if format == JSON_FORMAT:
-      json_print(rows)
-    elif rows:
-      print_workflows(rows)
+    print_workflows(rows, **select_print_options(kwargs))
     return
 
   if not found_workflows:

@@ -159,8 +159,13 @@ def print_traces(traces, **kwargs: TabulatePrintOptions):
         )
 
 def print_workflows(workflows, **kwargs: TabulatePrintOptions):
-    tabulate_print(
-        workflows,
-        headers=not kwargs.get('without_headers'),
-        select=kwargs.get('select') or []
-    )
+    format = kwargs.get('format')
+
+    if format == JSON_FORMAT:
+        json_print(workflows, **kwargs)
+    else:
+        tabulate_print(
+            workflows,
+            headers=not kwargs.get('without_headers'),
+            select=kwargs.get('select') or []
+        )
