@@ -54,6 +54,7 @@ from stoobly_agent.app.cli.scaffold.workflow_config import WorkflowConfig
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
   apply_workflow_namespace_option_defaults,
+  prepare_workflow_namespace_options_for_save,
   save_workflow_namespace_options,
 )
 from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
@@ -960,12 +961,10 @@ def up(**kwargs):
 
     # Persist shared options for dependent commands (down/tail/show).
     if not dry_run:
-      save_kwargs = dict(kwargs)
-      if not save_kwargs.get('app_dir_path'):
-        save_kwargs['app_dir_path'] = app.dir_path
-      if not save_kwargs.get('context_dir_path'):
-        save_kwargs['context_dir_path'] = app.context_dir_path
-      save_workflow_namespace_options(workflow_namespace, save_kwargs)
+      save_workflow_namespace_options(
+        workflow_namespace,
+        prepare_workflow_namespace_options_for_save(app, kwargs),
+      )
   finally:
     if script:
       script.close()

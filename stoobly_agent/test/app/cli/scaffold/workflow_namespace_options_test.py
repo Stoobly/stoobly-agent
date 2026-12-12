@@ -12,7 +12,10 @@ from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
   apply_workflow_namespace_option_defaults,
   build_shared_workflow_options,
+  context_dir_path_for_options,
+  prepare_workflow_namespace_options_for_save,
   read_workflow_namespace_options,
+  resolve_context_dir_path,
   save_workflow_namespace_options,
 )
 from stoobly_agent.app.cli.scaffold_cli import scaffold
@@ -53,6 +56,26 @@ class TestBuildSharedWorkflowOptions:
       'script_path': None,
     })
     assert options == {}
+
+
+class TestContextDirPathPersistence:
+  def test_context_under_app_is_stored_relative(self):
+    assert context_dir_path_for_options(
+      '/app',
+      '/app/apps/app-1',
+    ) == 'apps/app-1'
+
+  def test_context_outside_app_is_stored_absolute(self):
+    assert context_dir_path_for_options(
+      '/app',
+      '/other/context',
+    ) == '/other/context'
+
+  def test_resolve_joins_relative_context_to_app(self):
+    assert resolve_context_dir_path('/app', 'apps/app-1') == '/app/apps/app-1'
+
+  def test_resolve_keeps_absolute_context(self):
+    assert resolve_context_dir_path('/app', '/other/context') == '/other/context'
 
 
 class TestWorkflowNamespaceOptionsPersistence:
@@ -112,6 +135,24 @@ class TestWorkflowNamespaceOptionsPersistence:
     assert applied['verbose'] is True
     assert kwargs['service'] == ('api',)
     assert 'user_id' not in applied
+
+  def test_apply_resolves_relative_context_against_app(self, workflow_namespace):
+    save_workflow_namespace_options(workflow_namespace, {
+      'app_dir_path': '/app',
+      'context_dir_path': 'apps/app-1',
+      'service': ('api',),
+    })
+
+    kwargs = {
+      'app_dir_path': None,
+      'context_dir_path': None,
+      'service': (),
+    }
+    applied = apply_workflow_namespace_option_defaults(workflow_namespace, kwargs)
+
+    assert applied['app_dir_path'] == '/app'
+    assert applied['context_dir_path'] == '/app/apps/app-1'
+    assert kwargs['context_dir_path'] == '/app/apps/app-1'
 
   def test_cli_flags_override_saved_defaults(self, workflow_namespace):
     save_workflow_namespace_options(workflow_namespace, {
@@ -181,8 +222,22 @@ class TestWorkflowNamespaceOptionsCli:
     saved = read_workflow_namespace_options(namespace)
     assert saved['service'] == ('test-api',)
     assert saved['app_dir_path'] == app_dir
-    assert saved['context_dir_path'] == app_dir
+    # Context under the app is stored relative to app_dir_path (`.` when same dir).
+    assert saved['context_dir_path'] == '.'
     assert 'detached' not in saved
+
+  def test_prepare_persists_nested_context_relative_to_app(self, scaffold_app):
+    app_dir = scaffold_app
+    context_dir = os.path.join(app_dir, 'apps', 'app-1')
+    os.makedirs(os.path.join(context_dir, DATA_DIR_NAME), exist_ok=True)
+    app = App(app_dir, context_dir_path=context_dir)
+
+    prepared = prepare_workflow_namespace_options_for_save(app, {
+      'service': ('test-api',),
+      'context_dir_path': 'apps/app-1',
+    })
+    assert prepared['app_dir_path'] == app.dir_path
+    assert prepared['context_dir_path'] == 'apps/app-1'
 
   def test_workflow_down_applies_saved_service_default(self, runner, scaffold_app, monkeypatch):
     app_dir = scaffold_app
