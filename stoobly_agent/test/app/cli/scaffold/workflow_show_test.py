@@ -180,6 +180,8 @@ class TestScaffoldWorkflowShowDocker:
             os.makedirs(namespace_path, exist_ok=True)
             with open(os.path.join(namespace_path, f"{workflow_name}.timestamp"), 'w') as f:
                 f.write(contents)
+        # Only mock saved its context dir; record stands in for a workflow started before it was saved
+        WorkflowNamespace(app, 'mock').write_context_file('mock', app_dir_path)
 
         yield app_dir_path
         shutil.rmtree(temp_dir)
@@ -195,7 +197,7 @@ class TestScaffoldWorkflowShowDocker:
         started = datetime.fromtimestamp(self.TIMESTAMP, tz=timezone.utc).isoformat()
         assert json.loads(result.stdout) == [
             {'name': 'record', 'namespace': 'bad', 'runtime': 'docker', 'started': None, 'context': None},
-            {'name': 'mock', 'namespace': 'mock', 'runtime': 'docker', 'started': started, 'context': None},
+            {'name': 'mock', 'namespace': 'mock', 'runtime': 'docker', 'started': started, 'context': app_dir_path},
         ]
 
     def test_default_shows_same_started_time(self, runner: CliRunner, app_dir_path: str):
