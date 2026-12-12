@@ -538,12 +538,9 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     except Exception as e:
       Logger.instance(LOG_ID).error(f"Failed to create timestamp file: {e}")
       sys.exit(1)
-
-    self.workflow_namespace.write_context_file(self.workflow_name, self.context_dir_path)
-
+    
     return timestamp_file
 
   def __release(self):
     self.workflow_namespace.remove_timestamp_file(self.workflow_name)
-    self.workflow_namespace.remove_context_file(self.workflow_name)
     self.context_lock.release()

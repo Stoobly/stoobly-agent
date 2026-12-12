@@ -27,10 +27,6 @@ class WorkflowNamespace():
     return self._app
 
   @property
-  def context_file_extension(self):
-    return '.context'
-
-  @property
   def dotenv_path(self):
     return os.path.join(self.path, DOTENV_FILE)
 
@@ -66,10 +62,6 @@ class WorkflowNamespace():
   def traefik_config_path(self):
     return os.path.join(self.path, self.traefik_config_file_name)
 
-  def context_file_path(self, workflow_name: str):
-    """Get the path to the file that records which context dir the workflow was started with."""
-    return os.path.join(self.path, f"{workflow_name}{self.context_file_extension}")
-
   def copy_dotenv(self):
     dotenv_path = os.environ.get(DOTENV_FILE_ENV) or '.env'
 
@@ -83,23 +75,6 @@ class WorkflowNamespace():
   def pid_file_path(self, workflow_name: str):
     """Get the path to the PID file for this workflow."""
     return os.path.join(self.path, f"{workflow_name}{self.pid_file_extension}")
-
-  def read_context_file(self, workflow_name: str):
-    """Return the context dir path saved by workflow up, or None if it was not saved."""
-    context_file_path = self.context_file_path(workflow_name)
-    try:
-      with open(context_file_path, 'r') as f:
-        return f.read().strip() or None
-    except (IOError, OSError):
-      return None
-
-  def remove_context_file(self, workflow_name: str):
-    context_file_path = self.context_file_path(workflow_name)
-    if os.path.exists(context_file_path):
-      try:
-        os.remove(context_file_path)
-      except Exception as e:
-        Logger.instance(LOG_ID).warning(f"Failed to remove context file: {e}")
 
   def remove_log_file(self, workflow_name: str):
     log_file_path = self.log_file_path(workflow_name)
@@ -131,22 +106,6 @@ class WorkflowNamespace():
   def timestamp_file_path(self, workflow_name: str):
     """Get the path to the timestamp file for this workflow."""
     return os.path.join(self.path, self.timestamp_file_name(workflow_name))
-
-  def write_context_file(self, workflow_name: str, context_dir_path: str):
-    """Save the context dir path the workflow was started with, next to its PID/timestamp file.
-
-    The file is informational (workflow show falls back to 'unknown'), so a failure only warns
-    and never aborts a workflow that has already started.
-    """
-    context_file_path = self.context_file_path(workflow_name)
-    try:
-      os.makedirs(os.path.dirname(context_file_path), exist_ok=True)
-      with open(context_file_path, 'w') as f:
-        f.write(context_dir_path)
-    except Exception as e:
-      Logger.instance(LOG_ID).warning(f"Failed to create context file: {e}")
-      return None
-    return context_file_path
 
   def traefik_config_relative_path(self, path: str):
     if not path:

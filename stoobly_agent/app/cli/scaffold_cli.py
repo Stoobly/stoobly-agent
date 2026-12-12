@@ -55,6 +55,8 @@ from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
   apply_workflow_namespace_option_defaults,
   prepare_workflow_namespace_options_for_save,
+  read_workflow_namespace_options,
+  resolve_context_dir_path,
   save_workflow_namespace_options,
 )
 from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
@@ -1620,7 +1622,7 @@ def __find_running_workflows(app: App, app_config: AppConfig):
 
       file_path = os.path.join(folder_path, file)
       workflow_name = file.removesuffix(file_extension)
-      context_dir_path = WorkflowNamespace(app, folder, mkdir=False).read_context_file(workflow_name)
+      context_dir_path = __saved_context_dir_path(app, folder)
 
       # For local runtime, verify process is running
       if app_config.runtime_local:
@@ -1650,6 +1652,11 @@ def __find_running_workflows(app: App, app_config: AppConfig):
         })
 
   return found_workflows
+
+def __saved_context_dir_path(app: App, namespace: str):
+  """Context dir saved by workflow up in the namespace options.yml. None if it wasn't saved."""
+  saved = read_workflow_namespace_options(WorkflowNamespace(app, namespace, mkdir=False))
+  return resolve_context_dir_path(saved.get('app_dir_path'), saved.get('context_dir_path'))
 
 def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
   """Build a machine-readable row for a running workflow."""

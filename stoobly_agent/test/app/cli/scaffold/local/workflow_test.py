@@ -133,9 +133,6 @@ class TestLocalScaffoldE2e():
       LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
       time.sleep(1)
 
-      workflow_namespace = WorkflowNamespace(App(app_dir_path), target_workflow_name, mkdir=False)
-      assert not os.path.exists(workflow_namespace.context_file_path(target_workflow_name)), "Context file should be removed on down"
-
       try:
         requests.get('https://docs.stoobly.com', proxies={'http': proxy_url, 'https': proxy_url}, verify=False)
         assert False, "Expected ProxyError"
