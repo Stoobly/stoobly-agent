@@ -54,7 +54,7 @@ class TestScaffoldWorkflowShow:
             result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'simple')
 
             assert result.exit_code == 0, result.output
-            assert result.stdout.strip() == ''
+            assert result.stdout == ''
 
         def test_default_matches_simple(self, runner: CliRunner, app_dir_path: str):
             default = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
@@ -202,3 +202,16 @@ class TestScaffoldWorkflowShowDocker:
             {'name': 'record', 'namespace': 'bad', 'runtime': 'docker', 'started': None},
             {'name': 'mock', 'namespace': 'mock', 'runtime': 'docker', 'started': started},
         ]
+
+    def test_verbose_shows_same_started_time(self, runner: CliRunner, app_dir_path: str):
+        result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', app_dir_path, '--verbose', 'mock'])
+
+        assert result.exit_code == 0, result.output
+        started = datetime.fromtimestamp(self.TIMESTAMP, tz=timezone.utc).isoformat()
+        assert f"Started     {started}" in result.stdout
+
+    def test_verbose_unreadable_timestamp_shows_unknown(self, runner: CliRunner, app_dir_path: str):
+        result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', app_dir_path, '--verbose', 'record'])
+
+        assert result.exit_code == 0, result.output
+        assert "Started     unknown" in result.stdout

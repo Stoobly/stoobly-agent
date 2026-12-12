@@ -405,14 +405,14 @@ command:
               arguments:
                 - name: namespace
             - name: select
-              description: Select column(s) to display. May be specified multiple times.
+              description: Select column(s) to display. May be specified multiple times. Ignored with --verbose unless --format is set.
               arguments:
                 - name: column
             - name: verbose
               aliases: [v]
               description: Show detailed information, including services. Ignored when --format is set.
             - name: without-headers
-              description: Disable printing column headers.
+              description: Disable printing column headers. Ignored with --verbose unless --format is set.
 
         - name: up
           description: Start a scaffold workflow and bring up service(s)
