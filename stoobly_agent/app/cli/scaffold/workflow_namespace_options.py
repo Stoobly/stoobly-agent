@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from click.core import ParameterSource
 
+from stoobly_agent.lib.logger import Logger
+
 from .config import Config
 from .constants import OPTIONS_FILE
 
@@ -27,6 +29,8 @@ if TYPE_CHECKING:
 
   from .app import App
   from .workflow_namespace import WorkflowNamespace
+
+LOG_ID = 'WorkflowNamespaceOptions'
 
 # Options shared by ``workflow up`` and one or more of ``down`` / ``tail`` / ``show``.
 # Excludes ephemeral controls (dry_run, log_level, containerized) and namespace
@@ -79,12 +83,19 @@ def resolve_context_dir_path(app_dir_path: Optional[str], context_dir_path: Opti
 
 
 def prepare_workflow_namespace_options_for_save(app: 'App', kwargs: dict) -> dict:
-  """Build persistable kwargs using resolved App paths for app/context dirs."""
+  """Build persistable kwargs using the App's host paths for app/context dirs.
+
+  Host paths, not operational ones: when containerized (e.g. Makefile runs), the
+  operational paths are the container's STOOBLY_HOME_DIR, while the flags passed in
+  and what ``workflow show`` reports are host paths. The context is made relative to
+  the same app dir that is saved, so resolving it later gives back the same path.
+  """
   save_kwargs = dict(kwargs)
-  save_kwargs['app_dir_path'] = app.dir_path
+  app_dir_path = app.host_app_dir_path
+  save_kwargs['app_dir_path'] = app_dir_path
   save_kwargs['context_dir_path'] = context_dir_path_for_options(
-    app.app_dir_path,
-    app.context_dir_path,
+    app_dir_path,
+    app.host_context_dir_path,
   )
   return save_kwargs
 
@@ -120,7 +131,12 @@ def save_workflow_namespace_options(workflow_namespace: 'WorkflowNamespace', kwa
 def read_workflow_namespace_options(workflow_namespace: 'WorkflowNamespace') -> dict:
   """Return shared options previously saved for the workflow namespace."""
   config = _options_config(workflow_namespace)
-  existing = config.read() or {}
+  try:
+    existing = config.read() or {}
+  except Exception as e:
+    # A malformed file only loses the saved defaults; it must not break down/tail/show.
+    Logger.instance(LOG_ID).warning(f"Ignoring unreadable {config.path}: {e}")
+    return {}
   if not isinstance(existing, dict):
     return {}
 

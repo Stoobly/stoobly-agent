@@ -1654,7 +1654,11 @@ def __find_running_workflows(app: App, app_config: AppConfig):
   return found_workflows
 
 def __saved_context_dir_path(app: App, namespace: str):
-  """Context dir saved by workflow up in the namespace options.yml. None if it wasn't saved."""
+  """Context dir saved by the last real (non --dry-run) workflow up in the namespace options.yml.
+
+  None if it wasn't saved or can't be read. A workflow started from a --dry-run script doesn't
+  update options.yml, so it reports the previous up's context, if any.
+  """
   saved = read_workflow_namespace_options(WorkflowNamespace(app, namespace, mkdir=False))
   return resolve_context_dir_path(saved.get('app_dir_path'), saved.get('context_dir_path'))
 

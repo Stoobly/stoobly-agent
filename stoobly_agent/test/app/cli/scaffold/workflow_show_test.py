@@ -12,7 +12,7 @@ from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli import scaffold_cli
 from stoobly_agent.app.cli.scaffold.app_config import AppConfig
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
-from stoobly_agent.app.cli.scaffold.workflow_namespace_options import save_workflow_namespace_options
+from stoobly_agent.app.cli.scaffold.workflow_namespace_options import prepare_workflow_namespace_options_for_save, save_workflow_namespace_options
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
@@ -322,3 +322,50 @@ class TestScaffoldWorkflowShowContext:
         assert result.exit_code == 0, result.output
 
         assert f"rm -f '{workflow_namespace.pid_file_path('record')}'" in script_path.read_text()
+
+    def _save_as_up(self, workflow_namespace: WorkflowNamespace, app: App):
+        # Same helper workflow up uses to build options.yml
+        save_workflow_namespace_options(workflow_namespace, prepare_workflow_namespace_options_for_save(app, {}))
+
+    def test_containerized_up_shows_host_context(self, runner: CliRunner, tmp_path):
+        # Makefile runs: workflow up --containerized --app-dir-path <host> --context-dir-path <host>
+        workflow_namespace = self._create_app(runner, tmp_path, 'local')
+        self._write_running_pid(workflow_namespace)
+        host_context_dir_path = tmp_path / 'contexts' / 'dev'
+        containerized_app = App(
+            str(tmp_path),
+            app_dir_path=str(tmp_path),
+            context_dir_path=str(host_context_dir_path),
+            containerized=True,
+        )
+        self._save_as_up(workflow_namespace, containerized_app)
+
+        output = self._show(runner, tmp_path)
+
+        assert f"Context     {host_context_dir_path}" in output
+
+    def test_nested_app_dir_path_shows_context(self, runner: CliRunner, tmp_path):
+        # --app-dir-path <app>/sub walks up to <app>; the context must not resolve against <app>/sub
+        workflow_namespace = self._create_app(runner, tmp_path, 'local')
+        self._write_running_pid(workflow_namespace)
+        nested_dir_path = tmp_path / 'sub'
+        nested_dir_path.mkdir()
+        context_dir_path = tmp_path / 'ctx'
+        (context_dir_path / DATA_DIR_NAME).mkdir(parents=True)
+        self._save_as_up(workflow_namespace, App(str(nested_dir_path), context_dir_path=str(context_dir_path)))
+
+        output = self._show(runner, tmp_path)
+
+        assert f"Context     {context_dir_path}" in output
+
+    def test_malformed_options_shows_unknown_context(self, runner: CliRunner, tmp_path):
+        workflow_namespace = self._create_app(runner, tmp_path, 'local')
+        self._write_running_pid(workflow_namespace)
+        with open(os.path.join(workflow_namespace.path, 'options.yml'), 'w') as f:
+            f.write("app_dir_path: [unclosed\n")
+
+        # Named (applies saved defaults) and unnamed (lists every workflow) both keep working
+        assert "Context     unknown" in self._show(runner, tmp_path)
+        result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', str(tmp_path)])
+        assert result.exit_code == 0, result.output
+        assert "Context     unknown" in result.output
