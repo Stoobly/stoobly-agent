@@ -1,5 +1,6 @@
 import os
 import pdb
+import shlex
 import signal
 import subprocess
 import sys
@@ -410,7 +411,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       script_lines = [
         f"# Start {self.workflow_name} in background using --detached",
         f"{command_str} > {self.pid_file_path}",
-        f"echo \"{self.context_dir_path}\" > {self.workflow_namespace.context_file_path(self.workflow_name)}",
+        f"echo {shlex.quote(self.context_dir_path)} > {shlex.quote(self.workflow_namespace.context_file_path(self.workflow_name))}",
         f"echo \"Started {self.workflow_name} with PID: $(cat {self.pid_file_path})\""
       ]
       for line in script_lines:
