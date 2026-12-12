@@ -162,7 +162,7 @@ def print_workflows(workflows, **kwargs: TabulatePrintOptions):
     format = kwargs.get('format')
 
     if format == JSON_FORMAT:
-        json_print(workflows, **kwargs)
+        json_print(workflows, preserve_types=True, **kwargs)
     else:
         tabulate_print(
             workflows,

@@ -4,9 +4,12 @@ import shutil
 import tempfile
 
 import pytest
+from datetime import datetime, timezone
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold.app import App
+from stoobly_agent.app.cli import scaffold_cli
+from stoobly_agent.app.cli.scaffold.app_config import AppConfig
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.test_helper import reset
@@ -66,6 +69,13 @@ class TestScaffoldWorkflowShow:
             assert result.exit_code == 0, result.output
             assert result.stdout == 'No workflows are currently running.\n'
 
+        def test_namespace_without_name_errors_on_stderr(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'json', '--namespace', 'mock')
+
+            assert result.exit_code == 1
+            assert result.stdout == ''
+            assert '--namespace requires a workflow_name' in result.stderr
+
     class TestRunning:
 
         @pytest.fixture(scope='class', autouse=True)
@@ -86,10 +96,10 @@ class TestScaffoldWorkflowShow:
             result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'json')
 
             assert result.exit_code == 0, result.output
-            rows = sorted(json.loads(result.stdout), key=lambda r: r['name'])
-            assert rows == [
-                {'name': 'mock', 'namespace': 'mock', 'runtime': 'local', 'pid': str(os.getpid())},
-                {'name': 'record', 'namespace': 'custom', 'runtime': 'local', 'pid': str(os.getpid())},
+            # Sorted by namespace, then name
+            assert json.loads(result.stdout) == [
+                {'name': 'record', 'namespace': 'custom', 'runtime': 'local', 'pid': os.getpid()},
+                {'name': 'mock', 'namespace': 'mock', 'runtime': 'local', 'pid': os.getpid()},
             ]
 
         def test_json_filters_by_name_and_namespace(self, runner: CliRunner, app_dir_path: str):
@@ -113,9 +123,9 @@ class TestScaffoldWorkflowShow:
             assert result.exit_code == 0, result.output
             lines = result.stdout.splitlines()
             assert lines[0].split() == ['name', 'namespace', 'runtime', 'pid']
-            assert sorted(line.split()[:3] for line in lines[1:]) == [
-                ['mock', 'mock', 'local'],
+            assert [line.split()[:3] for line in lines[1:]] == [
                 ['record', 'custom', 'local'],
+                ['mock', 'mock', 'local'],
             ]
 
         def test_default_matches_simple(self, runner: CliRunner, app_dir_path: str):
@@ -140,3 +150,55 @@ class TestScaffoldWorkflowShow:
             assert 'Workflow: mock' in result.stdout
             assert 'Workflow: record' in result.stdout
             assert f"PID         {os.getpid()}" in result.stdout
+
+
+class TestScaffoldWorkflowShowDocker:
+
+    TIMESTAMP = 1765509660.0  # 2025-12-12T03:21:00Z
+
+    @pytest.fixture(scope='module', autouse=True)
+    @classmethod
+    def settings(cls):
+        return reset()
+
+    @pytest.fixture(scope='module')
+    @classmethod
+    def runner(cls):
+        return CliRunner()
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def app_dir_path(cls, runner: CliRunner):
+        temp_dir = tempfile.mkdtemp()
+        app_dir_path = os.path.join(temp_dir, 'test-app')
+        LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, 'test-app')
+
+        # Switch the app to the docker runtime without needing a docker socket
+        app = App(app_dir_path)
+        app_config = AppConfig(app.scaffold_namespace_path)
+        app_config.runtime = 'docker'
+        app_config.write()
+
+        tmp_dir_path = app.app_data_dir.tmp_dir_path
+        for namespace, workflow_name, contents in [('mock', 'mock', str(cls.TIMESTAMP)), ('bad', 'record', 'not-a-timestamp')]:
+            namespace_path = os.path.join(tmp_dir_path, namespace)
+            os.makedirs(namespace_path, exist_ok=True)
+            with open(os.path.join(namespace_path, f"{workflow_name}.timestamp"), 'w') as f:
+                f.write(contents)
+
+        yield app_dir_path
+        shutil.rmtree(temp_dir)
+
+    @pytest.fixture(autouse=True)
+    def docker_running(self, monkeypatch):
+        monkeypatch.setattr(scaffold_cli, '__is_docker_workflow_running', lambda namespace: True)
+
+    def test_json_lists_started_time(self, runner: CliRunner, app_dir_path: str):
+        result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', app_dir_path, '--format', 'json'])
+
+        assert result.exit_code == 0, result.output
+        started = datetime.fromtimestamp(self.TIMESTAMP, tz=timezone.utc).isoformat()
+        assert json.loads(result.stdout) == [
+            {'name': 'record', 'namespace': 'bad', 'runtime': 'docker', 'started': None},
+            {'name': 'mock', 'namespace': 'mock', 'runtime': 'docker', 'started': started},
+        ]

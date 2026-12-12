@@ -558,7 +558,7 @@ def show(**kwargs):
   namespace = kwargs.get('namespace')
 
   if namespace and not workflow_name:
-    click.echo("Error: --namespace requires a workflow_name argument.")
+    click.echo("Error: --namespace requires a workflow_name argument.", err=True)
     sys.exit(1)
 
   app_config = AppConfig(app.scaffold_namespace_path)
@@ -573,6 +573,7 @@ def show(**kwargs):
 
   if not verbose or kwargs.get('format'):
     rows = [__workflow_status_row(w, app_config) for w in found_workflows]
+    rows.sort(key=lambda r: (r['namespace'], r['name']))
     print_workflows(rows, **select_print_options(kwargs))
     return
 
