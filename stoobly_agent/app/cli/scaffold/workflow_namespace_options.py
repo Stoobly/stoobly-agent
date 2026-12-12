@@ -1,7 +1,7 @@
 """Persist shared workflow CLI options in the workflow namespace.
 
 Options common to ``scaffold workflow up`` and dependent commands (``down``,
-``tail``, ``show``) are written to ``{workflow_namespace}/.config.yml`` on up.
+``tail``, ``show``) are written to ``{workflow_namespace}/options.yml`` on up.
 Dependent commands read them as defaults when the matching CLI flags were not
 provided. Explicit CLI flags still override.
 """
@@ -14,14 +14,12 @@ from typing import TYPE_CHECKING, Any, Optional
 from click.core import ParameterSource
 
 from .config import Config
-from .constants import CONFIG_FILE
+from .constants import OPTIONS_FILE
 
 if TYPE_CHECKING:
   from click import Context
 
   from .workflow_namespace import WorkflowNamespace
-
-OPTIONS_CONFIG_KEY = 'options'
 
 # Options shared by ``workflow up`` and one or more of ``down`` / ``tail`` / ``show``.
 # Excludes ephemeral controls (dry_run, log_level, containerized) and namespace
@@ -37,7 +35,7 @@ SHARED_WORKFLOW_OPTION_KEYS = frozenset({
 
 
 def _options_config(workflow_namespace: 'WorkflowNamespace') -> Config:
-  return Config(workflow_namespace.path, CONFIG_FILE)
+  return Config(workflow_namespace.path, OPTIONS_FILE)
 
 
 def _serialize_option_value(value: Any) -> Any:
@@ -68,24 +66,16 @@ def build_shared_workflow_options(kwargs: dict) -> dict:
 
 
 def save_workflow_namespace_options(workflow_namespace: 'WorkflowNamespace', kwargs: dict) -> None:
-  """Write shared workflow options into the workflow namespace ``.config.yml``."""
+  """Write shared workflow options into the workflow namespace ``options.yml``."""
   options = build_shared_workflow_options(kwargs)
   config = _options_config(workflow_namespace)
-  existing = config.read() or {}
-  if not isinstance(existing, dict):
-    existing = {}
 
   if not options:
-    if OPTIONS_CONFIG_KEY in existing:
-      existing.pop(OPTIONS_CONFIG_KEY, None)
-      if existing:
-        config.write(existing)
-      elif os.path.exists(config.path):
-        os.remove(config.path)
+    if os.path.exists(config.path):
+      os.remove(config.path)
     return
 
-  existing[OPTIONS_CONFIG_KEY] = options
-  config.write(existing)
+  config.write(options)
 
 
 def read_workflow_namespace_options(workflow_namespace: 'WorkflowNamespace') -> dict:
@@ -95,13 +85,9 @@ def read_workflow_namespace_options(workflow_namespace: 'WorkflowNamespace') -> 
   if not isinstance(existing, dict):
     return {}
 
-  options = existing.get(OPTIONS_CONFIG_KEY) or {}
-  if not isinstance(options, dict):
-    return {}
-
   return {
     key: _deserialize_option_value(key, value)
-    for key, value in options.items()
+    for key, value in existing.items()
     if key in SHARED_WORKFLOW_OPTION_KEYS
   }
 

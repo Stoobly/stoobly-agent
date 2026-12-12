@@ -7,10 +7,9 @@ from click.core import ParameterSource
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold.app import App
-from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE, WORKFLOW_RECORD_TYPE
+from stoobly_agent.app.cli.scaffold.constants import OPTIONS_FILE, WORKFLOW_RECORD_TYPE
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
-  OPTIONS_CONFIG_KEY,
   apply_workflow_namespace_option_defaults,
   build_shared_workflow_options,
   read_workflow_namespace_options,
@@ -79,13 +78,13 @@ class TestWorkflowNamespaceOptionsPersistence:
       'dry_run': True,
     })
 
-    config_path = os.path.join(workflow_namespace.path, CONFIG_FILE)
-    assert os.path.exists(config_path)
-    with open(config_path) as fp:
+    options_path = os.path.join(workflow_namespace.path, OPTIONS_FILE)
+    assert os.path.exists(options_path)
+    with open(options_path) as fp:
       written = yaml.safe_load(fp)
 
-    assert written[OPTIONS_CONFIG_KEY]['service'] == ['api', 'web']
-    assert 'dry_run' not in written[OPTIONS_CONFIG_KEY]
+    assert written['service'] == ['api', 'web']
+    assert 'dry_run' not in written
 
     loaded = read_workflow_namespace_options(workflow_namespace)
     assert loaded['service'] == ('api', 'web')
