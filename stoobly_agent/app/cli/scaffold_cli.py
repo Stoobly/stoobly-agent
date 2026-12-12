@@ -557,9 +557,12 @@ def copy(**kwargs):
 @click.pass_context
 def show(ctx, **kwargs):
   workflow_name = kwargs.get('workflow_name')
-  namespace = kwargs.get('namespace')
+  # Keep the explicit CLI namespace for filtering. __with_namespace_defaults fills
+  # namespace from workflow_name for option lookup only; omitting --namespace must
+  # still list all matching workflows (including custom namespaces).
+  namespace_filter = kwargs.get('namespace')
 
-  if namespace and not workflow_name:
+  if namespace_filter and not workflow_name:
     click.echo("Error: --namespace requires a workflow_name argument.", err=True)
     sys.exit(1)
 
@@ -572,8 +575,6 @@ def show(ctx, **kwargs):
     app = App(kwargs['app_dir_path'])
     __validate_app(app)
 
-  namespace = kwargs.get('namespace')
-
   app_config = AppConfig(app.scaffold_namespace_path)
   verbose = kwargs.get('verbose', False)
 
@@ -581,8 +582,8 @@ def show(ctx, **kwargs):
 
   if workflow_name:
     found_workflows = [w for w in found_workflows if w['workflow_name'] == workflow_name]
-    if namespace:
-      found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
+    if namespace_filter:
+      found_workflows = [w for w in found_workflows if w['namespace'] == namespace_filter]
 
   # Stable order for every output format
   found_workflows.sort(key=lambda w: (w['namespace'], w['workflow_name']))
@@ -596,8 +597,8 @@ def show(ctx, **kwargs):
     return
 
   if not found_workflows:
-    if workflow_name and namespace:
-      click.echo(f"No running workflow found for '{workflow_name}' with namespace '{namespace}'.")
+    if workflow_name and namespace_filter:
+      click.echo(f"No running workflow found for '{workflow_name}' with namespace '{namespace_filter}'.")
     elif workflow_name:
       click.echo(f"No running workflow found for '{workflow_name}'.")
     else:
