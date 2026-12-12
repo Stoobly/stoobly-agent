@@ -133,10 +133,10 @@ class TestScaffoldWorkflowShow:
             result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path)
 
             assert result.exit_code == 0, result.output
-            assert 'Workflow: mock' in result.stdout
-            assert 'Workflow: record' in result.stdout
+            # Sorted by namespace, then name, like --format output
+            assert result.stdout.index('Workflow: record') < result.stdout.index('Workflow: mock')
             assert f"PID         {os.getpid()}" in result.stdout
-            assert 'name    namespace' not in result.stdout
+            assert not any(line.split()[:1] == ['name'] for line in result.stdout.splitlines())
 
 
 class TestScaffoldWorkflowShowDocker:

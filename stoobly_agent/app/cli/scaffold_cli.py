@@ -571,9 +571,11 @@ def show(**kwargs):
     if namespace:
       found_workflows = [w for w in found_workflows if w['namespace'] == namespace]
 
+  # Stable order for every output format
+  found_workflows.sort(key=lambda w: (w['namespace'], w['workflow_name']))
+
   if kwargs.get('format'):
     rows = [__workflow_status_row(w, app_config) for w in found_workflows]
-    rows.sort(key=lambda r: (r['namespace'], r['name']))
     print_options = select_print_options(kwargs)
     # Print nothing for an empty table; JSON still prints []
     if rows or print_options['format'] == JSON_FORMAT:
