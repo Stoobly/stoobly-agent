@@ -19,6 +19,21 @@ from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.test.test_helper import reset
 
 
+def save_context_as_up(app_dir_path: str, namespace: str, context_dir_path: str):
+    """Save options.yml the way workflow up does, for a workflow started with --context-dir-path."""
+    os.makedirs(os.path.join(context_dir_path, DATA_DIR_NAME), exist_ok=True)
+    app = App(app_dir_path, context_dir_path=context_dir_path)
+    save_workflow_namespace_options(
+        WorkflowNamespace(app, namespace),
+        prepare_workflow_namespace_options_for_save(app, {}),
+    )
+
+
+def other_context_dir_path(app_dir_path: str) -> str:
+    """A second context dir outside the app, so workflows in one app report different contexts."""
+    return os.path.join(os.path.dirname(app_dir_path), 'other-context')
+
+
 class TestScaffoldWorkflowShow:
 
     @pytest.fixture(scope='module', autouse=True)
@@ -85,11 +100,9 @@ class TestScaffoldWorkflowShow:
                 os.makedirs(namespace_path, exist_ok=True)
                 with open(os.path.join(namespace_path, f"{workflow_name}.pid"), 'w') as f:
                     f.write(str(os.getpid()))
-            # Only mock saved its context dir; record stands in for a workflow started before it was saved
-            save_workflow_namespace_options(
-                WorkflowNamespace(App(app_dir_path), 'mock'),
-                {'app_dir_path': app_dir_path, 'context_dir_path': app_dir_path},
-            )
+            # Each workflow was started with its own context dir
+            save_context_as_up(app_dir_path, 'mock', app_dir_path)
+            save_context_as_up(app_dir_path, 'custom', other_context_dir_path(app_dir_path))
             yield
             for namespace in ['mock', 'custom']:
                 shutil.rmtree(os.path.join(tmp_dir_path, namespace))
@@ -100,7 +113,7 @@ class TestScaffoldWorkflowShow:
             assert result.exit_code == 0, result.output
             # Sorted by namespace, then name
             assert json.loads(result.stdout) == [
-                {'name': 'record', 'namespace': 'custom', 'runtime': 'local', 'pid': os.getpid(), 'context': None},
+                {'name': 'record', 'namespace': 'custom', 'runtime': 'local', 'pid': os.getpid(), 'context': other_context_dir_path(app_dir_path)},
                 {'name': 'mock', 'namespace': 'mock', 'runtime': 'local', 'pid': os.getpid(), 'context': app_dir_path},
             ]
 
@@ -126,9 +139,8 @@ class TestScaffoldWorkflowShow:
             lines = result.stdout.splitlines()
             assert lines[0].split() == ['name', 'namespace', 'runtime', 'pid', 'context']
             pid = str(os.getpid())
-            # An unknown context renders as a blank cell
             assert [line.split() for line in lines[1:]] == [
-                ['record', 'custom', 'local', pid],
+                ['record', 'custom', 'local', pid, other_context_dir_path(app_dir_path)],
                 ['mock', 'mock', 'local', pid, app_dir_path],
             ]
 
@@ -183,11 +195,9 @@ class TestScaffoldWorkflowShowDocker:
             os.makedirs(namespace_path, exist_ok=True)
             with open(os.path.join(namespace_path, f"{workflow_name}.timestamp"), 'w') as f:
                 f.write(contents)
-        # Only mock saved its context dir; record stands in for a workflow started before it was saved
-        save_workflow_namespace_options(
-            WorkflowNamespace(app, 'mock'),
-            {'app_dir_path': app_dir_path, 'context_dir_path': app_dir_path},
-        )
+        # Each workflow was started with its own context dir
+        save_context_as_up(app_dir_path, 'mock', app_dir_path)
+        save_context_as_up(app_dir_path, 'bad', other_context_dir_path(app_dir_path))
 
         yield app_dir_path
         shutil.rmtree(temp_dir)
@@ -202,7 +212,7 @@ class TestScaffoldWorkflowShowDocker:
         assert result.exit_code == 0, result.output
         started = datetime.fromtimestamp(self.TIMESTAMP, tz=timezone.utc).isoformat()
         assert json.loads(result.stdout) == [
-            {'name': 'record', 'namespace': 'bad', 'runtime': 'docker', 'started': None, 'context': None},
+            {'name': 'record', 'namespace': 'bad', 'runtime': 'docker', 'started': None, 'context': other_context_dir_path(app_dir_path)},
             {'name': 'mock', 'namespace': 'mock', 'runtime': 'docker', 'started': started, 'context': app_dir_path},
         ]
 
@@ -285,6 +295,8 @@ class TestScaffoldWorkflowShowContext:
         assert f"Context     {tmp_path / 'contexts' / 'dev'}" in output
 
     def test_local_shows_unknown_context_when_not_saved(self, runner: CliRunner, tmp_path):
+        # Every workflow has a context dir, but options.yml is missing for one started before
+        # workflow up saved it (#986) or run from a --dry-run script, so show can't know which.
         workflow_namespace = self._create_app(runner, tmp_path, 'local')
         self._write_running_pid(workflow_namespace)
 
