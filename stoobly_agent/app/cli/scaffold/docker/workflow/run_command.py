@@ -534,10 +534,15 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     try:
       with open(timestamp_file, 'w') as f:
         f.write(str(time.time()))
-      self.workflow_namespace.write_context_file(self.workflow_name, self.context_dir_path)
       Logger.instance(LOG_ID).debug(f"Created timestamp file: {timestamp_file}")
     except Exception as e:
       Logger.instance(LOG_ID).error(f"Failed to create timestamp file: {e}")
+      sys.exit(1)
+
+    try:
+      self.workflow_namespace.write_context_file(self.workflow_name, self.context_dir_path)
+    except Exception as e:
+      Logger.instance(LOG_ID).error(f"Failed to create context file: {e}")
       sys.exit(1)
     
     return timestamp_file

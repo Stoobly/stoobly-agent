@@ -272,8 +272,8 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     print(f"kill {pid} || true", file=output_file)
     print("sleep 1", file=output_file)
     print(f"kill -0 {pid} 2>/dev/null && kill {pid} || true", file=output_file)
-    print(f"rm -f {self.pid_file_path}", file=output_file)
-    print(f"rm -f {self.workflow_namespace.context_file_path(self.workflow_name)}", file=output_file)
+    print(f"rm -f {shlex.quote(self.pid_file_path)}", file=output_file)
+    print(f"rm -f {shlex.quote(self.workflow_namespace.context_file_path(self.workflow_name))}", file=output_file)
 
   def __dry_run_logs(self, log_file: str, output_file: str, follow: bool):
     print(f"# Show logs for {self.workflow_name}", file=output_file)

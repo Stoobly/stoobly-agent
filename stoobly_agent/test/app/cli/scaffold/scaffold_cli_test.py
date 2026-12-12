@@ -1198,3 +1198,75 @@ class TestScaffoldWorkflowShowContext:
 
     workflow_namespace.remove_context_file('record')
     assert workflow_namespace.read_context_file('record') is None
+
+  def test_up_script_quotes_context_paths(self, runner: CliRunner, tmp_path):
+    app_dir_path = tmp_path / 'my app'
+    app_dir_path.mkdir()
+    workflow_namespace = self._create_app(runner, app_dir_path, 'local')
+    script_path = tmp_path / 'run.sh'
+
+    result = runner.invoke(scaffold, [
+      'workflow', 'up',
+      '--app-dir-path', str(app_dir_path),
+      '--context-dir-path', str(app_dir_path),
+      '--dry-run',
+      '--script-path', str(script_path),
+      'record',
+    ])
+    assert result.exit_code == 0, result.output
+
+    context_file_path = workflow_namespace.context_file_path('record')
+    assert f"echo '{app_dir_path}' > '{context_file_path}'" in script_path.read_text()
+
+  def test_down_script_quotes_context_paths(self, runner: CliRunner, tmp_path):
+    app_dir_path = tmp_path / 'my app'
+    app_dir_path.mkdir()
+    workflow_namespace = self._create_app(runner, app_dir_path, 'local')
+    with open(workflow_namespace.pid_file_path('record'), 'w') as f:
+      f.write(str(os.getpid()))
+    script_path = tmp_path / 'run.sh'
+
+    result = runner.invoke(scaffold, [
+      'workflow', 'down',
+      '--app-dir-path', str(app_dir_path),
+      '--context-dir-path', str(app_dir_path),
+      '--dry-run',
+      '--script-path', str(script_path),
+      'record',
+    ])
+    assert result.exit_code == 0, result.output
+
+    script = script_path.read_text()
+    assert f"rm -f '{workflow_namespace.pid_file_path('record')}'" in script
+    assert f"rm -f '{workflow_namespace.context_file_path('record')}'" in script
+
+  def test_local_up_removes_stale_context_file(self, runner: CliRunner, tmp_path):
+    import subprocess
+    from stoobly_agent.app.cli.scaffold.local.workflow.run_command import LocalWorkflowRunCommand
+
+    workflow_namespace = self._create_app(runner, tmp_path, 'local')
+    process = subprocess.Popen(['true'])
+    process.wait()
+    with open(workflow_namespace.pid_file_path('record'), 'w') as f:
+      f.write(str(process.pid))
+    workflow_namespace.write_context_file('record', '/path/to/context')
+
+    command = LocalWorkflowRunCommand(workflow_namespace.app, workflow_name='record', workflow_namespace=workflow_namespace)
+    command._LocalWorkflowRunCommand__iterate_active_workflows(handle_stale=command._LocalWorkflowRunCommand__handle_up_stale)
+
+    assert not os.path.exists(workflow_namespace.pid_file_path('record'))
+    assert not os.path.exists(workflow_namespace.context_file_path('record'))
+
+  def test_docker_up_writes_and_down_removes_context_file(self, runner: CliRunner, tmp_path):
+    from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
+
+    workflow_namespace = self._create_app(runner, tmp_path, 'docker')
+    app = App(str(tmp_path), context_dir_path=str(tmp_path))
+    command = DockerWorkflowRunCommand(app, workflow_name='record', workflow_namespace=workflow_namespace)
+
+    command._DockerWorkflowRunCommand__create_timestamp_file()
+    assert workflow_namespace.read_context_file('record') == str(tmp_path)
+
+    command._DockerWorkflowRunCommand__release()
+    assert not os.path.exists(workflow_namespace.timestamp_file_path('record'))
+    assert not os.path.exists(workflow_namespace.context_file_path('record'))
