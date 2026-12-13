@@ -55,6 +55,8 @@ from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_namespace_options import (
   apply_workflow_namespace_option_defaults,
   prepare_workflow_namespace_options_for_save,
+  read_workflow_namespace_options,
+  resolve_context_dir_path,
   save_workflow_namespace_options,
 )
 from stoobly_agent.app.cli.scaffold.docker.workflow.run_command import DockerWorkflowRunCommand
@@ -1620,6 +1622,7 @@ def __find_running_workflows(app: App, app_config: AppConfig):
 
       file_path = os.path.join(folder_path, file)
       workflow_name = file.removesuffix(file_extension)
+      context_dir_path = __saved_context_dir_path(app, folder)
 
       # For local runtime, verify process is running
       if app_config.runtime_local:
@@ -1632,7 +1635,8 @@ def __find_running_workflows(app: App, app_config: AppConfig):
             'workflow_name': workflow_name,
             'namespace': folder,
             'file_path': file_path,
-            'pid': pid
+            'pid': pid,
+            'context_dir_path': context_dir_path,
           })
         except (OSError, ProcessLookupError, ValueError):
           continue
@@ -1643,10 +1647,20 @@ def __find_running_workflows(app: App, app_config: AppConfig):
         found_workflows.append({
           'workflow_name': workflow_name,
           'namespace': folder,
-          'file_path': file_path
+          'file_path': file_path,
+          'context_dir_path': context_dir_path,
         })
 
   return found_workflows
+
+def __saved_context_dir_path(app: App, namespace: str):
+  """Context dir saved by the last real (non --dry-run) workflow up in the namespace options.yml.
+
+  None if it wasn't saved or can't be read. A workflow started from a --dry-run script doesn't
+  update options.yml, so it reports the previous up's context, if any.
+  """
+  saved = read_workflow_namespace_options(WorkflowNamespace(app, namespace, mkdir=False))
+  return resolve_context_dir_path(saved.get('app_dir_path'), saved.get('context_dir_path'))
 
 def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
   """Build a machine-readable row for a running workflow."""
@@ -1666,6 +1680,8 @@ def __workflow_status_row(workflow_info: dict, app_config: AppConfig) -> dict:
       row['started'] = datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
     except (IOError, ValueError):
       row['started'] = None
+
+  row['context'] = workflow_info.get('context_dir_path')
 
   return row
 
@@ -1687,6 +1703,7 @@ def __print_workflow_status(workflow_info: dict, app: App, app_config: AppConfig
   # Aligned key-value pairs
   click.echo(f"  {'Status':<12}{status_value}")
   click.echo(f"  {'Namespace':<12}{namespace}")
+  click.echo(f"  {'Context':<12}{workflow_info.get('context_dir_path') or 'unknown'}")
 
   if app_config.runtime_local:
     click.echo(f"  {'Runtime':<12}local")

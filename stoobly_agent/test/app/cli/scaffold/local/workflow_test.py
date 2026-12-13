@@ -18,6 +18,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
 from stoobly_agent.app.cli.scaffold.context_lock import ContextLock
 from stoobly_agent.app.cli.scaffold.workflow_command import WorkflowCommand
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
+from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import mode
 from stoobly_agent.config.data_dir import DataDir
@@ -187,6 +188,12 @@ class TestLocalScaffoldE2e():
       access_count = context_lock.access_count()
       
       assert access_count >= 1, f"Access count should be >= 1, got {access_count}"
+
+    def test_workflow_show_context(self, runner: CliRunner, app_dir_path: str, target_workflow_name: str):
+      """workflow show prints the context dir the workflow was started with"""
+      result = runner.invoke(scaffold, ['workflow', 'show', '--app-dir-path', app_dir_path, target_workflow_name])
+      assert result.exit_code == 0, result.output
+      assert f"Context     {os.path.abspath(app_dir_path)}" in result.output
 
 
   class TestMockWorkflow():
