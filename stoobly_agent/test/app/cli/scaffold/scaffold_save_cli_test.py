@@ -264,6 +264,95 @@ class TestScaffoldSaveCli:
     assert step['options']['app_dir_path'] == '..'
     assert not os.path.isabs(step['options']['app_dir_path'])
 
+  def test_service_update_rewrites_tilde_paths_on_all_commands(
+    self, runner: CliRunner, tmp_path, monkeypatch
+  ):
+    """Home-relative ~/ paths on sibling steps must rewrite on any update write."""
+    home = tmp_path / 'home'
+    app_dir = home / 'github' / 'scaffold' / '2.8.0-rc'
+    context_dir = app_dir / 'apps' / 'app-1'
+    services = app_dir / DATA_DIR_NAME / 'services'
+    google = services / 'google'
+    google.mkdir(parents=True)
+    context_dir.mkdir(parents=True)
+    (services / '.config.yml').write_text('uid: test\n')
+    (google / '.config.yml').write_text('hostname: www.google.com\nport: 443\n')
+
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setattr(
+      os.path,
+      'expanduser',
+      lambda path: path.replace('~', str(home), 1) if path.startswith('~') else path,
+    )
+
+    tilde_app = '~/github/scaffold/2.8.0-rc'
+    tilde_ctx = '~/github/scaffold/2.8.0-rc/apps/app-1'
+    scaffold_path = _scaffold_path(str(app_dir))
+    with open(scaffold_path, 'w') as fp:
+      yaml.safe_dump({
+        'version': 1,
+        'commands': [
+          {
+            'resource': 'app',
+            'action': 'create',
+            'options': {
+              'app_name': '2.8.0-rc',
+              'app_dir_path': tilde_app,
+              'context_dir_path': [tilde_ctx],
+            },
+          },
+          {
+            'resource': 'service',
+            'action': 'create',
+            'options': {
+              'service_name': 'dashboard',
+              'app_dir_path': tilde_app,
+              'context_dir_path': [tilde_ctx],
+              'hostname': 'local.stoobly.com',
+              'port': 80,
+            },
+          },
+          {
+            'resource': 'service',
+            'action': 'create',
+            'options': {
+              'service_name': 'google',
+              'app_dir_path': tilde_app,
+              'context_dir_path': [tilde_ctx],
+              'hostname': 'www.google.com',
+              'port': 443,
+            },
+          },
+        ],
+      }, fp, default_flow_style=False, sort_keys=False)
+
+    monkeypatch.chdir(app_dir)
+    DataDir._instances = None
+    DataDir.handle_chdir()
+
+    result = runner.invoke(scaffold, [
+      'service', 'update',
+      '--port', '8443',
+      'google',
+    ])
+    assert result.exit_code == 0, result.output
+
+    data = _read_scaffold(scaffold_path)
+    assert len(data['commands']) == 3
+    for step in data['commands']:
+      options = step['options']
+      assert options['app_dir_path'] == '..'
+      assert options['context_dir_path'] == ['../apps/app-1']
+      assert not str(options['app_dir_path']).startswith('~')
+      for ctx in options['context_dir_path']:
+        assert not str(ctx).startswith('~')
+        assert not os.path.isabs(ctx)
+    google_step = next(
+      step for step in data['commands']
+      if step['options'].get('service_name') == 'google'
+    )
+    assert google_step['options']['port'] == 8443
+
   def test_service_update_merges_into_create(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--apply')
     _create_service(

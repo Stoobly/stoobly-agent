@@ -11,6 +11,7 @@ from stoobly_agent import COMMAND
 from stoobly_agent.app.cli.scaffold.constants import CORE_WORKFLOWS
 from stoobly_agent.app.cli.scaffold.path_options import (
   relativize_absolute_options,
+  relativize_absolute_options_inplace,
   relativize_options,
 )
 from stoobly_agent.config.data_dir import DataDir
@@ -328,7 +329,29 @@ def _load_scaffold_data(path: str) -> Dict[str, Any]:
   }
 
 
+def _normalize_scaffold_commands_paths(data: Dict[str, Any], path: str) -> None:
+  """Expand ~ / absolute path options on every command relative to scaffold.yml.
+
+  Service update only merges one create step; without a file-wide pass, sibling
+  app/service steps can keep home-relative ``~/...`` paths in the same file.
+  Mutates options in place so ruamel comment/formatting metadata is preserved.
+  """
+  commands = data.get('commands')
+  if not isinstance(commands, list):
+    return
+
+  config_dir = _config_dir_for_scaffold_path(path)
+  for step in commands:
+    if not isinstance(step, dict):
+      continue
+    options = step.get('options')
+    if not isinstance(options, dict) or not options:
+      continue
+    relativize_absolute_options_inplace(options, config_dir)
+
+
 def _write_scaffold_data(path: str, data: Dict[str, Any]) -> str:
+  _normalize_scaffold_commands_paths(data, path)
   sequence, offset = _guess_sequence_indent(path) # Read before open('w') truncates
   with open(path, 'w') as fp:
     _scaffold_yaml(sequence, offset).dump(data, fp)

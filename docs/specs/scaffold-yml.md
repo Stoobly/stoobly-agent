@@ -68,7 +68,7 @@ These option keys are treated as paths:
 - `certs_dir_path`
 - `docker_socket_path`
 
-When declare/update commands write `scaffold.yml`, path values are stored **relative to the config file’s directory** (typically `.stoobly/`). Cwd-relative CLI input is resolved against the caller’s cwd first, then rewritten relative to that directory (for example `apps/web` typed from the app root becomes `../apps/web`).
+When declare/update commands write `scaffold.yml`, path values are stored **relative to the config file’s directory** (typically `.stoobly/`). Cwd-relative CLI input is resolved against the caller’s cwd first, then rewritten relative to that directory (for example `apps/web` typed from the app root becomes `../apps/web`). Home-relative values (`~/...`) and other absolute paths already on any command step are expanded and rewritten the same way on every write (so a `service update` also cleans sibling `app` / `service` steps).
 
 On apply, for each path value:
 

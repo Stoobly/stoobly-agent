@@ -66,6 +66,25 @@ class TestRelativizeAbsolutePathValue:
     config_dir.mkdir()
     assert relativize_absolute_path_value(str(tmp_path), str(config_dir)) == '..'
 
+  def test_tilde_expanded_then_relativized(self, tmp_path, monkeypatch):
+    home = tmp_path / 'home'
+    app = home / 'github' / 'scaffold' / '2.8.0-rc'
+    config_dir = app / '.stoobly'
+    config_dir.mkdir(parents=True)
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setattr(
+      os.path,
+      'expanduser',
+      lambda path: path.replace('~', str(home), 1) if path.startswith('~') else path,
+    )
+
+    assert relativize_absolute_path_value(
+      '~/github/scaffold/2.8.0-rc', str(config_dir)
+    ) == '..'
+    assert relativize_absolute_path_value(
+      '~/github/scaffold/2.8.0-rc/apps/app-1', str(config_dir)
+    ) == '../apps/app-1'
+
   def test_relative_preserved(self, tmp_path, monkeypatch):
     config_dir = tmp_path / 'app' / '.stoobly'
     config_dir.mkdir(parents=True)
