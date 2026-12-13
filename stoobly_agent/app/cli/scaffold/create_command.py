@@ -329,7 +329,7 @@ def _load_scaffold_data(path: str) -> Dict[str, Any]:
   }
 
 
-def _normalize_scaffold_commands_paths(data: Dict[str, Any], path: str) -> None:
+def _normalize_scaffold_commands_paths(data: dict, path: str) -> None:
   """Expand ~ / absolute path options on every command relative to scaffold.yml.
 
   Service update only merges one create step; without a file-wide pass, sibling
@@ -370,7 +370,7 @@ def _config_dir_for_scaffold_path(path: str) -> str:
   return os.path.dirname(os.path.abspath(path)) or os.getcwd()
 
 
-def _relativize_step_options(step: Dict[str, Any], path: str) -> Dict[str, Any]:
+def _relativize_step_options(step: dict, path: str) -> dict:
   options = step.get('options')
   if not isinstance(options, dict) or not options:
     return step

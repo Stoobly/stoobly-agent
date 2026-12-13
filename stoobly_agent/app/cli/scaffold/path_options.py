@@ -1,7 +1,7 @@
 """Shared path option handling for scaffold.yml save and apply."""
 
 import os
-from typing import Any, Dict
+from typing import Dict, Mapping, MutableMapping
 
 # Option keys treated as filesystem paths in scaffold.yml.
 # Apply expands relative values against the config file directory;
@@ -16,7 +16,7 @@ PATH_OPTION_KEYS = frozenset({
 })
 
 
-def expand_path_value(value: Any, config_dir: str) -> Any:
+def expand_path_value(value: object, config_dir: str) -> object:
   """Expand ~ and resolve relative paths against the config file directory."""
   if not isinstance(value, str):
     return value
@@ -27,8 +27,8 @@ def expand_path_value(value: Any, config_dir: str) -> Any:
   return expanded
 
 
-def expand_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
-  expanded = {}
+def expand_options(options: Mapping[str, object], config_dir: str) -> Dict[str, object]:
+  expanded: Dict[str, object] = {}
   for key, value in options.items():
     if key in PATH_OPTION_KEYS:
       if isinstance(value, list):
@@ -40,7 +40,7 @@ def expand_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
   return expanded
 
 
-def relativize_path_value(value: Any, config_dir: str) -> Any:
+def relativize_path_value(value: object, config_dir: str) -> object:
   """Store a path relative to the config file directory.
 
   Resolves ~ and cwd-relative inputs to absolute paths first so values typed
@@ -57,8 +57,8 @@ def relativize_path_value(value: Any, config_dir: str) -> Any:
   return os.path.relpath(absolute, os.path.abspath(config_dir)).replace('\\', '/')
 
 
-def relativize_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
-  relativized = {}
+def relativize_options(options: Mapping[str, object], config_dir: str) -> Dict[str, object]:
+  relativized: Dict[str, object] = {}
   for key, value in options.items():
     if key in PATH_OPTION_KEYS:
       if isinstance(value, list):
@@ -70,7 +70,7 @@ def relativize_options(options: Dict[str, Any], config_dir: str) -> Dict[str, An
   return relativized
 
 
-def relativize_absolute_path_value(value: Any, config_dir: str) -> Any:
+def relativize_absolute_path_value(value: object, config_dir: str) -> object:
   """Convert ``~`` / absolute stored paths to config-dir-relative.
 
   Expands ``~`` first. Relative values in scaffold.yml are already relative to
@@ -89,9 +89,11 @@ def relativize_absolute_path_value(value: Any, config_dir: str) -> Any:
   )
 
 
-def relativize_absolute_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
+def relativize_absolute_options(
+  options: Mapping[str, object], config_dir: str
+) -> Dict[str, object]:
   """Rewrite ``~`` / absolute path options; leave config-dir-relative paths alone."""
-  relativized = {}
+  relativized: Dict[str, object] = {}
   for key, value in options.items():
     if key in PATH_OPTION_KEYS:
       if isinstance(value, list):
@@ -105,7 +107,9 @@ def relativize_absolute_options(options: Dict[str, Any], config_dir: str) -> Dic
   return relativized
 
 
-def relativize_absolute_options_inplace(options: Dict[str, Any], config_dir: str) -> None:
+def relativize_absolute_options_inplace(
+  options: MutableMapping[str, object], config_dir: str
+) -> None:
   """In-place rewrite of ``~`` / absolute path options (preserves ruamel maps/lists)."""
   for key in list(options.keys()):
     if key not in PATH_OPTION_KEYS:
