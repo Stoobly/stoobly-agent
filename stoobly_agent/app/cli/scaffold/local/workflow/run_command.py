@@ -9,6 +9,7 @@ import time
 from types import FunctionType
 from typing import Optional, List
 
+from stoobly_agent.app.cli.scaffold.constants import APP_PROXY_PORT_ENV, APP_UI_PORT_ENV
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_BUILD_SERVICE_NAME, CORE_ENTRYPOINT_SERVICE_NAME, CUSTOM_INIT, CUSTOM_RUN, MAINTAINED_INIT, MAINTAINED_RUN
 from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
 from stoobly_agent.app.cli.types.workflow_run_command import WorkflowUpOptions, WorkflowDownOptions, WorkflowLogsOptions
@@ -16,8 +17,13 @@ from stoobly_agent.app.cli.scaffold.run import iter_commands, run_options
 from stoobly_agent.config.constants.env_vars import APP_DIR as STOOBLY_APP_DIR, CONTEXT_DIR as STOOBLY_CONTEXT_DIR
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.lib.logger import Logger
+from stoobly_agent.lib.utils.port import is_port_available, is_port_listening
 
 LOG_ID = 'LocalWorkflowRunCommand'
+
+# How long to wait for a detached workflow to bind its ports before assuming it is up
+STARTUP_TIMEOUT = 30
+STARTUP_POLL_INTERVAL = 0.25
 
 class LocalWorkflowRunCommand(WorkflowRunCommand):
   """Local workflow run command that executes stoobly-agent run directly."""
@@ -414,6 +420,8 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     if self.dry_run or self.app.containerized:
       print(command_str)
     else:
+      self.__validate_ports_available()
+
       # Execute directly
       try:
         # Run the command within workflow path
@@ -424,16 +432,15 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
           cwd=self.workflow_path,
         )
 
-        # Provide some time for the process to start
-        time.sleep(0.5)
-
         if result.returncode != 0:
           self.__handle_up_error()
 
         # The --detached option prints the PID to stdout
         pid = int(result.stdout.strip())
 
-        if not self._is_process_running(pid):
+        # The detached process can fail after it is spawned, e.g. when a port is taken
+        if not self.__wait_for_startup(pid):
+          Logger.instance(LOG_ID).error(f"Workflow {self.workflow_name} exited during startup (PID: {pid})")
           self.__handle_up_error()
 
         # Write PID to file
@@ -445,6 +452,55 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       except ValueError as e:
         Logger.instance(LOG_ID).error(f"Failed to parse PID from output: {e}")
         self.__handle_up_error()
+
+  def __validate_ports_available(self):
+    ports = [('Proxy', self.app_config.proxy_port), ('UI', self.app_config.ui_port)]
+    in_use = [(label, port) for label, port in ports if not is_port_available(int(port))]
+    if not in_use:
+      return
+
+    logger = Logger.instance(LOG_ID)
+    for label, port in in_use:
+      logger.error(f"{label} port {port} is already in use, cannot start {self.workflow_name}")
+
+    active = []
+    def collect_active(folder: str, pid: int, pid_file_path: str):
+      if pid_file_path != self.pid_file_path:
+        workflow_name = os.path.basename(pid_file_path).split(self.pid_file_extension)[0]
+        active.append((workflow_name, folder, pid))
+    self.__iterate_active_workflows(handle_active=collect_active)
+
+    for workflow_name, namespace, pid in active:
+      logger.error(f"Workflow {workflow_name} (namespace {namespace}) is running with PID {pid} and may be using it")
+
+    logger.error(
+      f"Stop the process using the port, or change {APP_PROXY_PORT_ENV}/{APP_UI_PORT_ENV} in {self.app_config.path}"
+    )
+
+    self.__release()
+    sys.exit(1)
+
+  def __wait_for_startup(self, pid: int) -> bool:
+    """
+    Wait until the process listens on its proxy and UI ports.
+    Returns False if the process exits first.
+    """
+    ports = [int(self.app_config.proxy_port), int(self.app_config.ui_port)]
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    while True:
+      if not self._is_process_running(pid):
+        return False
+
+      if all(is_port_listening(port) for port in ports):
+        return True
+
+      if time.monotonic() >= deadline:
+        Logger.instance(LOG_ID).warning(
+          f"{self.workflow_name} (PID: {pid}) is not listening after {STARTUP_TIMEOUT}s, check the logs if it does not respond"
+        )
+        return True
+
+      time.sleep(STARTUP_POLL_INTERVAL)
 
   def __handle_up_error(self):
     if not self.dry_run:
