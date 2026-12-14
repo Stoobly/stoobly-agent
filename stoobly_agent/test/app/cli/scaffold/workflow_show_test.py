@@ -194,6 +194,16 @@ class TestScaffoldWorkflowShow:
             assert [(r['name'], r['namespace']) for r in rows] == [('record', 'record')]
 
         @pytest.mark.parametrize('namespace', ['mock', 'missing'])
+        def test_json_unmatched_namespace_prints_empty_list(self, runner: CliRunner, app_dir_path: str, namespace: str):
+            # mock: the namespace runs another workflow; missing: no such namespace
+            result = TestScaffoldWorkflowShow.show(
+                self, runner, app_dir_path, '--format', 'json', '--namespace', namespace, 'record'
+            )
+
+            assert result.exit_code == 0, result.output
+            assert json.loads(result.stdout) == []
+
+        @pytest.mark.parametrize('namespace', ['mock', 'missing'])
         def test_default_unmatched_namespace_prints_message(self, runner: CliRunner, app_dir_path: str, namespace: str):
             # mock: the namespace runs another workflow; missing: no such namespace
             result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--namespace', namespace, 'record')
