@@ -161,6 +161,62 @@ class TestScaffoldWorkflowShow:
             assert f"PID         {os.getpid()}" in result.stdout
             assert not any(line.split()[:1] == ['name'] for line in result.stdout.splitlines())
 
+    class TestSameWorkflowInTwoNamespaces:
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def pid_files(cls, app_dir_path: str):
+            # record runs in two namespaces at once, next to mock in its own namespace
+            tmp_dir_path = App(app_dir_path).app_data_dir.tmp_dir_path
+            for namespace, workflow_name in [('custom', 'record'), ('mock', 'mock'), ('record', 'record')]:
+                namespace_path = os.path.join(tmp_dir_path, namespace)
+                os.makedirs(namespace_path, exist_ok=True)
+                with open(os.path.join(namespace_path, f"{workflow_name}.pid"), 'w') as f:
+                    f.write(str(os.getpid()))
+            yield
+            for namespace in ['custom', 'mock', 'record']:
+                shutil.rmtree(os.path.join(tmp_dir_path, namespace))
+
+        def test_json_name_lists_every_namespace(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--format', 'json', 'record')
+
+            assert result.exit_code == 0, result.output
+            rows = json.loads(result.stdout)
+            assert [(r['name'], r['namespace']) for r in rows] == [('record', 'custom'), ('record', 'record')]
+
+        def test_json_namespace_narrows_to_one(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(
+                self, runner, app_dir_path, '--format', 'json', '--namespace', 'record', 'record'
+            )
+
+            assert result.exit_code == 0, result.output
+            rows = json.loads(result.stdout)
+            assert [(r['name'], r['namespace']) for r in rows] == [('record', 'record')]
+
+        def test_default_name_lists_every_namespace(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, 'record')
+
+            assert result.exit_code == 0, result.output
+            assert result.stdout.count('Workflow: record') == 2
+            assert result.stdout.index('Namespace   custom') < result.stdout.index('Namespace   record')
+            assert 'Workflow: mock' not in result.stdout
+
+        def test_default_namespace_narrows_to_one(self, runner: CliRunner, app_dir_path: str):
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--namespace', 'custom', 'record')
+
+            assert result.exit_code == 0, result.output
+            assert result.stdout.count('Workflow: record') == 1
+            assert 'Namespace   custom' in result.stdout
+            assert 'Namespace   record' not in result.stdout
+
+        @pytest.mark.parametrize('namespace', ['mock', 'missing'])
+        def test_default_unmatched_namespace_prints_message(self, runner: CliRunner, app_dir_path: str, namespace: str):
+            # mock: the namespace runs another workflow; missing: no such namespace
+            result = TestScaffoldWorkflowShow.show(self, runner, app_dir_path, '--namespace', namespace, 'record')
+
+            assert result.exit_code == 0, result.output
+            assert result.stdout == f"No running workflow found for 'record' with namespace '{namespace}'.\n"
+
 
 class TestScaffoldWorkflowShowDocker:
 
