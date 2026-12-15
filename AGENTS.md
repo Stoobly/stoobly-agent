@@ -1,51 +1,36 @@
 # AGENTS.md
 
-`stoobly-agent` is a Python CLI that records, mocks, and tests HTTP(S) traffic through a mitmproxy-based proxy, and scaffolds apps that run those workflows locally or in Docker. This file is the main guide for coding agents; `.cursor/rules/` and `docs/` hold deeper notes on specific subsystems.
+Deeper notes on specific subsystems live in `docs/` and `.cursor/rules/`.
 
 ## Commands
-
-Python 3.12+ (CI runs 3.12 to 3.15), managed with Poetry.
 
 ```bash
 poetry install --with test,dev
 make test                                   # everything except e2e
 poetry run pytest stoobly_agent/test/path/to/file_test.py::TestClass::test_name
 poetry run ruff check --target-version=py37 .
-make test/e2e/workflow-cli                  # e2e; other e2e targets are in the Makefile
 ```
 
-Docker e2e tests need Docker, a locally built `stoobly/agent:<major.minor>` image, and `example.com`, `my-httpbin.com`, `http.badssl.com`, and `assets` mapped to `127.0.0.1` in `/etc/hosts`. Run them only when changing scaffold Docker behaviour.
-
-## Where things go
-
-- CLI groups are `stoobly_agent/app/cli/<group>_cli.py`; the logic behind them lives in `app/cli/helpers/`, option types in `app/cli/types/`.
-- Scaffold runtime code goes in `app/cli/scaffold/docker/` or `app/cli/scaffold/local/`, chosen by `app_config.runtime`. Shared logic stays in the base classes in `app/cli/scaffold/`.
-- Tests mirror the source tree under `stoobly_agent/test/` and are named `*_test.py`.
+E2e targets (`make test/e2e/...`) need Docker and `/etc/hosts` entries; see `.github/workflows/tests.yaml`. Run them only when changing scaffold workflow behaviour.
 
 ## Rules that are easy to miss
 
-- **CLI contracts:** every command group has an OpenCLI contract in `app/cli/<group>.opencli.yaml`. When you add, rename, or remove a command, option, or argument, update it; `opencli_interface_test.py` fails otherwise.
-- **Lazy imports:** ruff bans module-level imports of `requests`, `mitmproxy`, `docker`, `openapi_core`, `dns`, and `cryptography` outside tests and migrations, to keep CLI startup fast. Import them inside the function that uses them.
-- **Indentation:** source files use 2 spaces. Some tests use 4; match the file you are editing.
-- **Version:** `VERSION` in `stoobly_agent/__init__.py` must match `version` in `pyproject.toml`. CI derives the Docker image tag from it.
-- **Test isolation:** call `reset()` from `stoobly_agent/test/test_helper.py` (usually in a module-scoped fixture) so tests use a fresh `/tmp` data dir and never touch a real `.stoobly/`. Drive commands with `click.testing.CliRunner`; scaffold tests use the CLI invoker helpers under `test/app/cli/scaffold/`.
+- When you add, rename, or remove a CLI command, option, or argument, update `app/cli/<group>.opencli.yaml`; `opencli_interface_test.py` checks it.
+- Import heavy modules (`requests`, `mitmproxy`, `docker`, ...) inside functions, not at module level, to keep CLI startup fast. Ruff enforces this.
+- Source files use 2-space indentation; match the file you are editing.
+- Keep `VERSION` in `stoobly_agent/__init__.py` in sync with `pyproject.toml`.
+- Tests call `reset()` from `stoobly_agent/test/test_helper.py` so they never touch a real `.stoobly/`, and drive commands with `click.testing.CliRunner`.
 
 ## Testing conventions
 
-- Extend the existing hand-written tests next to the code you change. Do not add auto-generated snapshot or golden files.
-- Never assert known-wrong behaviour. Write the test for the correct result and mark it `@pytest.mark.xfail(strict=True, reason='... (#<issue>)')`, naming the GitHub issue that tracks the bug. File one issue per bug.
-- For commands with `--format`, test filtering, sorting, and selection mostly through `--format json`. Give each other format only tests for its rendering (layout, empty output).
+- Extend the existing hand-written tests. Do not add auto-generated snapshot or golden files.
+- Never assert known-wrong behaviour. Test for the correct result and mark it `@pytest.mark.xfail(strict=True, reason='... (#<issue>)')`, naming the issue that tracks the bug.
+- For commands with `--format`, test filtering and sorting through `--format json`; other formats get only rendering tests.
 
 ## Scaffold concepts
 
-- **App:** the scaffold directory (`--app-dir-path`), created by `scaffold app create`. Its runtime is `local` (processes on the host, the default) or `docker` (Docker Compose).
-- **Service:** an upstream the app proxies, with a hostname, scheme, and port.
-- **Workflow:** a mode the services run in. Core workflows are `develop`, `mock`, `record`, and `test`; custom ones are copied from them.
-- **Namespace:** an isolated instance of a running workflow (`--namespace`, defaults to the workflow name). Its logs, PIDs, dotenv, and saved `up` options live under the app dir's `.stoobly/tmp/<namespace>/`.
-- **Context dir:** the directory whose `.stoobly/` holds settings, data, and certs for a run (`--context-dir-path`). It can differ from the app dir. See `docs/context-dir-services.md`.
+An **app** (`--app-dir-path`) has **services** that run in **workflows** (`develop`, `mock`, `record`, `test`, or copies of them), using the `local` (default) or `docker` runtime. Runtime-specific code goes in `app/cli/scaffold/local/` or `docker/`. A **namespace** (`--namespace`, defaults to the workflow name) is one running instance of a workflow, with its state under the app's `.stoobly/tmp/<namespace>/`. The **context dir** (`--context-dir-path`) holds the settings and data for a run and can differ from the app dir (`docs/context-dir-services.md`).
 
-## Done means
+## Pull requests
 
-- `make test` and ruff pass. CLI changes also update the OpenCLI contract and any affected doc in `docs/`.
-- One GitHub issue per change. Branch `<issue-number>-<short-slug>`, PR links the issue (`Closes #<issue>`) with a short summary and a few bullets.
-- PRs to `master` merge as squash commits through the merge queue; the required check is "Tests passed". Docs-only changes skip the test jobs.
+Each change has a GitHub issue. Name the branch `<issue-number>-<short-slug>` and link the issue from the PR (`Closes #<issue>`). PRs to `master` are squash-merged through the merge queue.
