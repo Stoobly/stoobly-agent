@@ -2,12 +2,6 @@
 
 `stoobly-agent` is a Python CLI that records, mocks, and tests HTTP(S) traffic through a mitmproxy-based proxy, and scaffolds apps that run those workflows locally or in Docker. This file is the main guide for coding agents; `.cursor/rules/` and `docs/` hold deeper notes on specific subsystems.
 
-## Design principles
-
-- Prefer SOLID and DRY principles.
-- Follow existing project architecture and conventions.
-- Prioritize maintainability, testability, and readability.
-
 ## Commands
 
 Python 3.12+ (CI runs 3.12 to 3.15), managed with Poetry.
