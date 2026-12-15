@@ -12,7 +12,6 @@ import yaml
 
 from stoobly_agent.app.cli.helpers.opencli_resolve import resolve_path
 from stoobly_agent.app.cli.scaffold.app import App
-from stoobly_agent.app.cli.scaffold.path_options import expand_options
 from stoobly_agent.app.cli.scaffold.settings_init_manager import clear_init_sections
 from stoobly_agent.config.constants.env_vars import LOG_LEVEL
 from stoobly_agent.lib.logger import DEBUG, ERROR, INFO, Logger, WARNING
@@ -43,6 +42,15 @@ JSON_FORMAT = 'json'
 APPLY_FORMATS = [YAML_FORMAT, JSON_FORMAT]
 
 OPENCLI_PATH = resolve_path('scaffold')
+
+PATH_OPTION_KEYS = frozenset({
+  'app_dir_path',
+  'context_dir_path',
+  'script_path',
+  'ca_certs_dir_path',
+  'certs_dir_path',
+  'docker_socket_path',
+})
 
 # Commands that write to the build init INIT section.
 INIT_SECTION_RESOURCES = frozenset({'setting', 'intercept'})
@@ -270,6 +278,29 @@ def validate_config(
     validate_command_step(step, index, opencli_commands)
 
   return commands
+
+
+def expand_path_value(value: Any, config_dir: str) -> Any:
+  if not isinstance(value, str):
+    return value
+
+  expanded = os.path.expanduser(value)
+  if not os.path.isabs(expanded):
+    expanded = os.path.normpath(os.path.join(config_dir, expanded))
+  return expanded
+
+
+def expand_options(options: Dict[str, Any], config_dir: str) -> Dict[str, Any]:
+  expanded = {}
+  for key, value in options.items():
+    if key in PATH_OPTION_KEYS:
+      if isinstance(value, list):
+        expanded[key] = [expand_path_value(item, config_dir) for item in value]
+      else:
+        expanded[key] = expand_path_value(value, config_dir)
+    else:
+      expanded[key] = value
+  return expanded
 
 
 def resolve_command_path(

@@ -57,7 +57,7 @@ Keys use **snake_case** matching Click parameter names (for example `app_dir_pat
 
 Unknown option keys for the target command are an error.
 
-### Path options
+### Path expansion
 
 These option keys are treated as paths:
 
@@ -68,14 +68,12 @@ These option keys are treated as paths:
 - `certs_dir_path`
 - `docker_socket_path`
 
-When declare/update commands write `scaffold.yml`, path values are stored **relative to the config file’s directory** (typically `.stoobly/`). Cwd-relative CLI input is resolved against the caller’s cwd first, then rewritten relative to that directory (for example `apps/web` typed from the app root becomes `../apps/web`). Home-relative values (`~/...`) and other absolute paths already on any command step are expanded and rewritten the same way on every write (so a `service update` also cleans sibling `app` / `service` steps).
-
-On apply, for each path value:
+For each:
 
 1. Expand `~`.
 2. If the path is still relative, resolve it against the **config file’s directory**.
 
-Lists (for example multiple `context_dir_path` values) are handled entry by entry.
+Lists (for example multiple `context_dir_path` values) expand each entry.
 
 ### Directories
 
@@ -90,10 +88,10 @@ commands:
     action: create
     options:
       app_name: monorepo
-      app_dir_path: ..
+      app_dir_path: ~/monorepo
       context_dir_path:
-        - ../apps/app-1
-        - ../apps/app-2
+        - ~/monorepo/apps/app-1
+        - ~/monorepo/apps/app-2
       ui_port: 4201
       plugin: [playwright]
 
@@ -101,9 +99,9 @@ commands:
     action: create
     options:
       service_name: dashboard
-      app_dir_path: ..
+      app_dir_path: ~/monorepo
       context_dir_path:
-        - ../apps/app-1
+        - ~/monorepo/apps/app-1
       hostname: local.stoobly.com
       scheme: http
       port: 80
@@ -113,10 +111,10 @@ commands:
     action: create
     options:
       service_name: google
-      app_dir_path: ..
+      app_dir_path: ~/monorepo
       context_dir_path:
-        - ../apps/app-1
-        - ../apps/app-2
+        - ~/monorepo/apps/app-1
+        - ~/monorepo/apps/app-2
       env: [TEST]
       hostname: www.google.com
       scheme: https
@@ -127,7 +125,7 @@ commands:
     action: create
     options:
       workflow_name: ci
-      app_dir_path: ..
+      app_dir_path: ~/monorepo
       service: [google]
       template: mock
 
@@ -135,7 +133,7 @@ commands:
     action: create
     options:
       service_name: assets
-      app_dir_path: ..
+      app_dir_path: ~/monorepo
       hostname: http.badssl.com
       scheme: http
       port: 80

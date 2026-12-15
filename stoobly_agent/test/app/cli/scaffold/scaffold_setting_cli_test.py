@@ -191,7 +191,7 @@ class TestScaffoldSettingCli:
     assert step['options']['mode'] == ['record']
     assert step['options']['pattern'] == '.*'
     assert step['options']['workflow'] == ['record']
-    assert step['options']['app_dir_path'] == '..'
+    assert step['options']['app_dir_path'] == app_dir
     assert 'apply' not in step['options']
     assert 'save' not in step['options']
 
