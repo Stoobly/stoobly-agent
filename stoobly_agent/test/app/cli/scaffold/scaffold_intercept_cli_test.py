@@ -166,7 +166,7 @@ class TestScaffoldInterceptCli:
     assert step['resource'] == 'intercept'
     assert step['action'] == 'enable'
     assert step['options']['workflow'] == ['mock']
-    assert step['options']['app_dir_path'] == app_dir
+    assert step['options']['app_dir_path'] == '..'
     assert 'apply' not in step['options']
     assert 'save' not in step['options']
 
