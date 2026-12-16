@@ -1,5 +1,6 @@
 import hashlib
 import itertools
+import json
 import logging
 import re
 import yaml
@@ -46,6 +47,32 @@ def _md5_hex(value: str) -> str:
 
 def _read_value(value):
   return value.read_value() if hasattr(value, 'read_value') else value
+
+
+# Headers are strings and only support the simple style: arrays become 'x,y'; objects become
+# 'a,1,b,2', or 'a=1,b=2' when exploded. Nested values are written as JSON.
+def _serialize_header_value(value, explode: bool) -> str:
+  if isinstance(value, dict):
+    separator = '=' if explode else ','
+    return ','.join(f'{key}{separator}{_header_part(part)}' for key, part in value.items())
+
+  if isinstance(value, list):
+    return ','.join(_header_part(part) for part in value)
+
+  return _header_part(value)
+
+
+def _header_part(value) -> str:
+  if isinstance(value, (dict, list)):
+    return json.dumps(value, separators=(',', ':'), default=str)
+
+  if isinstance(value, bool):
+    return 'true' if value else 'false'
+
+  if value is None:
+    return ''
+
+  return str(value)
 
 
 def _resolve_port(parsed_url) -> str:
@@ -702,14 +729,17 @@ class OpenApiEndpointAdapter():
 
   def __extract_examples(self, definition: dict):
     values = []
+    explode = bool(_read_value(definition.get('explode', False)))
 
     if 'example' in definition:
-      values = [definition['example']]
+      values = [_read_value(definition['example'])]
 
     examples = definition.get('examples', {})
     if examples:
-      for example in examples.values():
+      # Spec files load as SchemaPath, which has items() but no values()
+      for _, example in examples.items():
+        example = self.__deref(example)
         if 'value' in example:
-          values.append(example['value'])
+          values.append(_read_value(example['value']))
 
-    return values
+    return [_serialize_header_value(value, explode) for value in values]
