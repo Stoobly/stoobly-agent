@@ -179,6 +179,17 @@ class TestScaffoldSaveCli:
     assert options['runtime'] == 'docker'
     assert options['docker_socket_path'] == '../docker.sock'
 
+  def test_app_create_rerun_rejects_local_with_saved_reverse_proxy(self, runner: CliRunner, app_dir: str):
+    _create_app(runner, app_dir, '--runtime', 'docker', '--proxy-mode', 'reverse')
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', app_dir, '--runtime', 'local', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 1
+    assert 'Reverse proxy mode is only supported for docker runtime' in result.output
+
+    options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
+    assert options['runtime'] == 'docker'
+
   def test_app_create_rerun_overwrites_options_passed(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--plugin', 'playwright', '--proxy-port', '9090', '--env', 'FOO=bar')
     _create_app(runner, app_dir, '--plugin', 'cypress', '--proxy-port', '7070')
