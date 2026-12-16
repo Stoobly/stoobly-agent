@@ -15,6 +15,7 @@ from stoobly_agent.app.cli.scaffold.create_command import (
   echo_scaffold_yml_updated,
   remove_scaffold_create_command,
   save_scaffold_command,
+  saved_create_options,
   update_scaffold_create_command,
 )
 from stoobly_agent.app.cli.scaffold.cli_app import (
@@ -216,6 +217,8 @@ def debug(**kwargs):
 @click.option('--ui-port', default=4200, type=click.IntRange(1, 65535), help='UI service port.')
 @click.argument('app_name', callback=validate_app_name)
 def create(**kwargs):
+  __with_saved_app_create_options(kwargs)
+
   # Validate that reverse proxy mode is only used with docker runtime
   if kwargs.get('runtime') == RUNTIME_LOCAL and kwargs.get('proxy_mode') == PROXY_MODE_REVERSE:
     error_message = f"Error: {PROXY_MODE_REVERSE.capitalize()} proxy mode is only supported for {RUNTIME_DOCKER} runtime."
@@ -260,8 +263,7 @@ def create(**kwargs):
     for warning in res['warnings']:
       print(f"{bcolors.WARNING}WARNING{bcolors.ENDC}: {warning}")
 
-  # Re-running app create (e.g. to switch --runtime) keeps saved options not passed again (#964)
-  __maybe_save_scaffold_command(app, 'app', 'create', kwargs, explicit_keys=__explicit_option_keys())
+  __maybe_save_scaffold_command(app, 'app', 'create', kwargs)
 
 @service.command(
   help="Scaffold a service",
@@ -1200,7 +1202,7 @@ def __build_script(app: App, mkdir: bool = True, workflow_namespace: WorkflowNam
 
   return open(script_path, 'a')
 
-def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: dict, explicit_keys=None):
+def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: dict):
   if kwargs.get('apply'):
     return
 
@@ -1209,20 +1211,29 @@ def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: 
     resource,
     action,
     kwargs,
-    explicit_keys=explicit_keys,
   )
   echo_scaffold_yml_updated(scaffold_path)
 
-def __explicit_option_keys():
-  """Names of the current command's params not left at their default."""
+def __with_saved_app_create_options(kwargs: dict):
+  """Fill options left at their default from the app's saved create step.
+
+  Re-running app create (e.g. to switch --runtime) must not drop or reset what was saved
+  before, and validation must see the options that will be saved (#964).
+  """
   from click.core import ParameterSource
 
+  if kwargs.get('apply'):
+    return
+
+  app = App(kwargs['app_dir_path'] or os.getcwd(), skip_find_app_dir=True)
+  saved = saved_create_options(app.app_data_dir.scaffold_file_path, 'app', kwargs['app_name'])
   ctx = click.get_current_context()
-  defaults = (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
-  return [
-    param.name for param in ctx.command.params
-    if ctx.get_parameter_source(param.name) not in defaults
-  ]
+  for key, value in saved.items():
+    if key not in kwargs:
+      continue
+    if ctx.get_parameter_source(key) not in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP):
+      continue
+    kwargs[key] = tuple(value) if isinstance(value, list) else value
 
 def __apply_context_service_defaults(context_dir_path, kwargs):
   if kwargs.get('service'):

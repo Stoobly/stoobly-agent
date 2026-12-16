@@ -168,6 +168,17 @@ class TestScaffoldSaveCli:
     assert options['proxy_port'] == 9090
     assert options['ui_port'] == 4200
 
+  def test_app_create_rerun_validates_saved_docker_socket_path(self, runner: CliRunner, app_dir: str):
+    _create_app(runner, app_dir)
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', app_dir, '--runtime', 'docker', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+
+    options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
+    assert options['runtime'] == 'docker'
+    assert options['docker_socket_path'] == '../docker.sock'
+
   def test_app_create_rerun_overwrites_options_passed(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--plugin', 'playwright', '--proxy-port', '9090', '--env', 'FOO=bar')
     _create_app(runner, app_dir, '--plugin', 'cypress', '--proxy-port', '7070')
