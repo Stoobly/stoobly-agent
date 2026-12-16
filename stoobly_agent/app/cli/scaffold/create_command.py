@@ -165,10 +165,10 @@ def create_scaffold_yml(path: str = None, app_name: str = None) -> str:
 
 
 # Options that belong to the scaffold CLI only and should not be persisted.
-EXCLUDED_SAVE_KWARGS = frozenset({'apply', 'save', 'service_path'})
+EXCLUDED_SAVE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path'})
 
 # Update-only kwargs that must not be written into a create step.
-EXCLUDED_UPDATE_KWARGS = frozenset({'apply', 'save', 'service_path', 'name'})
+EXCLUDED_UPDATE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path', 'name'})
 
 
 def build_scaffold_command_step(resource: str, action: str, kwargs: dict) -> Dict[str, Any]:

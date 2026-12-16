@@ -238,13 +238,13 @@ class TestSaveScaffoldCommandUpsert:
   def test_intercept_omitted_workflow_upserts(self, tmp_path):
     path = os.path.join(str(tmp_path), 'scaffold.yml')
     save_scaffold_command(path, 'intercept', 'enable', {})
-    save_scaffold_command(path, 'intercept', 'enable', {'quiet': True})
+    save_scaffold_command(path, 'intercept', 'enable', {'app_name': 'test-app'})
 
     with open(path) as fp:
       data = yaml.safe_load(fp)
 
     assert len(data['commands']) == 1
-    assert data['commands'][0]['options']['quiet'] is True
+    assert data['commands'][0]['options']['app_name'] == 'test-app'
 
   def test_intercept_omitted_does_not_match_explicit_workflow(self, tmp_path):
     path = os.path.join(str(tmp_path), 'scaffold.yml')

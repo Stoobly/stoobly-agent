@@ -190,6 +190,37 @@ class TestScaffoldSaveCli:
     options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
     assert options['runtime'] == 'docker'
 
+  def test_app_create_saved_socket_outside_project_works_in_deeper_clone(self, runner: CliRunner, tmp_path):
+    """A host socket path must not be saved relative to scaffold.yml (#1006)."""
+    import shutil
+
+    socket = tmp_path / 'docker.sock'
+    socket.touch()
+    app_dir = tmp_path / 'app'
+    os.makedirs(app_dir / DATA_DIR_NAME)
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', str(app_dir), '--docker-socket-path', str(socket),
+      '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+    assert _read_scaffold(_scaffold_path(str(app_dir)))['commands'][0]['options']['docker_socket_path'] == str(socket)
+
+    # A teammate's clone sits deeper in their file tree
+    clone_dir = tmp_path / 'a' / 'b' / 'app'
+    shutil.copytree(str(app_dir), str(clone_dir))
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', str(clone_dir), '--runtime', 'docker', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+
+    options = _read_scaffold(_scaffold_path(str(clone_dir)))['commands'][0]['options']
+    assert options['runtime'] == 'docker'
+    assert options['docker_socket_path'] == str(socket)
+
+  def test_app_create_does_not_save_quiet(self, runner: CliRunner, app_dir: str):
+    _create_app(runner, app_dir)
+    assert 'quiet' not in _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
+
   def test_app_create_rerun_overwrites_options_passed(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--plugin', 'playwright', '--proxy-port', '9090', '--env', 'FOO=bar')
     _create_app(runner, app_dir, '--plugin', 'cypress', '--proxy-port', '7070')

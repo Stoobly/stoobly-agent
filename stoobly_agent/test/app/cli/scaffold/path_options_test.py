@@ -107,6 +107,25 @@ class TestRelativizeAbsolutePathValue:
     assert result['hostname'] == 'api.example.com'
 
 
+class TestHostPathOptions:
+  """Host paths outside the project stay absolute so they resolve at any folder depth (#1006)."""
+
+  def test_socket_outside_project_stays_absolute(self, tmp_path):
+    config_dir = tmp_path / 'project' / '.stoobly'
+    config_dir.mkdir(parents=True)
+    socket = str(tmp_path / 'docker.sock')
+
+    assert relativize_options({'docker_socket_path': socket}, str(config_dir)) == {'docker_socket_path': socket}
+    assert relativize_absolute_options({'docker_socket_path': socket}, str(config_dir)) == {'docker_socket_path': socket}
+
+  def test_socket_saved_relative_by_older_versions_becomes_absolute(self, tmp_path):
+    config_dir = tmp_path / 'project' / '.stoobly'
+    config_dir.mkdir(parents=True)
+
+    options = relativize_absolute_options({'docker_socket_path': '../../docker.sock'}, str(config_dir))
+    assert options == {'docker_socket_path': str(tmp_path / 'docker.sock')}
+
+
 class TestExpandPathValue:
   def test_relative_resolves_against_config_dir(self, tmp_path):
     config_dir = tmp_path / '.stoobly'
