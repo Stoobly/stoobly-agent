@@ -145,6 +145,39 @@ class TestScaffoldSaveCli:
     assert not os.path.exists(os.path.join(str(app_dir), DATA_DIR_NAME, 'my-project'))
     assert not os.path.exists(os.path.join(str(app_dir), DATA_DIR_NAME, 'apps'))
 
+  def test_app_create_rerun_keeps_options_not_passed(self, runner: CliRunner, app_dir: str, tmp_path):
+    """Re-running app create to switch runtime must not drop or reset saved options (#964)."""
+    context_dir = tmp_path / 'context'
+    context_dir.mkdir()
+    _create_app(
+      runner, app_dir,
+      '--context-dir-path', str(context_dir),
+      '--env', 'FOO=bar',
+      '--plugin', 'playwright',
+      '--proxy-port', '9090',
+    )
+    _create_app(runner, app_dir, '--runtime', 'docker')
+
+    data = _read_scaffold(_scaffold_path(app_dir))
+    assert len(data['commands']) == 1
+    options = data['commands'][0]['options']
+    assert options['runtime'] == 'docker'
+    assert options['context_dir_path'] == ['../../context']
+    assert options['env'] == ['FOO=bar']
+    assert options['plugin'] == ['playwright']
+    assert options['proxy_port'] == 9090
+    assert options['ui_port'] == 4200
+
+  def test_app_create_rerun_overwrites_options_passed(self, runner: CliRunner, app_dir: str):
+    _create_app(runner, app_dir, '--plugin', 'playwright', '--proxy-port', '9090', '--env', 'FOO=bar')
+    _create_app(runner, app_dir, '--plugin', 'cypress', '--proxy-port', '7070')
+
+    options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
+    assert options['plugin'] == ['cypress']
+    assert options['proxy_port'] == 7070
+    assert options['env'] == ['FOO=bar']
+    assert options['runtime'] == 'local'
+
   def test_app_create_apply_creates_without_save(self, runner: CliRunner, app_dir: str):
     scaffold_path = _scaffold_path(app_dir)
 

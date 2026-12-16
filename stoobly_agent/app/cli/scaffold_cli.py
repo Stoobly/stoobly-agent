@@ -260,7 +260,8 @@ def create(**kwargs):
     for warning in res['warnings']:
       print(f"{bcolors.WARNING}WARNING{bcolors.ENDC}: {warning}")
 
-  __maybe_save_scaffold_command(app, 'app', 'create', kwargs)
+  # Re-running app create (e.g. to switch --runtime) keeps saved options not passed again (#964)
+  __maybe_save_scaffold_command(app, 'app', 'create', kwargs, explicit_keys=__explicit_option_keys())
 
 @service.command(
   help="Scaffold a service",
@@ -1199,7 +1200,7 @@ def __build_script(app: App, mkdir: bool = True, workflow_namespace: WorkflowNam
 
   return open(script_path, 'a')
 
-def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: dict):
+def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: dict, explicit_keys=None):
   if kwargs.get('apply'):
     return
 
@@ -1208,8 +1209,20 @@ def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: 
     resource,
     action,
     kwargs,
+    explicit_keys=explicit_keys,
   )
   echo_scaffold_yml_updated(scaffold_path)
+
+def __explicit_option_keys():
+  """Names of the current command's params not left at their default."""
+  from click.core import ParameterSource
+
+  ctx = click.get_current_context()
+  defaults = (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
+  return [
+    param.name for param in ctx.command.params
+    if ctx.get_parameter_source(param.name) not in defaults
+  ]
 
 def __apply_context_service_defaults(context_dir_path, kwargs):
   if kwargs.get('service'):

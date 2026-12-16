@@ -1,6 +1,6 @@
 import os
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import click
 from ruamel.yaml import YAML
@@ -378,15 +378,44 @@ def _relativize_step_options(step: dict, path: str) -> dict:
   return step
 
 
-def save_scaffold_command(path: str, resource: str, action: str, kwargs: dict) -> str:
+def _merge_rerun_options(commands: List[dict], step: dict, explicit_keys: Iterable[str]) -> dict:
+  """Keep a matching step's options that the re-run did not explicitly pass.
+
+  Options given on the re-run overwrite; options left at their Click default
+  keep the existing value, so a re-run does not reset or drop them.
+  """
+  identity = scaffold_command_identity(step)
+  if identity is None:
+    return step
+
+  existing = next((c for c in commands if scaffold_command_identity(c) == identity), None)
+  existing_options = existing.get('options') if isinstance(existing, dict) else None
+  if not isinstance(existing_options, dict):
+    return step
+
+  explicit_keys = frozenset(explicit_keys)
+  merged = dict(existing_options)
+  for key, value in (step.get('options') or {}).items():
+    if key in explicit_keys or key not in merged:
+      merged[key] = value
+  step['options'] = merged
+  return step
+
+
+def save_scaffold_command(
+  path: str, resource: str, action: str, kwargs: dict, explicit_keys: Optional[Iterable[str]] = None
+) -> str:
   """Upsert a command step into scaffold.yml, creating the file if missing.
 
   Steps with a uniqueness identity replace a matching existing step in place;
-  otherwise the step is appended. Path options are stored relative to the
-  scaffold.yml directory. Returns the path written.
+  otherwise the step is appended. When ``explicit_keys`` is given, options of the
+  matching step not in ``explicit_keys`` are kept instead of replaced. Path
+  options are stored relative to the scaffold.yml directory. Returns the path written.
   """
   step = _relativize_step_options(build_scaffold_command_step(resource, action, kwargs), path)
   data = _load_scaffold_data(path)
+  if explicit_keys is not None:
+    step = _merge_rerun_options(data['commands'], step, explicit_keys)
   _upsert_scaffold_command(data['commands'], step)
   return _write_scaffold_data(path, data)
 
