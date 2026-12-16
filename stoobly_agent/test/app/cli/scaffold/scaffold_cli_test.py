@@ -1,8 +1,10 @@
 import logging
 import os
 import pathlib
+import signal
 import socket
 import subprocess
+import time
 
 import pytest
 import yaml
@@ -186,6 +188,18 @@ def _free_port() -> int:
     return sock.getsockname()[1]
 
 
+def _wait_for_exit(pid: int, timeout: float = 10) -> bool:
+  """Wait for an orphaned process to exit and be reaped by init."""
+  deadline = time.monotonic() + timeout
+  while time.monotonic() < deadline:
+    try:
+      os.kill(pid, 0)
+    except ProcessLookupError:
+      return True
+    time.sleep(0.1)
+  return False
+
+
 class TestScaffoldWorkflowUpStartup:
   """Local runtime `workflow up` must not report success when the detached process cannot start."""
 
@@ -285,22 +299,37 @@ class TestScaffoldWorkflowUpStartup:
     assert not os.path.exists(self._pid_file_path(local_app_dir))
 
   def test_fails_and_stops_process_when_ports_never_listen(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
-    hung = subprocess.Popen(['sleep', '30'])
-    run_commands['detached_pid'] = hung.pid
+    # An orphaned process that ignores SIGTERM, so stopping it needs the SIGKILL escalation
+    spawned = subprocess.run(
+      ['sh', '-c', '(trap "" TERM; exec sleep 30) >/dev/null 2>&1 & echo $!'],
+      capture_output=True, text=True, check=True,
+    )
+    pid = int(spawned.stdout.strip())
+    run_commands['detached_pid'] = pid
     monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: False)
     monkeypatch.setattr(local_run_command, 'STARTUP_TIMEOUT', 0.1)
+    monkeypatch.setattr(local_run_command, 'STOP_GRACE_PERIOD', 0.2)
+
+    signals_sent = []
+    kill_process = local_run_command.LocalWorkflowRunCommand._kill_process
+    def spy_kill_process(self, target_pid, signal_type):
+      signals_sent.append(signal_type)
+      return kill_process(self, target_pid, signal_type)
+    monkeypatch.setattr(local_run_command.LocalWorkflowRunCommand, '_kill_process', spy_kill_process)
 
     try:
       result = self._up(runner, local_app_dir)
 
       assert result.exit_code == 1, result.output
       assert 'did not listen on ports' in result.output
-      assert hung.wait(timeout=5) is not None
+      assert signals_sent == [signal.SIGTERM, signal.SIGKILL]
+      assert _wait_for_exit(pid)
       assert not os.path.exists(self._pid_file_path(local_app_dir))
     finally:
-      if hung.poll() is None:
-        hung.kill()
-        hung.wait()
+      try:
+        os.kill(pid, 9)
+      except ProcessLookupError:
+        pass
 
   def test_succeeds_once_process_is_listening(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
     alive = subprocess.Popen(['sleep', '30'])
