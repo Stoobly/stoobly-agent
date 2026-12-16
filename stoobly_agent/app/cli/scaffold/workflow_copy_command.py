@@ -36,8 +36,11 @@ class WorkflowCopyCommand(WorkflowCommand):
     # copy folder recursively
     shutil.copytree(self.workflow_path, destination_workflow.path, dirs_exist_ok=True)
 
-    # Replace workflow name
+    # Replace workflow name. Local runtime workflows have no compose file.
     compose_file_dest = os.path.join(dest, DOCKER_COMPOSE_WORKFLOW)
+    if not os.path.exists(compose_file_dest):
+      return
+
     with open(compose_file_dest, 'r+') as fp:
       contents = fp.read()
       fp.seek(0)
