@@ -217,6 +217,16 @@ class TestScaffoldSaveCli:
     assert options['runtime'] == 'docker'
     assert options['docker_socket_path'] == str(socket)
 
+  def test_app_create_missing_saved_socket_says_to_pass_option(self, runner: CliRunner, app_dir: str):
+    """A saved socket from another machine can be missing; say how to fix it."""
+    _create_app(runner, app_dir)
+    os.remove(os.path.join(app_dir, 'docker.sock'))
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', app_dir, '--runtime', 'docker', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 1
+    assert 'pass --docker-socket-path to set the socket on this machine' in result.output
+
   def test_app_create_does_not_save_quiet(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir)
     assert 'quiet' not in _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
