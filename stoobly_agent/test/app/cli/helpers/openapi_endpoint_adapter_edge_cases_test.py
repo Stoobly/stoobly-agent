@@ -70,8 +70,9 @@ _COMPOSITE_HEADERS = {
   'X-Pairs': {'schema': {'type': 'object'}, 'explode': True, 'example': {'a': 1, 'b': 'x'}},
   'X-Tags': {'schema': {'type': 'array', 'items': {'type': 'string'}}, 'examples': {'two': {'value': ['x', 'y']}}},
   'X-Flag': {'schema': {'type': 'boolean'}, 'example': True},
+  'X-Nested': {'schema': {'type': 'object'}, 'example': {'a': {'b': 1}, 'c': [1, 2]}},
 }
-_COMPOSITE_HEADER_VALUES = [['a,1,b,false,c,'], ['a=1,b=x'], ['x,y'], [True]]
+_COMPOSITE_HEADER_VALUES = [['a,1,b,false,c,'], ['a=1,b=x'], ['x,y'], ['true'], ['a,{"b":1},c,[1,2]']]
 
 
 def _summarize(params: List[dict], parent_key: str, include_required=True) -> List[tuple]:
@@ -656,11 +657,11 @@ class TestOpenApiEndpointAdapterExamples():
     endpoints = _adapt(tmp_path, operation)
 
     assert endpoints[0]['response_header_names'] == [
-      {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': [10]},
+      {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': ['10']},
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1m', '1h']},
     ]
 
-  # Headers are strings on the wire: object and array examples use the simple style
+  # Headers are strings on the wire: examples use the simple style, with nested values as JSON
   def test_object_and_array_examples_from_a_file_become_header_strings(self, tmp_path):
     operation = {'responses': {'200': {'description': 'ok', 'headers': _COMPOSITE_HEADERS}}}
 

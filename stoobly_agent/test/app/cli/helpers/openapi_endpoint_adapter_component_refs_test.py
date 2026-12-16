@@ -104,7 +104,7 @@ class TestOpenApiEndpointAdapterComponentReferences():
     endpoint = open_api_endpoint_adapter.adapt(spec)[0]
 
     assert endpoint['response_header_names'] == [
-      {'is_deterministic': True, 'is_required': True, 'name': 'X-Rate', 'values': [10]},
+      {'is_deterministic': True, 'is_required': True, 'name': 'X-Rate', 'values': ['10']},
     ]
 
   def test_missing_component_raises_error(self, open_api_endpoint_adapter):

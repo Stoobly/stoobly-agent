@@ -1,5 +1,6 @@
 import hashlib
 import itertools
+import json
 import logging
 import re
 import yaml
@@ -48,21 +49,23 @@ def _read_value(value):
   return value.read_value() if hasattr(value, 'read_value') else value
 
 
-# Headers only support the simple style: arrays become 'x,y'; objects become 'a,1,b,2',
-# or 'a=1,b=2' when exploded. Scalars are kept as they are.
-def _serialize_header_value(value, explode: bool):
+# Headers are strings and only support the simple style: arrays become 'x,y'; objects become
+# 'a,1,b,2', or 'a=1,b=2' when exploded. Nested values are written as JSON.
+def _serialize_header_value(value, explode: bool) -> str:
   if isinstance(value, dict):
-    if explode:
-      return ','.join(f'{key}={_header_part(part)}' for key, part in value.items())
-    return ','.join(f'{key},{_header_part(part)}' for key, part in value.items())
+    separator = '=' if explode else ','
+    return ','.join(f'{key}{separator}{_header_part(part)}' for key, part in value.items())
 
   if isinstance(value, list):
     return ','.join(_header_part(part) for part in value)
 
-  return value
+  return _header_part(value)
 
 
 def _header_part(value) -> str:
+  if isinstance(value, (dict, list)):
+    return json.dumps(value, separators=(',', ':'))
+
   if isinstance(value, bool):
     return 'true' if value else 'false'
 
