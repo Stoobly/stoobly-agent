@@ -440,7 +440,6 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
 
         # The detached process can fail after it is spawned, e.g. when a port is taken
         if not self.__wait_for_startup(pid):
-          Logger.instance(LOG_ID).error(f"Workflow {self.workflow_name} exited during startup (PID: {pid})")
           self.__handle_up_error()
 
         # Write PID to file
@@ -483,22 +482,23 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
   def __wait_for_startup(self, pid: int) -> bool:
     """
     Wait until the process listens on its proxy and UI ports.
-    Returns False if the process exits first.
+    Returns False if the process exits first, or is stopped after not listening within STARTUP_TIMEOUT.
     """
+    logger = Logger.instance(LOG_ID)
     ports = [int(self.app_config.proxy_port), int(self.app_config.ui_port)]
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while True:
       if not self._is_process_running(pid):
+        logger.error(f"Workflow {self.workflow_name} exited during startup (PID: {pid})")
         return False
 
       if all(is_port_listening(port) for port in ports):
         return True
 
       if time.monotonic() >= deadline:
-        Logger.instance(LOG_ID).warning(
-          f"{self.workflow_name} (PID: {pid}) is not listening after {STARTUP_TIMEOUT}s, check the logs if it does not respond"
-        )
-        return True
+        logger.error(f"Workflow {self.workflow_name} (PID: {pid}) did not listen on ports {ports} within {STARTUP_TIMEOUT}s, stopping it")
+        self._kill_process(pid, signal.SIGTERM)
+        return False
 
       time.sleep(STARTUP_POLL_INTERVAL)
 

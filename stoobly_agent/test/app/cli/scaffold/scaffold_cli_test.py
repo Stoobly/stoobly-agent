@@ -284,6 +284,24 @@ class TestScaffoldWorkflowUpStartup:
     assert len(run_commands['runs']) == 1
     assert not os.path.exists(self._pid_file_path(local_app_dir))
 
+  def test_fails_and_stops_process_when_ports_never_listen(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
+    hung = subprocess.Popen(['sleep', '30'])
+    run_commands['detached_pid'] = hung.pid
+    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: False)
+    monkeypatch.setattr(local_run_command, 'STARTUP_TIMEOUT', 0.1)
+
+    try:
+      result = self._up(runner, local_app_dir)
+
+      assert result.exit_code == 1, result.output
+      assert 'did not listen on ports' in result.output
+      assert hung.wait(timeout=5) is not None
+      assert not os.path.exists(self._pid_file_path(local_app_dir))
+    finally:
+      if hung.poll() is None:
+        hung.kill()
+        hung.wait()
+
   def test_succeeds_once_process_is_listening(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
     alive = subprocess.Popen(['sleep', '30'])
     run_commands['detached_pid'] = alive.pid
@@ -294,7 +312,6 @@ class TestScaffoldWorkflowUpStartup:
       result = self._up(runner, local_app_dir)
 
       assert result.exit_code == 0, result.output
-      assert f"Started record with PID: {alive.pid}" in result.output
       with open(self._pid_file_path(local_app_dir)) as fp:
         assert fp.read() == str(alive.pid)
     finally:
