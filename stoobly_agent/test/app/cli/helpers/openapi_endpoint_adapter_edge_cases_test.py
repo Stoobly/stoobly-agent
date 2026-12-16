@@ -1,3 +1,4 @@
+import datetime
 from typing import List, Optional
 
 import pytest
@@ -668,6 +669,26 @@ class TestOpenApiEndpointAdapterExamples():
     endpoints = _adapt(tmp_path, operation)
 
     assert [header['values'] for header in endpoints[0]['response_header_names']] == _COMPOSITE_HEADER_VALUES
+
+  # YAML loads unquoted dates as date objects
+  def test_date_examples_from_a_file_become_header_strings(self, tmp_path):
+    operation = {'responses': {'200': {'description': 'ok', 'headers': {
+      'X-Day': {'schema': _STRING, 'example': datetime.date(2020, 1, 1)},
+      'X-Window': {'schema': {'type': 'object'}, 'example': {'a': {'d': datetime.date(2020, 1, 1)}}},
+    }}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert [header['values'] for header in endpoints[0]['response_header_names']] == [
+      ['2020-01-01'], ['a,{"d":"2020-01-01"}'],
+    ]
+
+  def test_null_example_becomes_an_empty_header_string(self, tmp_path):
+    operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': None}]}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert endpoints[0]['header_names'][0]['values'] == ['']
 
   def test_ref_examples_from_a_file_become_values(self, tmp_path):
     operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {

@@ -64,7 +64,7 @@ def _serialize_header_value(value, explode: bool) -> str:
 
 def _header_part(value) -> str:
   if isinstance(value, (dict, list)):
-    return json.dumps(value, separators=(',', ':'))
+    return json.dumps(value, separators=(',', ':'), default=str)
 
   if isinstance(value, bool):
     return 'true' if value else 'false'
