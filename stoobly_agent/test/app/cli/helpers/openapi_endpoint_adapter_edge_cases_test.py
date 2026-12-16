@@ -699,7 +699,7 @@ class TestOpenApiEndpointAdapterExamples():
 
     assert endpoints[0]['header_names'][0]['values'] == ['abc']
 
-  # A plain dict spec passed to adapt() keeps examples as a dict
+  # A plain dict spec passed to adapt() reads examples too
   def test_examples_in_a_plain_dict_spec_become_values(self):
     endpoint = _adapt_plain_dict({
       'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
