@@ -36,7 +36,7 @@ from .record.sse_record_service import (
     is_sse_flow,
     start_sse_record,
 )
-from .replay.body_parser_service import is_event_stream, is_json, is_xml
+from .replay.body_parser_service import is_event_stream, is_json, is_protobuf, is_xml
 from .utils.allowed_request_service import get_intercept_mode_policy
 from .utils.minimize_headers import minimize_headers
 from .utils.response_handler import apply_response, bad_request, disable_transfer_encoding_chunked 
@@ -151,6 +151,7 @@ def handle_response_record(context: RecordContext):
                 or is_xml(content_type)
                 or content_type.startswith('text/plain')
                 or is_event_stream(content_type)
+                or is_protobuf(content_type)
             ):
                 __record_request(context, request_model)
     elif active_record_policy == record_policy.FOUND:

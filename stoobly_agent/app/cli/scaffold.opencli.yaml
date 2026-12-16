@@ -268,6 +268,10 @@ command:
               description: Path to application directory.
               arguments:
                 - name: path
+            - name: context-dir-path
+              description: Path to a Stoobly context directory. May be specified multiple times.
+              arguments:
+                - name: path
             - name: detached
               description: Use isolated and non-persistent context directory.
               arguments:
@@ -391,13 +395,24 @@ command:
               description: Path to application directory.
               arguments:
                 - name: path
+            - name: format
+              description: Format output.
+              arguments:
+                - name: format
+                  acceptedValues: [json, simple]
             - name: namespace
               description: Workflow namespace. Only valid when workflow_name is provided.
               arguments:
                 - name: namespace
+            - name: select
+              description: Select column(s) to display. May be specified multiple times. Only applies with --format.
+              arguments:
+                - name: column
             - name: verbose
               aliases: [v]
-              description: Show detailed information.
+              description: Show detailed information, including services. Ignored when --format is set.
+            - name: without-headers
+              description: Disable printing column headers. Only applies with --format.
 
         - name: up
           description: Start a scaffold workflow and bring up service(s)

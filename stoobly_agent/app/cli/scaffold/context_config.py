@@ -1,12 +1,14 @@
 """Initialize and update Stoobly context directories for scaffold commands.
 
-When ``scaffold app create`` or ``scaffold service create`` is run with one or
-more ``--context-dir-path`` options, each context directory gets a lightweight
-Stoobly init and a ``.stoobly/.config.yml`` file linking it to the app scaffold.
+When ``scaffold app create``, ``scaffold service create``, or
+``scaffold service update`` is run with one or more ``--context-dir-path``
+options, each context directory gets a lightweight Stoobly init and a
+``.stoobly/.config.yml`` file linking it to the app scaffold.
 ``scaffold app create`` also writes ``app_dir/.stoobly/.config.yml`` with
 ``scaffold.context_dir_paths`` listing relative paths to each context directory.
 
-This module is invoked from ``scaffold_cli`` after app or service create builds.
+This module is invoked from ``scaffold_cli`` after app/service create builds and
+after service update.
 """
 
 import os
@@ -120,7 +122,8 @@ def init_app_context_config(app_dir_path: str, context_dir_paths) -> None:
 def add_context_service(context_dir_path: str, app_dir_path: str, service_name: str) -> None:
   """Add a service to ``scaffold.services`` in a context dir ``.stoobly/.config.yml``.
 
-  For each context dir passed to ``scaffold service create``:
+  For each context dir passed to ``scaffold service create`` or
+  ``scaffold service update``:
 
   1. Ensure ``context_dir/.stoobly`` and ``settings.yml`` exist.
   2. Update ``scaffold.app_dir_path`` to the relative path from the context dir
