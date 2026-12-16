@@ -48,6 +48,30 @@ def _read_value(value):
   return value.read_value() if hasattr(value, 'read_value') else value
 
 
+# Headers only support the simple style: arrays become 'x,y'; objects become 'a,1,b,2',
+# or 'a=1,b=2' when exploded. Scalars are kept as they are.
+def _serialize_header_value(value, explode: bool):
+  if isinstance(value, dict):
+    if explode:
+      return ','.join(f'{key}={_header_part(part)}' for key, part in value.items())
+    return ','.join(f'{key},{_header_part(part)}' for key, part in value.items())
+
+  if isinstance(value, list):
+    return ','.join(_header_part(part) for part in value)
+
+  return value
+
+
+def _header_part(value) -> str:
+  if isinstance(value, bool):
+    return 'true' if value else 'false'
+
+  if value is None:
+    return ''
+
+  return str(value)
+
+
 def _resolve_port(parsed_url) -> str:
   if parsed_url.port is None:
     return _DEFAULT_PORTS.get(parsed_url.scheme, '-')
@@ -702,6 +726,7 @@ class OpenApiEndpointAdapter():
 
   def __extract_examples(self, definition: dict):
     values = []
+    explode = bool(_read_value(definition.get('explode', False)))
 
     if 'example' in definition:
       values = [_read_value(definition['example'])]
@@ -710,7 +735,8 @@ class OpenApiEndpointAdapter():
     if examples:
       # Spec files load as SchemaPath, which has items() but no values()
       for _, example in examples.items():
+        example = self.__deref(example)
         if 'value' in example:
           values.append(_read_value(example['value']))
 
-    return values
+    return [_serialize_header_value(value, explode) for value in values]

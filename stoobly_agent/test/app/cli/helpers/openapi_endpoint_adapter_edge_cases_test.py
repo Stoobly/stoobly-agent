@@ -25,7 +25,7 @@ def _body(schema: dict) -> dict:
 def _adapt(
   tmp_path, operation: Optional[dict] = None, servers: Optional[list] = None, security_schemes: Optional[dict] = None,
   path_parameters: Optional[list] = None, schemas: Optional[dict] = None, path: str = '/pets',
-  components: Optional[dict] = None, sort_keys: bool = True,
+  components: Optional[dict] = None,
 ) -> List[dict]:
   path_item = {'post': {'responses': {'200': {'description': 'ok'}}, **(operation or {})}}
   if path_parameters:
@@ -47,9 +47,31 @@ def _adapt(
   spec['components'].update(components or {})
 
   spec_path = tmp_path / 'spec.yaml'
-  spec_path.write_text(yaml.safe_dump(spec, sort_keys=sort_keys))
+  spec_path.write_text(yaml.safe_dump(spec, sort_keys=False))
 
   return OpenApiEndpointAdapter().adapt_from_file(spec_path)
+
+
+def _adapt_plain_dict(operation: dict, components: Optional[dict] = None) -> dict:
+  spec = {
+    'openapi': '3.0.0',
+    'info': {'title': 'test', 'version': '1.0.0'},
+    'paths': {'/pets': {'get': operation}},
+  }
+
+  if components:
+    spec['components'] = components
+
+  return OpenApiEndpointAdapter().adapt(spec)[0]
+
+
+_COMPOSITE_HEADERS = {
+  'X-Meta': {'schema': {'type': 'object'}, 'example': {'a': 1, 'b': False, 'c': None}},
+  'X-Pairs': {'schema': {'type': 'object'}, 'explode': True, 'example': {'a': 1, 'b': 'x'}},
+  'X-Tags': {'schema': {'type': 'array', 'items': {'type': 'string'}}, 'examples': {'two': {'value': ['x', 'y']}}},
+  'X-Flag': {'schema': {'type': 'boolean'}, 'example': True},
+}
+_COMPOSITE_HEADER_VALUES = [['a,1,b,false,c,'], ['a=1,b=x'], ['x,y'], [True]]
 
 
 def _summarize(params: List[dict], parent_key: str, include_required=True) -> List[tuple]:
@@ -240,12 +262,11 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     }, required=['message'])
     params = _body_params(tmp_path, schema)
 
-    # Property order follows OpenAPI/YAML serialization, not source dict insertion order.
     assert params == [
-      (1, 'message', 'message', None, True),
-      (2, 'AdditionalProperty', 'message.*', 1, False),
-      (3, 'AdditionalPropertyElement', 'message.*[*]', 2, False),
-      (4, 'status', 'status', None, False),
+      (1, 'status', 'status', None, False),
+      (2, 'message', 'message', None, True),
+      (3, 'AdditionalProperty', 'message.*', 2, False),
+      (4, 'AdditionalPropertyElement', 'message.*[*]', 3, False),
     ]
 
   def test_array_of_objects_with_additional_properties(self, tmp_path):
@@ -632,22 +653,20 @@ class TestOpenApiEndpointAdapterExamples():
       'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
     }}}}
 
-    endpoints = _adapt(tmp_path, operation, sort_keys=False)
+    endpoints = _adapt(tmp_path, operation)
 
     assert endpoints[0]['response_header_names'] == [
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Rate', 'values': [10]},
       {'is_deterministic': True, 'is_required': False, 'name': 'X-Expires', 'values': ['1m', '1h']},
     ]
 
-  def test_object_examples_from_a_file_become_plain_values(self, tmp_path):
-    operation = {'responses': {'200': {'description': 'ok', 'headers': {
-      'X-Meta': {'schema': {'type': 'object'}, 'example': {'a': 1}},
-      'X-Tags': {'schema': {'type': 'array'}, 'examples': {'nested': {'value': [{'b': 2}]}}},
-    }}}}
+  # Headers are strings on the wire: object and array examples use the simple style
+  def test_object_and_array_examples_from_a_file_become_header_strings(self, tmp_path):
+    operation = {'responses': {'200': {'description': 'ok', 'headers': _COMPOSITE_HEADERS}}}
 
     endpoints = _adapt(tmp_path, operation)
 
-    assert [header['values'] for header in endpoints[0]['response_header_names']] == [[{'a': 1}], [[{'b': 2}]]]
+    assert [header['values'] for header in endpoints[0]['response_header_names']] == _COMPOSITE_HEADER_VALUES
 
   def test_ref_examples_from_a_file_become_values(self, tmp_path):
     operation = {'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
@@ -660,44 +679,35 @@ class TestOpenApiEndpointAdapterExamples():
 
   # A plain dict spec passed to adapt() keeps examples as a dict
   def test_examples_in_a_plain_dict_spec_become_values(self):
-    spec = {
-      'openapi': '3.0.0',
-      'info': {'title': 'test', 'version': '1.0.0'},
-      'paths': {'/pets': {'get': {
-        'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
-          'first': {'value': 'abc'},
-          'external': {'externalValue': 'https://example.com/trace.txt'},
-          'second': {'value': 'def'},
-        }}],
-        'responses': {'200': {'description': 'ok', 'headers': {
-          'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
-        }}},
+    endpoint = _adapt_plain_dict({
+      'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
+        'first': {'value': 'abc'},
+        'external': {'externalValue': 'https://example.com/trace.txt'},
+        'second': {'value': 'def'},
+      }}],
+      'responses': {'200': {'description': 'ok', 'headers': {
+        'X-Expires': {'schema': _STRING, 'examples': {'soon': {'value': '1m'}, 'later': {'value': '1h'}}},
       }}},
-    }
-
-    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
+    })
 
     assert endpoint['header_names'][0]['values'] == ['abc', 'def']
     assert endpoint['response_header_names'][0]['values'] == ['1m', '1h']
 
+  def test_object_and_array_examples_in_a_plain_dict_spec_become_header_strings(self):
+    endpoint = _adapt_plain_dict({'responses': {'200': {'description': 'ok', 'headers': _COMPOSITE_HEADERS}}})
 
-  @pytest.mark.xfail(strict=True, reason='#979: a $ref entry in examples is not dereferenced in a plain dict spec')
+    assert [header['values'] for header in endpoint['response_header_names']] == _COMPOSITE_HEADER_VALUES
+
   def test_ref_examples_in_a_plain_dict_spec_become_values(self):
-    spec = {
-      'openapi': '3.0.0',
-      'info': {'title': 'test', 'version': '1.0.0'},
-      'paths': {'/pets': {'get': {
-        'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
-          'shared': {'$ref': '#/components/examples/Trace'},
-        }}],
-        'responses': {'200': {'description': 'ok'}},
-      }}},
-      'components': {'examples': {'Trace': {'value': 'abc'}}},
-    }
-
-    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
+    endpoint = _adapt_plain_dict({
+      'parameters': [{'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'examples': {
+        'shared': {'$ref': '#/components/examples/Trace'},
+      }}],
+      'responses': {'200': {'description': 'ok'}},
+    }, components={'examples': {'Trace': {'value': 'abc'}}})
 
     assert endpoint['header_names'][0]['values'] == ['abc']
+
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterServerVariables():
