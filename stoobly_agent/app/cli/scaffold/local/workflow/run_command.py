@@ -17,7 +17,7 @@ from stoobly_agent.app.cli.scaffold.run import iter_commands, run_options
 from stoobly_agent.config.constants.env_vars import APP_DIR as STOOBLY_APP_DIR, CONTEXT_DIR as STOOBLY_CONTEXT_DIR
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.lib.logger import Logger
-from stoobly_agent.lib.utils.port import is_port_available, is_port_listening
+from stoobly_agent.lib.utils.port import is_port_listening
 
 LOG_ID = 'LocalWorkflowRunCommand'
 
@@ -455,7 +455,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
 
   def __validate_ports_available(self):
     ports = [('Proxy', self.app_config.proxy_port), ('UI', self.app_config.ui_port)]
-    in_use = [(label, port) for label, port in ports if not is_port_available(int(port))]
+    in_use = [(label, port) for label, port in ports if is_port_listening(int(port))]
     if not in_use:
       return
 

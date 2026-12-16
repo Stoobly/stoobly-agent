@@ -251,7 +251,7 @@ class TestScaffoldWorkflowUpStartup:
     proxy_port, _ = ports
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as other:
-      other.bind(('0.0.0.0', proxy_port))
+      other.bind(('127.0.0.1', proxy_port))
       other.listen()
 
       result = self._up(runner, local_app_dir, '--namespace', 'alt')
@@ -287,7 +287,8 @@ class TestScaffoldWorkflowUpStartup:
   def test_succeeds_once_process_is_listening(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
     alive = subprocess.Popen(['sleep', '30'])
     run_commands['detached_pid'] = alive.pid
-    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: True)
+    # Ports are free before the run starts and listening once it has
+    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: bool(run_commands['runs']))
 
     try:
       result = self._up(runner, local_app_dir)
