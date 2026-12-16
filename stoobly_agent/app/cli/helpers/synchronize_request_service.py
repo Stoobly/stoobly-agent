@@ -14,8 +14,10 @@ from stoobly_agent.app.models.factories.resource.local_db.request_adapter import
   LocalDBRequestAdapter,
 )
 from stoobly_agent.app.proxy.replay.body_parser_service import (
+  WWW_FORM_URLENCODED,
   decode_response,
   encode_response,
+  normalize_header,
 )
 from stoobly_agent.app.proxy.test.context import TestContext
 from stoobly_agent.app.proxy.test.helpers.endpoint_facade import EndpointFacade
@@ -61,7 +63,15 @@ class SynchronizeRequestService():
 
     # Body
     headers = mitmproxy_request.headers
-    body_params = decode_response(mitmproxy_request.content, headers.get('content-type'))
+    content_type = headers.get('content-type')
+    is_form = self.__is_www_form_urlencoded(content_type)
+    if is_form:
+      # decode_response returns bytes keys with list values for forms, which match no param names
+      # Lazy import for runtime usage
+      from mitmproxy.coretypes.multidict import MultiDict
+      body_params = MultiDict(mitmproxy_request.urlencoded_form.items(multi=True))
+    else:
+      body_params = decode_response(mitmproxy_request.content, content_type)
     endpoint_body_params = endpoint.get('body_param_names')
 
     if body_params or endpoint_body_params:
@@ -71,7 +81,11 @@ class SynchronizeRequestService():
 
       success = result[0]
       if success:
-        encoded_response = encode_response(body_params, headers.get('content-type'))
+        if is_form:
+          # mitmproxy decodes form values with surrogateescape; round-trip non-UTF-8 bytes the same way
+          encoded_response = urlencode(self.__multi_items(body_params), encoding='utf-8', errors='surrogateescape')
+        else:
+          encoded_response = encode_response(body_params, content_type)
         params: RequestShowResponse = {}
         params['body'] = encoded_response
 
@@ -129,18 +143,23 @@ class SynchronizeRequestService():
     pass
 
   def __encode_query_params(self, original_url: str, path: str, query_params) -> str:
-    query_tuples = []
-    for key in query_params:
-      for value in query_params.get_all(key):
+    parsed_url = urlparse(original_url)
+    url = parsed_url._replace(path=path, query=urlencode(self.__multi_items(query_params)))
+    return url.geturl()
+
+  def __multi_items(self, params) -> List[tuple]:
+    items = []
+    for key in params:
+      for value in params.get_all(key):
         if not isinstance(value, list):
-          query_tuples.append((key, value))
+          items.append((key, value))
         else:
           for v in value:
-            query_tuples.append((key, v))
+            items.append((key, v))
+    return items
 
-    parsed_url = urlparse(original_url)
-    url = parsed_url._replace(path=path, query=urlencode(query_tuples))
-    return url.geturl()
+  def __is_www_form_urlencoded(self, content_type) -> bool:
+    return bool(content_type) and normalize_header(content_type) == WWW_FORM_URLENCODED
 
   def __remove_bad_params(self, query_params) -> None:
     query_params_clone = copy.deepcopy(query_params)
