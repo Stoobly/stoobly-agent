@@ -8,15 +8,15 @@ There are two distinct CLI command paths:
 - **Scaffold**: `stoobly-agent scaffold request log` - For scaffold-based workflows with workflow/namespace support
 
 ## Key Files
-- **Logger package**: [stoobly_agent/lib/intercepted_requests/](mdc:stoobly_agent/lib/intercepted_requests/) - Request logging package
-  - [logger.py](mdc:stoobly_agent/lib/intercepted_requests/logger.py) - Core `InterceptedRequestsLogger` base class
-  - [json_formatter.py](mdc:stoobly_agent/lib/intercepted_requests/json_formatter.py) - `JSONFormatter` for structured JSON log output
-  - [scaffold_logger.py](mdc:stoobly_agent/lib/intercepted_requests/scaffold_logger.py) - `ScaffoldInterceptedRequestsLogger` with workflow/namespace support
-  - [simple_logger.py](mdc:stoobly_agent/lib/intercepted_requests/simple_logger.py) - `SimpleInterceptedRequestsLogger` for non-scaffold usage
-- **Non-scaffold CLI**: [stoobly_agent/app/cli/request_cli.py](mdc:stoobly_agent/app/cli/request_cli.py) - `request log path`, `request log list`, `request log truncate`
-- **Scaffold CLI**: [stoobly_agent/app/cli/scaffold_request_log_cli.py](mdc:stoobly_agent/app/cli/scaffold_request_log_cli.py) - `scaffold request log path`, `scaffold request log list`, `scaffold request log truncate` (registered into `scaffold_cli.py`)
-- **Mock Handler**: [stoobly_agent/app/proxy/handle_mock_service.py](mdc:stoobly_agent/app/proxy/handle_mock_service.py) - Logs "Mock success" and "Mock failure"
-- **Test Handler**: [stoobly_agent/app/proxy/handle_test_service.py](mdc:stoobly_agent/app/proxy/handle_test_service.py) - Keeps mock logging and appends Test success/failure/skipped report rows; sets `X-Stoobly-Request-Log-Row-Id`
+- **Logger package**: [stoobly_agent/lib/intercepted_requests/](../stoobly_agent/lib/intercepted_requests/) - Request logging package
+  - [logger.py](../stoobly_agent/lib/intercepted_requests/logger.py) - Core `InterceptedRequestsLogger` base class
+  - [json_formatter.py](../stoobly_agent/lib/intercepted_requests/json_formatter.py) - `JSONFormatter` for structured JSON log output
+  - [scaffold_logger.py](../stoobly_agent/lib/intercepted_requests/scaffold_logger.py) - `ScaffoldInterceptedRequestsLogger` with workflow/namespace support
+  - [simple_logger.py](../stoobly_agent/lib/intercepted_requests/simple_logger.py) - `SimpleInterceptedRequestsLogger` for non-scaffold usage
+- **Non-scaffold CLI**: [stoobly_agent/app/cli/request_cli.py](../stoobly_agent/app/cli/request_cli.py) - `request log path`, `request log list`, `request log truncate`
+- **Scaffold CLI**: [stoobly_agent/app/cli/scaffold_request_log_cli.py](../stoobly_agent/app/cli/scaffold_request_log_cli.py) - `scaffold request log path`, `scaffold request log list`, `scaffold request log truncate` (registered into `scaffold_cli.py`)
+- **Mock Handler**: [stoobly_agent/app/proxy/handle_mock_service.py](../stoobly_agent/app/proxy/handle_mock_service.py) - Logs "Mock success" and "Mock failure"
+- **Test Handler**: [stoobly_agent/app/proxy/handle_test_service.py](../stoobly_agent/app/proxy/handle_test_service.py) - Keeps mock logging and appends Test success/failure/skipped report rows; sets `X-Stoobly-Request-Log-Row-Id`
 
 ## Log File Path Structure
 
@@ -103,5 +103,5 @@ Test mode keeps Mock success/failure rows and appends an additional test-report 
 - `expected_response` is a JSON-safe envelope: `{ "format": "json"|"text"|"base64", "data": ... }`
 
 ## Test Files
-- [stoobly_agent/test/lib/intercepted_requests/logger_test.py](mdc:stoobly_agent/test/lib/intercepted_requests/logger_test.py) - Unit tests for logger, formatter, and path handling
-- [stoobly_agent/test/app/cli/request/request_log_test.py](mdc:stoobly_agent/test/app/cli/request/request_log_test.py) - CLI integration tests
+- [stoobly_agent/test/lib/intercepted_requests/logger_test.py](../stoobly_agent/test/lib/intercepted_requests/logger_test.py) - Unit tests for logger, formatter, and path handling
+- [stoobly_agent/test/app/cli/request/request_log_test.py](../stoobly_agent/test/app/cli/request/request_log_test.py) - CLI integration tests

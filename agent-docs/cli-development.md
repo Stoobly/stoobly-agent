@@ -11,7 +11,7 @@ This project uses the Click framework for command-line interfaces. Follow these 
 
 ### Option Patterns
 - Use `TypedDict` for complex option structures
-- Define options in [stoobly_agent/app/cli/types/](mdc:stoobly_agent/app/cli/types/) directory
+- Define options in [stoobly_agent/app/cli/types/](../stoobly_agent/app/cli/types/) directory
 - Use descriptive option names with proper help text
 - Support both short and long option formats
 
@@ -24,7 +24,7 @@ This project uses the Click framework for command-line interfaces. Follow these 
 ## Command Organization
 
 ### Scaffold Commands
-- Main scaffold CLI: [stoobly_agent/app/cli/scaffold_cli.py](mdc:stoobly_agent/app/cli/scaffold_cli.py)
+- Main scaffold CLI: [stoobly_agent/app/cli/scaffold_cli.py](../stoobly_agent/app/cli/scaffold_cli.py)
 - Workflow commands: `up`, `down`, `logs`, `status`
 - Service commands: `create`, `delete`, `build`
 - App commands: `create`, `config`
@@ -37,7 +37,7 @@ This project uses the Click framework for command-line interfaces. Follow these 
 5. Provide clear feedback
 
 ## Configuration Management
-- Use [stoobly_agent/app/cli/scaffold/app_config.py](mdc:stoobly_agent/app/cli/scaffold/app_config.py) for app configuration
+- Use [stoobly_agent/app/cli/scaffold/app_config.py](../stoobly_agent/app/cli/scaffold/app_config.py) for app configuration
 - Support environment variables for configuration
 - Use dotenv files for local development
 - Validate configuration on startup
@@ -47,7 +47,3 @@ This project uses the Click framework for command-line interfaces. Follow these 
 - Use `--detached` option for background processes
 - Track process PIDs for local workflows
 - Implement graceful shutdown procedures
-description:
-globs:
-alwaysApply: false
----
