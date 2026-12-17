@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Tool-neutral guidance for any coding agent. `CLAUDE.md` imports this file; Cursor and others read it directly. Deeper topic guides are in `agent-docs/` (see the end of this file).
+Tool-neutral guidance for any coding agent.
 
 ## Project map
 
@@ -61,11 +61,3 @@ Also: log changes to the codebase, keep backward compatibility where possible, a
 ## Scaffold concepts
 
 An **app** (`--app-dir-path`) has **services** that run in **workflows** (`develop`, `mock`, `record`, `test`, or copies of them), using the `local` (default) or `docker` runtime. Runtime-specific code goes in `app/cli/scaffold/local/` or `docker/`. A **namespace** (`--namespace`, defaults to the workflow name) is one running instance of a workflow, with its state under the app's `.stoobly/tmp/<namespace>/`. The **context dir** (`--context-dir-path`) holds the settings and data for a run and can differ from the app dir (`docs/context-dir-services.md`).
-
-## Topic guides
-
-Read these only when the task touches the topic.
-
-- `agent-docs/cli-development.md`: read when adding or changing Click commands, options, or scaffold CLI flow (`stoobly_agent/app/cli/**`).
-- `agent-docs/scaffolding-system.md`: read when working on scaffold builders, workflow run commands, or process management (`stoobly_agent/app/cli/scaffold/**`).
-- `agent-docs/request-logging.md`: read when working on intercepted request logs or the `request log` / `scaffold request log` commands (`stoobly_agent/lib/intercepted_requests/**`).
