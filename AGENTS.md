@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Deeper notes on specific subsystems live in `docs/` and `.cursor/rules/`.
+Deeper notes on specific subsystems live in `.cursor/rules/`.
 
 ## Commands
 
@@ -29,4 +29,4 @@ Most e2e targets (`make test/e2e/...`) need Docker and `/etc/hosts` entries; see
 
 ## Scaffold concepts
 
-An **app** (`--app-dir-path`) has **services** that run in **workflows** (`develop`, `mock`, `record`, `test`, or copies of them), using the `local` (default) or `docker` runtime. Runtime-specific code goes in `app/cli/scaffold/local/` or `docker/`. A **namespace** (`--namespace`, defaults to the workflow name) is one running instance of a workflow, with its state under the app's `.stoobly/tmp/<namespace>/`. The **context dir** (`--context-dir-path`) holds the settings and data for a run and can differ from the app dir (`docs/context-dir-services.md`).
+An **app** (`--app-dir-path`) has **services** that run in **workflows** (`develop`, `mock`, `record`, `test`, or copies of them), using the `local` (default) or `docker` runtime. Runtime-specific code goes in `app/cli/scaffold/local/` or `docker/`. A **namespace** (`--namespace`, defaults to the workflow name) is one running instance of a workflow, with its state under the app's `.stoobly/tmp/<namespace>/`. The **context dir** (`--context-dir-path`) holds the settings and data for a run and can differ from the app dir.
