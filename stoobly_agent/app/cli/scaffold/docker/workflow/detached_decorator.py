@@ -27,9 +27,13 @@ class DetachedDecorator(CommandDecorator):
       '--ssl-insecure'
     ]
 
-    if config.scheme == 'https':
+    for hostname in config.https_hostnames():
       command.append('--certs')
-      command.append(os.path.join(STOOBLY_CERTS_DIR, f"{SERVICE_HOSTNAME}-joined.pem"))
+      if hostname == config.hostname:
+        cert_name = SERVICE_HOSTNAME
+      else:
+        cert_name = hostname
+      command.append(os.path.join(STOOBLY_CERTS_DIR, f"{cert_name}-joined.pem"))
 
     services = self.workflow_builder.services
     proxy_name = self.workflow_builder.proxy

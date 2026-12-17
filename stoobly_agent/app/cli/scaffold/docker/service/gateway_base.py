@@ -199,18 +199,21 @@ class GatewayBase():
     for path in self.service_paths:
       config = ServiceConfig(path)
 
-      if not config.hostname:
+      if not config.hostname and not config.aliases:
         continue
 
-      entry_points[str(config.port)] = {
-        'address': f":{config.port}"
-      }
+      for _hostname, port, scheme in config.origin_host_port_pairs():
+        entry_points[str(port)] = {
+          'address': f":{port}"
+        }
 
-      if config.scheme == 'https':
-        certificates.append({
-          'certFile': f"/certs/{config.hostname}.crt",
-          'keyFile': f"/certs/{config.hostname}.key",
-        })
+        if scheme == 'https':
+          cert = {
+            'certFile': f"/certs/{_hostname}.crt",
+            'keyFile': f"/certs/{_hostname}.key",
+          }
+          if cert not in certificates:
+            certificates.append(cert)
 
     # Create traefik.yml in .stoobly/tmp
     traefik_template_relative_path = self.workflow_namespace.traefik_config_relative_path(self.app_dir_path)
@@ -232,20 +235,18 @@ class GatewayBase():
     for path in self.service_paths:
       config = ServiceConfig(path)
 
-      if not config.hostname:
-        continue
+      for hostname, port, _scheme in config.origin_host_port_pairs():
+        try:
+          port = int(port)
+        except Exception:
+          continue
 
-      try:
-        port = int(config.port)
-      except Exception:
-        continue
-      
-      port_mapping = f"{port}:{port}"
-      if port > 0 and port <= 65535 and port_mapping not in ports:
-        ports.append(port_mapping)
+        port_mapping = f"{port}:{port}"
+        if port > 0 and port <= 65535 and port_mapping not in ports:
+          ports.append(port_mapping)
 
-      if config.hostname not in hostnames:
-        hostnames.append(config.hostname) 
+        if hostname not in hostnames:
+          hostnames.append(hostname)
 
     return hostnames, ports
 

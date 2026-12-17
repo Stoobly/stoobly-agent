@@ -82,12 +82,16 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
 
     if self.config.tls:
       labels.append(f"traefik.tcp.routers.{service_id}.entrypoints={SERVICE_PORT}")
-      labels.append(f"traefik.tcp.routers.{service_id}.rule=HostSNI(`{SERVICE_HOSTNAME}`)")
+      labels.append(
+        f"traefik.tcp.routers.{service_id}.rule={self.__traefik_host_rule(sni=True)}"
+      )
       labels.append(f"traefik.tcp.routers.{service_id}.tls.passthrough=true")
       labels.append(f"traefik.tcp.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
     else:
       labels.append(f"traefik.http.routers.{service_id}.entrypoints={SERVICE_PORT}")
-      labels.append(f"traefik.http.routers.{service_id}.rule=Host(`{SERVICE_HOSTNAME}`)")
+      labels.append(
+        f"traefik.http.routers.{service_id}.rule={self.__traefik_host_rule(sni=False)}"
+      )
       labels.append(f"traefik.http.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
 
     base = {
@@ -146,6 +150,29 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
 
     # Mount docker folder
     volumes.append(f"../:{STOOBLY_HOME_DIR}/{DATA_DIR_NAME}/{SERVICES_NAMESPACE}")
+
+  def __traefik_host_rule(self, sni: bool = False) -> str:
+    """Build Traefik Host or HostSNI rule covering primary and same-scheme aliases.
+
+    Primary stays ``${SERVICE_HOSTNAME}`` so updates to the primary hostname
+    still apply without rebuilding compose. Alias hostnames are baked from
+    ServiceConfig at scaffold build time. Only aliases whose scheme matches
+    this router (HTTPS → HostSNI, HTTP → Host) are included; cross-scheme or
+    different-port Traefik routers are deferred.
+    """
+    matcher = 'HostSNI' if sni else 'Host'
+    parts = [f"{matcher}(`{SERVICE_HOSTNAME}`)"]
+    primary = (self.config.hostname or '').lower()
+    want_https = sni
+    for alias in self.config.aliases:
+      is_https = self.config.scheme_from_origin(alias) == 'https'
+      if is_https != want_https:
+        continue
+      hostname = self.config.hostname_from_origin(alias)
+      if not hostname or hostname.lower() == primary:
+        continue
+      parts.append(f"{matcher}(`{hostname}`)")
+    return ' || '.join(parts)
 
   def __with_url_environment(self, environment):
     if self.config.hostname:

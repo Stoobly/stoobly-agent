@@ -1320,13 +1320,18 @@ def __get_hostnames(app: App, **kwargs):
   )
 
   hostnames = []
+  seen = set()
   for service_name in services:
     service = Service(service_name, app)
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-    if service_config.hostname:
-      hostnames.append(service_config.hostname)
+    for hostname in service_config.hostnames:
+      key = hostname.lower()
+      if key in seen:
+        continue
+      seen.add(key)
+      hostnames.append(hostname)
 
   return hostnames
 
@@ -1510,19 +1515,15 @@ def __services_mkcert(app: App, services):
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-
-    if service_config.scheme != 'https':
-      continue
-
-    hostname = service_config.hostname
-
-    if not hostname:
+    https_hostnames = service_config.https_hostnames()
+    if not https_hostnames:
       continue
 
     ca = CertificateAuthority(app.ca_certs_dir_path)
-    if not ca.signed(hostname, app.certs_dir_path):
-      Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
-      ca.sign(hostname, app.certs_dir_path)
+    for hostname in https_hostnames:
+      if not ca.signed(hostname, app.certs_dir_path):
+        Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
+        ca.sign(hostname, app.certs_dir_path)
 
 def __services_rewrite(app: App, services, workflow_name: str):
   for service_name in services:
@@ -1563,15 +1564,13 @@ def __services_filter(app: App, services, workflow_name: str):
     filter_mode = workflow_template_to_filter_mode(workflow_template)
 
     service_config = ServiceConfig(service.dir_path)
-    if not service_config.url:
-      continue
-
-    new_rule = build_include_filter_rule_for_service_url(
-      service_url=service_config.url,
-      filter_mode=filter_mode,
-      methods=HTTP_METHODS,
-    )
-    upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
+    for origin in service_config.origins:
+      new_rule = build_include_filter_rule_for_service_url(
+        service_url=origin,
+        filter_mode=filter_mode,
+        methods=HTTP_METHODS,
+      )
+      upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
 
   settings.proxy.filter.set_filter_rules(project_id, filter_rules)
   settings.commit()

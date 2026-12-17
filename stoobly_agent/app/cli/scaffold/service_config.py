@@ -3,6 +3,8 @@ import hashlib
 import os
 import pdb
 import re
+from typing import List, Optional, Tuple
+from urllib.parse import urlparse
 
 from .app_config import AppConfig
 from .config import Config
@@ -270,6 +272,101 @@ class ServiceConfig(Config):
       return _url
 
     return f"{_url}:{self.port}"
+
+  @property
+  def origins(self) -> List[str]:
+    """Primary URL plus aliases. Empty primary is omitted; order preserved."""
+    result = []
+    seen = set()
+    if self.url:
+      result.append(self.url)
+      seen.add(self.url)
+    for alias in self.aliases:
+      if alias and alias not in seen:
+        result.append(alias)
+        seen.add(alias)
+    return result
+
+  @property
+  def hostnames(self) -> List[str]:
+    """Distinct hostnames from primary and aliases (primary first)."""
+    result = []
+    seen = set()
+    if self.hostname:
+      result.append(self.hostname)
+      seen.add(self.hostname.lower())
+    for alias in self.aliases:
+      host = self.hostname_from_origin(alias)
+      if host and host.lower() not in seen:
+        result.append(host)
+        seen.add(host.lower())
+    return result
+
+  @staticmethod
+  def hostname_from_origin(origin: str) -> str:
+    """Return the hostname from a URL origin, or empty string."""
+    if not origin:
+      return ''
+    return urlparse(origin).hostname or ''
+
+  @staticmethod
+  def scheme_from_origin(origin: str) -> str:
+    """Return the scheme from a URL origin, or empty string."""
+    if not origin:
+      return ''
+    return (urlparse(origin).scheme or '').lower()
+
+  @staticmethod
+  def port_from_origin(origin: str) -> Optional[int]:
+    """Return the effective port from a URL origin (defaults for http/https)."""
+    if not origin:
+      return None
+    parsed = urlparse(origin)
+    if parsed.port is not None:
+      return parsed.port
+    scheme = (parsed.scheme or '').lower()
+    if scheme == 'https':
+      return 443
+    if scheme == 'http':
+      return 80
+    return None
+
+  def https_hostnames(self) -> List[str]:
+    """Hostnames that should have TLS certs (primary and HTTPS aliases)."""
+    result = []
+    seen = set()
+    if self.hostname and self.scheme == 'https':
+      result.append(self.hostname)
+      seen.add(self.hostname.lower())
+    for alias in self.aliases:
+      if self.scheme_from_origin(alias) != 'https':
+        continue
+      host = self.hostname_from_origin(alias)
+      if host and host.lower() not in seen:
+        result.append(host)
+        seen.add(host.lower())
+    return result
+
+  def origin_host_port_pairs(self) -> List[Tuple[str, int, str]]:
+    """Return (hostname, port, scheme) for primary and each alias."""
+    pairs = []
+    seen = set()
+    if self.hostname:
+      key = (self.hostname.lower(), self.port, self.scheme)
+      pairs.append((self.hostname, self.port, self.scheme))
+      seen.add(key)
+    for alias in self.aliases:
+      host = self.hostname_from_origin(alias)
+      port = self.port_from_origin(alias)
+      scheme = self.scheme_from_origin(alias)
+      if not host or port is None or not scheme:
+        continue
+      key = (host.lower(), port, scheme)
+      if key in seen:
+        continue
+      pairs.append((host, port, scheme))
+      seen.add(key)
+    return pairs
 
   def load(self, config = None):
     config = config or self.read()
