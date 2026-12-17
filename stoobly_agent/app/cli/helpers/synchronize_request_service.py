@@ -17,6 +17,7 @@ from stoobly_agent.app.proxy.replay.body_parser_service import (
   WWW_FORM_URLENCODED,
   decode_response,
   encode_response,
+  is_traversable,
   normalize_header,
 )
 from stoobly_agent.app.proxy.test.context import TestContext
@@ -84,8 +85,12 @@ class SynchronizeRequestService():
         if is_form:
           # mitmproxy decodes form values with surrogateescape; round-trip non-UTF-8 bytes the same way
           encoded_response = urlencode(self.__multi_items(body_params), encoding='utf-8', errors='surrogateescape')
-        else:
+        elif is_traversable(body_params):
           encoded_response = encode_response(body_params, content_type)
+        else:
+          # Only dict and list bodies are synchronized (see the TODO in contract.matches).
+          # Keep an empty or unparseable body as recorded instead of serializing it, e.g. '' to '""'
+          encoded_response = mitmproxy_request.content
         params: RequestShowResponse = {}
         params['body'] = encoded_response
 
