@@ -266,6 +266,68 @@ class TestIterCommands:
         assert len(public_dirs) == 0
         assert len(fixtures) == 0
 
+    def test_iter_commands_emits_path_origin_for_aliases(self, mock_app, tmp_path):
+        """Alias origins get the same path:origin bindings as the primary URL."""
+        public_dir = tmp_path / 'public'
+        fixtures_dir = tmp_path / 'fixtures'
+        openapi_file = tmp_path / 'openapi.yaml'
+        hooks_file = tmp_path / 'hooks.sh'
+        public_dir.mkdir()
+        fixtures_dir.mkdir()
+        openapi_file.touch()
+        hooks_file.touch()
+
+        primary = 'https://api.example.com'
+        alias = 'https://api.staging.example.com'
+        origins = [primary, alias]
+
+        mock_command = Mock()
+        mock_command.app = mock_app
+        mock_command.service_config = Mock()
+        mock_command.service_config.url = primary
+        mock_command.service_config.origins = origins
+        mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
+            ('api.example.com', 443, 'https'),
+            ('api.staging.example.com', 443, 'https'),
+        ])
+        mock_command.service_config.hostname = 'api.example.com'
+        mock_command.service_config.port = 443
+        mock_command.service_config.scheme = 'https'
+        mock_command.service_config.upstream_hostname = 'api.example.com'
+        mock_command.service_config.upstream_port = 443
+        mock_command.service_config.upstream_scheme = 'https'
+        mock_command.public_dir_path = str(public_dir)
+        mock_command.response_fixtures_path = str(fixtures_dir)
+        mock_command.openapi_specification_path = str(openapi_file)
+        mock_command.lifecycle_hooks_path = str(hooks_file)
+        mock_command.normalize_path = Mock(side_effect=lambda x: x)
+
+        mock_command2 = Mock()
+        mock_command2.app = mock_app
+        mock_command2.service_config = Mock()
+        mock_command2.service_config.url = None
+        mock_command2.service_config.origins = []
+        mock_command2.service_config.origin_host_port_pairs = Mock(return_value=[])
+        mock_command2.service_config.hostname = None
+
+        received_args = []
+
+        def handle_before_entrypoint(*args):
+            received_args.extend(args)
+
+        iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
+
+        lifecycle_hooks, openapi_specs, proxy_upstreams, public_dirs, fixtures = received_args
+
+        for origin in origins:
+            assert f"{public_dir}:{origin}" in public_dirs
+            assert f"{fixtures_dir}:{origin}" in fixtures
+            assert f"{openapi_file}:{origin}" in openapi_specs
+            assert f"{hooks_file}:{origin}" in lifecycle_hooks
+
+        assert public_dirs.count('--public-dir-path') == 2
+        assert fixtures.count('--response-fixtures-path') == 2
+        assert 'api.staging.example.com:443=https://api.example.com:443' in proxy_upstreams
 
 class TestRunOptions:
     """Test run_options function"""

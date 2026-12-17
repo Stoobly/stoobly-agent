@@ -485,11 +485,6 @@ def update(**kwargs):
   if kwargs['upstream_scheme']:
     service_config.upstream_scheme = kwargs['upstream_scheme']
 
-  # Omitting --alias leaves existing aliases unchanged; providing any replaces the list.
-  if kwargs.get('alias'):
-    __validate_service_aliases(kwargs, service_config=service_config)
-    service_config.aliases = kwargs['alias']
-
   if kwargs['name']:
     old_service_name = service.service_name
     new_service_name = kwargs['name']
@@ -502,6 +497,12 @@ def update(**kwargs):
     service_config = command.service_config
 
     print(f"Successfully renamed service to: {new_service_name}")
+
+  # Apply after rename: rename reloads ServiceConfig from disk and would discard
+  # an earlier in-memory aliases assignment. Omitting --alias leaves aliases unchanged.
+  if kwargs.get('alias'):
+    __validate_service_aliases(kwargs, service_config=service_config)
+    service_config.aliases = kwargs['alias']
 
   service_config.write()
 
