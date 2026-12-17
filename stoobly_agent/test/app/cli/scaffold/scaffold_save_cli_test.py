@@ -517,6 +517,85 @@ class TestScaffoldSaveCli:
     assert step['options']['template'] == 'mock'
     assert step['options']['service'] == ['api']
 
+  @pytest.mark.parametrize('runtime', ['local', 'docker'])
+  def test_workflow_copy_saves_by_default(self, runner: CliRunner, app_dir: str, runtime: str):
+    _create_app(runner, app_dir, '--apply', '--runtime', runtime)
+    _create_service(
+      runner, app_dir, 'api', '--apply',
+      '--hostname', 'api.example.com',
+      '--scheme', 'http',
+      '--port', '80',
+    )
+    scaffold_path = _scaffold_path(app_dir)
+
+    result = runner.invoke(scaffold, [
+      'workflow', 'copy',
+      '--app-dir-path', app_dir,
+      '--service', 'api',
+      'record',
+      'staging',
+    ])
+    assert result.exit_code == 0, result.output
+
+    services_path = os.path.join(app_dir, DATA_DIR_NAME, 'services', 'api')
+    assert sorted(os.listdir(os.path.join(services_path, 'staging'))) == \
+      sorted(os.listdir(os.path.join(services_path, 'record')))
+
+    compose_path = os.path.join(services_path, 'staging', '.docker-compose.yml')
+    if runtime == 'docker':
+      with open(os.path.join(services_path, 'record', '.docker-compose.yml'), 'rb') as src, \
+          open(compose_path, 'rb') as dest:
+        assert dest.read() == src.read()
+    else:
+      assert not os.path.exists(compose_path)
+
+    data = _read_scaffold(scaffold_path)
+    assert len(data['commands']) == 1
+    step = data['commands'][0]
+    assert step['resource'] == 'workflow'
+    assert step['action'] == 'copy'
+    assert step['options']['workflow_name'] == 'record'
+    assert step['options']['destination_workflow_name'] == 'staging'
+    assert step['options']['service'] == ['api']
+
+  def test_workflow_copy_keeps_compose_file_unchanged(self, runner: CliRunner, app_dir: str):
+    # The source name "base" also appears in the compose file's base file and
+    # service names, which must not be rewritten.
+    _create_app(runner, app_dir, '--apply', '--runtime', 'docker')
+    _create_service(
+      runner, app_dir, 'api', '--apply',
+      '--hostname', 'api.example.com',
+      '--scheme', 'http',
+      '--port', '80',
+    )
+    result = runner.invoke(scaffold, [
+      'workflow', 'create',
+      '--app-dir-path', app_dir,
+      '--service', 'api',
+      '--template', 'mock',
+      '--apply',
+      '--quiet',
+      'base',
+    ])
+    assert result.exit_code == 0, result.output
+
+    services_path = os.path.join(app_dir, DATA_DIR_NAME, 'services', 'api')
+    with open(os.path.join(services_path, 'base', '.docker-compose.yml'), 'rb') as fp:
+      source = fp.read()
+    assert b'.docker-compose.base.yml' in source
+
+    result = runner.invoke(scaffold, [
+      'workflow', 'copy',
+      '--app-dir-path', app_dir,
+      '--service', 'api',
+      'base',
+      'qa',
+    ])
+    assert result.exit_code == 0, result.output
+
+    with open(os.path.join(services_path, 'qa', '.docker-compose.yml'), 'rb') as fp:
+      assert fp.read() == source
+
   def test_service_create_upserts_same_name(self, runner: CliRunner, app_dir: str):
     _create_app(runner, app_dir, '--apply')
     scaffold_path = _scaffold_path(app_dir)
