@@ -12,7 +12,11 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
   origin (primary or alias), persist a develop-mode URL rewrite rule mapping
   that origin to upstream.
   """
-  origins = service_config.origins
+  origins = getattr(service_config, 'origins', None)
+  if not isinstance(origins, (list, tuple)):
+    url = getattr(service_config, 'url', None)
+    origins = [url] if url else []
+  origins = [origin for origin in origins if origin]
   if not origins:
     return
 
