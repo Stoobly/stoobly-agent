@@ -1,8 +1,146 @@
+import ipaddress
 import re
 import sys
-from typing import Optional
+from typing import Iterable, List, Optional, Sequence, Tuple, Union
+from urllib.parse import urlparse
 
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_SERVICES_DOCKER
+
+_HOSTNAME_REGEX = re.compile(r'^[a-zA-Z0-9.-]+$')
+_ALLOWED_ORIGIN_SCHEMES = frozenset({'http', 'https'})
+
+
+def normalize_url_origin(url: str) -> str:
+  """Normalize a URL origin to ``scheme://host[:port]``.
+
+  Lowercases scheme and host, brackets IPv6 hosts when a port is present, and
+  omits default ports (``http`` → 80, ``https`` → 443). Aligns with
+  ``request_origin_from_url`` plus ServiceConfig.url default-port omission.
+
+  Args:
+    url: Candidate origin string.
+
+  Returns:
+    Normalized origin string.
+
+  Raises:
+    ValueError: If ``url`` is not a valid http(s) origin.
+  """
+  if not url or not str(url).strip():
+    raise ValueError('alias must be a URL origin (scheme://host[:port])')
+
+  parsed = urlparse(str(url).strip())
+  scheme = (parsed.scheme or '').lower()
+  if scheme not in _ALLOWED_ORIGIN_SCHEMES:
+    raise ValueError(
+      f"alias '{url}' is invalid. Expected scheme http or https."
+    )
+
+  if parsed.username is not None or parsed.password is not None:
+    raise ValueError(
+      f"alias '{url}' is invalid. Userinfo is not allowed in an origin."
+    )
+
+  if parsed.path not in ('',):
+    raise ValueError(
+      f"alias '{url}' is invalid. Path is not allowed in an origin."
+    )
+
+  if parsed.query:
+    raise ValueError(
+      f"alias '{url}' is invalid. Query is not allowed in an origin."
+    )
+
+  if parsed.fragment:
+    raise ValueError(
+      f"alias '{url}' is invalid. Fragment is not allowed in an origin."
+    )
+
+  host = parsed.hostname
+  if not host:
+    raise ValueError(
+      f"alias '{url}' is invalid. Hostname is required."
+    )
+
+  try:
+    ip_obj = ipaddress.ip_address(host)
+    is_ipv6 = ip_obj.version == 6
+  except ValueError:
+    is_ipv6 = False
+    if not _HOSTNAME_REGEX.search(host):
+      raise ValueError(f"alias '{url}' is invalid. Hostname is invalid.")
+
+  port = parsed.port
+  if port is not None and (port < 1 or port > 65535):
+    raise ValueError(f"alias '{url}' is invalid. Port is out of range.")
+
+  # Omit default ports so https://host:443 matches https://host.
+  if port is not None:
+    if scheme == 'http' and port == 80:
+      port = None
+    elif scheme == 'https' and port == 443:
+      port = None
+
+  # Bracket IPv6 literals when constructing origins (matches request_origin_from_url).
+  if is_ipv6:
+    host = f"[{host}]"
+
+  origin = f"{scheme}://{host}"
+  if port is not None:
+    origin = f"{origin}:{port}"
+  return origin
+
+
+def validate_alias(
+  ctx,
+  param,
+  aliases: Optional[Union[str, Sequence[str]]],
+) -> Optional[Union[str, Tuple[str, ...]]]:
+  """Click callback for repeatable ``--alias`` URL origins.
+
+  Validates and normalizes each value. Rejects duplicates after normalization.
+  Empty / omitted values are returned unchanged so update can leave aliases alone.
+
+  Args:
+    ctx: Click context.
+    param: Click parameter.
+    aliases: One alias, a sequence of aliases, or empty/None.
+
+  Returns:
+    Normalized alias string, tuple of normalized aliases, or the empty input.
+  """
+  if not aliases:
+    return aliases
+
+  values: Iterable[str]
+  if isinstance(aliases, (list, tuple)):
+    values = aliases
+  else:
+    values = [aliases]
+
+  normalized: List[str] = []
+  seen = set()
+  for value in values:
+    try:
+      origin = normalize_url_origin(value)
+    except ValueError as exc:
+      print(f"Error: {exc}", file=sys.stderr)
+      sys.exit(1)
+
+    if origin in seen:
+      print(
+        f"Error: duplicate alias '{origin}' after normalization.",
+        file=sys.stderr,
+      )
+      sys.exit(1)
+
+    seen.add(origin)
+    normalized.append(origin)
+
+  if isinstance(aliases, (list, tuple)):
+    return tuple(normalized)
+  return normalized[0]
+
 
 def validate_app_name(ctx, param, app_name: str) -> str:
   app_name_regex = re.compile(r'^[a-zA-Z0-9._-]+$')
@@ -37,8 +175,7 @@ def validate_env_pair(ctx, param, env_pairs):
 def validate_hostname(ctx, param, hostname: str) -> Optional[str]:
   if not hostname:
     return None
-  hostname_regex = re.compile(r'^[a-zA-Z0-9.-]+$')
-  if not re.search(hostname_regex, hostname):
+  if not re.search(_HOSTNAME_REGEX, hostname):
     print(f"Error: hostname {hostname} is invalid.", file=sys.stderr)
     sys.exit(1)
   return hostname

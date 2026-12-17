@@ -131,6 +131,10 @@ command:
               required: true
               description: Service name.
           options:
+            - name: alias
+              description: Alternative service origin (scheme://host[:port]). Does not replace the primary --scheme/--hostname/--port origin. May be specified multiple times.
+              arguments:
+                - name: url
             - name: app-dir-path
               description: Path to application directory.
               arguments:
@@ -192,6 +196,7 @@ command:
           examples:
             - stoobly-agent scaffold service create api --hostname api.example.com --port 443 --scheme https
             - stoobly-agent scaffold service create api --workflow record --workflow mock
+            - stoobly-agent scaffold service create api --hostname api.example.com --scheme https --alias https://api.staging.example.com --alias http://api.local:8080
 
         - name: list
           description: List services
@@ -264,6 +269,10 @@ command:
               required: true
               description: Service name.
           options:
+            - name: alias
+              description: Alternative service origin (scheme://host[:port]). When provided, replaces the full alias list. Does not replace the primary --scheme/--hostname/--port origin. May be specified multiple times.
+              arguments:
+                - name: url
             - name: app-dir-path
               description: Path to application directory.
               arguments:
@@ -321,6 +330,8 @@ command:
               arguments:
                 - name: scheme
                   acceptedValues: [http, https]
+          examples:
+            - stoobly-agent scaffold service update api --alias https://api.staging.example.com --alias http://api.local:8080
 
     - name: workflow
       description: Manage workflow scaffold

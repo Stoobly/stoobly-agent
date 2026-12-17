@@ -8,6 +8,7 @@ from .app_config import AppConfig
 from .config import Config
 from .constants import (
   OPENAPI_SPECIFICATION_FILE_NAME,
+  SERVICE_ALIASES_ENV,
   SERVICE_DETACHED_ENV,
   SERVICE_HOSTNAME_ENV,
   SERVICE_ID_ENV,
@@ -28,6 +29,7 @@ class ServiceConfig(Config):
     super().__init__(dir)
 
     self.__app_config = AppConfig(self.app_config_dir_path)
+    self.__aliases = []
     self.__detached = None
     self.__hostname = None
     self.__local = None
@@ -41,6 +43,11 @@ class ServiceConfig(Config):
     self.__upstream_scheme = None
 
     self.load()
+
+    if 'alias' in kwargs:
+      self.aliases = kwargs.get('alias')
+    elif 'aliases' in kwargs:
+      self.aliases = kwargs.get('aliases')
 
     if 'detached' in kwargs:
       self.__detached = bool(kwargs.get('detached'))
@@ -76,6 +83,23 @@ class ServiceConfig(Config):
 
     if 'upstream_scheme' in kwargs:
       self.__upstream_scheme = kwargs.get('upstream_scheme')
+
+  @property
+  def aliases(self) -> list:
+    """Ordered alternative URL origins for this service."""
+    return list(self.__aliases or [])
+
+  @aliases.setter
+  def aliases(self, v):
+    if v is None:
+      self.__aliases = []
+      return
+
+    if isinstance(v, str):
+      self.__aliases = [v]
+      return
+
+    self.__aliases = list(v)
 
   @property
   def app_config(self):
@@ -250,6 +274,7 @@ class ServiceConfig(Config):
   def load(self, config = None):
     config = config or self.read()
 
+    self.aliases = config.get(SERVICE_ALIASES_ENV) or []
     self.detached = config.get(SERVICE_DETACHED_ENV)
     self.hostname = config.get(SERVICE_HOSTNAME_ENV)
     self.local = config.get(SERVICE_LOCAL_ENV)
@@ -274,10 +299,14 @@ class ServiceConfig(Config):
       'upstream_scheme': self.upstream_scheme,
       'upstream_hostname': self.upstream_hostname,
       'upstream_port': self.upstream_port,
+      'aliases': self.aliases,
     }
 
   def write(self):
     config = {}
+
+    if self.aliases:
+      config[SERVICE_ALIASES_ENV] = self.aliases
 
     if self.hostname:
       config[SERVICE_HOSTNAME_ENV] = self.hostname
