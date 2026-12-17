@@ -1,6 +1,10 @@
 import logging
 import os
 import pathlib
+import signal
+import socket
+import subprocess
+import time
 
 import pytest
 import yaml
@@ -12,6 +16,7 @@ from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE, DOTENV_FILE, S
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.docker_runtime import scaffold_namespace_path_for_runtime_check
 from stoobly_agent.app.cli.scaffold.env import Env
+from stoobly_agent.app.cli.scaffold.local.workflow import run_command as local_run_command
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
 from stoobly_agent.app.cli.scaffold_cli import LOG_ID, scaffold
@@ -176,6 +181,171 @@ class TestScaffoldWorkflowUpCopy:
     config = _read_config(config_path)
     assert 'APP_COPY_ON_WORKFLOW_UP' not in config
 
+
+def _free_port() -> int:
+  with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.bind(('127.0.0.1', 0))
+    return sock.getsockname()[1]
+
+
+def _wait_for_exit(pid: int, timeout: float = 10) -> bool:
+  """Wait for an orphaned process to exit and be reaped by init."""
+  deadline = time.monotonic() + timeout
+  while time.monotonic() < deadline:
+    try:
+      os.kill(pid, 0)
+    except ProcessLookupError:
+      return True
+    time.sleep(0.1)
+  return False
+
+
+class TestScaffoldWorkflowUpStartup:
+  """Local runtime `workflow up` must not report success when the detached process cannot start."""
+
+  @pytest.fixture(autouse=True)
+  def reset_run_command_logger(self):
+    # Logger binds its StreamHandler to the first CliRunner's captured stderr, drop it so each test captures its own
+    logging.getLogger(local_run_command.LOG_ID).handlers.clear()
+    Logger._instances.pop(local_run_command.LOG_ID, None)
+
+  @pytest.fixture
+  def ports(self):
+    return _free_port(), _free_port()
+
+  @pytest.fixture
+  def local_app_dir(self, runner: CliRunner, tmp_path, ports):
+    proxy_port, ui_port = ports
+    _prepare_app_dir(tmp_path)
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--docker-socket-path', str(tmp_path / 'docker.sock'),
+      '--app-dir-path', str(tmp_path),
+      '--proxy-port', str(proxy_port),
+      '--ui-port', str(ui_port),
+      '--runtime', 'local',
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+
+    _create_service(runner, tmp_path, 'my-service')
+    return tmp_path
+
+  @pytest.fixture
+  def run_commands(self, monkeypatch):
+    """Stub process execution; `stoobly-agent run --detached` prints the pid stored in `detached_pid`."""
+    state = { 'detached_pid': None, 'runs': [] }
+
+    def fake_exec_command(self, command, **kwargs):
+      if command[:2] == ['stoobly-agent', 'run']:
+        state['runs'].append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=f"{state['detached_pid']}\n", stderr='')
+      return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(local_run_command.LocalWorkflowRunCommand, 'exec_command', fake_exec_command)
+    monkeypatch.setattr(local_run_command, 'STARTUP_POLL_INTERVAL', 0.01)
+    return state
+
+  def _up(self, runner: CliRunner, app_dir_path: pathlib.Path, *args):
+    return runner.invoke(scaffold, [
+      'workflow', 'up',
+      '--app-dir-path', str(app_dir_path),
+      '--ca-certs-install-confirm', 'n',
+      *args,
+      'record',
+    ])
+
+  def _pid_file_path(self, app_dir_path: pathlib.Path, namespace: str = 'record') -> str:
+    return WorkflowNamespace(App(str(app_dir_path)), namespace, mkdir=False).pid_file_path('record')
+
+  def test_fails_when_proxy_port_in_use(self, runner: CliRunner, local_app_dir, ports, run_commands):
+    proxy_port, _ = ports
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as other:
+      other.bind(('127.0.0.1', proxy_port))
+      other.listen()
+
+      result = self._up(runner, local_app_dir, '--namespace', 'alt')
+
+    assert result.exit_code == 1, result.output
+    assert f"Proxy port {proxy_port} is already in use" in result.output
+    assert 'APP_PROXY_PORT' in result.output
+    assert 'Started record' not in result.output
+    assert run_commands['runs'] == []
+    assert not os.path.exists(self._pid_file_path(local_app_dir, 'alt'))
+
+  def test_fails_when_process_exits_during_startup(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
+    # Like `stoobly-agent run --detached`, orphan the process so it is reaped when it exits.
+    # It outlives the old fixed 0.5s startup check, then dies before binding its ports.
+    spawned = subprocess.run(['sh', '-c', 'sleep 1 >/dev/null 2>&1 & echo $!'], capture_output=True, text=True, check=True)
+    pid = int(spawned.stdout.strip())
+    run_commands['detached_pid'] = pid
+    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: False)
+
+    log_file_path = WorkflowNamespace(App(str(local_app_dir)), 'record').log_file_path('record')
+    with open(log_file_path, 'w') as fp:
+      fp.write('Error logged during startup, exiting...\n')
+
+    result = self._up(runner, local_app_dir)
+
+    assert result.exit_code == 1, result.output
+    assert f"exited during startup (PID: {pid})" in result.output
+    assert 'Error logged during startup, exiting...' in result.output
+    assert 'Started record' not in result.output
+    assert len(run_commands['runs']) == 1
+    assert not os.path.exists(self._pid_file_path(local_app_dir))
+
+  def test_fails_and_stops_process_when_ports_never_listen(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
+    # An orphaned process that ignores SIGTERM, so stopping it needs the SIGKILL escalation
+    spawned = subprocess.run(
+      ['sh', '-c', '(trap "" TERM; exec sleep 30) >/dev/null 2>&1 & echo $!'],
+      capture_output=True, text=True, check=True,
+    )
+    pid = int(spawned.stdout.strip())
+    run_commands['detached_pid'] = pid
+    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: False)
+    monkeypatch.setattr(local_run_command, 'STARTUP_TIMEOUT', 0.1)
+    monkeypatch.setattr(local_run_command, 'STOP_GRACE_PERIOD', 0.2)
+
+    signals_sent = []
+    kill_process = local_run_command.LocalWorkflowRunCommand._kill_process
+    def spy_kill_process(self, target_pid, signal_type):
+      signals_sent.append(signal_type)
+      return kill_process(self, target_pid, signal_type)
+    monkeypatch.setattr(local_run_command.LocalWorkflowRunCommand, '_kill_process', spy_kill_process)
+
+    try:
+      result = self._up(runner, local_app_dir)
+
+      assert result.exit_code == 1, result.output
+      assert 'did not listen on ports' in result.output
+      assert signals_sent == [signal.SIGTERM, signal.SIGKILL]
+      assert _wait_for_exit(pid)
+      assert not os.path.exists(self._pid_file_path(local_app_dir))
+    finally:
+      try:
+        os.kill(pid, 9)
+      except ProcessLookupError:
+        pass
+
+  def test_succeeds_once_process_is_listening(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
+    alive = subprocess.Popen(['sleep', '30'])
+    run_commands['detached_pid'] = alive.pid
+    # Ports are free before the run starts and listening once it has
+    monkeypatch.setattr(local_run_command, 'is_port_listening', lambda port: bool(run_commands['runs']))
+
+    try:
+      result = self._up(runner, local_app_dir)
+
+      assert result.exit_code == 0, result.output
+      with open(self._pid_file_path(local_app_dir)) as fp:
+        assert fp.read() == str(alive.pid)
+    finally:
+      alive.kill()
+      alive.wait()
 
 class TestScaffoldAppCreateEnv:
   def test_writes_env_to_services_dotenv(self, runner: CliRunner, tmp_path):
