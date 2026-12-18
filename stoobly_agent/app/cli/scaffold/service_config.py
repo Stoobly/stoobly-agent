@@ -46,9 +46,11 @@ class ServiceConfig(Config):
 
     self.load()
 
-    if 'alias' in kwargs:
+    # Click always passes alias=() when --alias is omitted. Do not overwrite
+    # aliases loaded from disk with an empty tuple (create --apply refresh).
+    if kwargs.get('alias'):
       self.aliases = kwargs.get('alias')
-    elif 'aliases' in kwargs:
+    elif 'aliases' in kwargs and kwargs.get('aliases') is not None:
       self.aliases = kwargs.get('aliases')
 
     if 'detached' in kwargs:

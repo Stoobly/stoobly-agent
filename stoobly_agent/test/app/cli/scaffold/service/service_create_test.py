@@ -461,6 +461,23 @@ class TestScaffoldServiceCreate:
             assert result.exit_code == 1
             assert 'Path is not allowed' in result.output
 
+        def test_apply_without_alias_preserves_existing_aliases(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, hostname: str, aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(aliases)
+
     class TestCreateInvalidCases:
 
         def test_invalid_port_fails(self, runner: CliRunner, app_dir_path: str):
