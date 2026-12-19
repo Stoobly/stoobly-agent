@@ -1,9 +1,14 @@
+import re
 from types import SimpleNamespace
 
 from stoobly_agent.app.cli.scaffold.rewrite import apply_upstream_url_rewrite
 from stoobly_agent.config.constants import method, mode
 from stoobly_agent.lib.api.keys.project_key import ProjectKey
 import stoobly_agent.app.cli.scaffold.rewrite as rewrite_module
+
+
+def _origin_pattern(origin: str) -> str:
+  return f'{re.escape(origin)}/?.*?'
 
 organization_id = "org-id"
 project_id = "project-id"
@@ -87,7 +92,7 @@ def test_apply_upstream_url_rewrite_applies_when_upstream_differs(monkeypatch):
   args, kwargs = called[0]
   assert args == (project_id,)
   assert kwargs == {
-    "pattern": "https://api.example.test/?.*?",
+    "pattern": _origin_pattern("https://api.example.test"),
     "method": [method.GET, method.PATCH, method.POST, method.PUT, method.DELETE, method.OPTIONS],
     "mode": [mode.DEVELOP],
     "hostname": "upstream.example.test",
@@ -123,6 +128,44 @@ def test_apply_upstream_url_rewrite_covers_aliases(monkeypatch):
 
   patterns = [kwargs["pattern"] for _args, kwargs in called]
   assert patterns == [
-    "https://api.example.test/?.*?",
-    "https://api.staging.example.test/?.*?",
+    _origin_pattern("https://api.example.test"),
+    _origin_pattern("https://api.staging.example.test"),
   ]
+
+
+def test_apply_upstream_url_rewrite_compares_hostnames_case_insensitively(monkeypatch):
+  called = []
+  monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
+  monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))
+
+  service_config = _service_config(
+    hostname="API.Example.TEST",
+    url="https://API.Example.TEST",
+    upstream_hostname="API.Example.TEST",
+    upstream_port=443,
+    upstream_scheme="HTTPS",
+  )
+  apply_upstream_url_rewrite(service_config)
+
+  assert called == []
+
+
+def test_apply_upstream_url_rewrite_escapes_ipv6_origin(monkeypatch):
+  called = []
+  monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
+  monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))
+
+  origin = "https://[::1]"
+  service_config = _service_config(
+    url=origin,
+    hostname="::1",
+    origins=[origin],
+  )
+  apply_upstream_url_rewrite(service_config)
+
+  assert len(called) == 1
+  pattern = called[0][1]["pattern"]
+  assert pattern == _origin_pattern(origin)
+  assert re.fullmatch(pattern, "https://[::1]/")
+  assert re.fullmatch(pattern, "https://[::1]/path")
+  assert not re.fullmatch(pattern, "https://1")

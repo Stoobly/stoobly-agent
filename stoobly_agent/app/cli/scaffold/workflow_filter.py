@@ -5,6 +5,7 @@ This keeps the `scaffold workflow filter` command thin and makes it easy
 to unit test the rule construction/upsert behavior without running workflows.
 """
 
+import re
 from typing import List
 
 from stoobly_agent.app.cli.scaffold.constants import (
@@ -48,7 +49,8 @@ def build_include_filter_rule_for_service_url(
   filter_mode: str,
   methods: List[str] = HTTP_METHODS,
 ) -> FilterRule:
-  pattern = f'{service_url}/?.*?'
+  # Escape so IPv6 brackets / dots are literals under re.fullmatch.
+  pattern = f'{re.escape(service_url)}/?.*?'
   return FilterRule({
     'action': filter_action.INCLUDE,
     'methods': methods,

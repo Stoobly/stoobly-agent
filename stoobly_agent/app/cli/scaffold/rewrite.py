@@ -1,3 +1,4 @@
+import re
 from urllib.parse import urlparse
 
 from stoobly_agent.app.cli.helpers.set_rewrite_rule_service import set_rewrite_rule
@@ -20,9 +21,9 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
   if not origins:
     return
 
-  upstream_hostname = service_config.upstream_hostname
+  upstream_hostname = (service_config.upstream_hostname or '').lower()
   upstream_port = service_config.upstream_port
-  upstream_scheme = service_config.upstream_scheme
+  upstream_scheme = (service_config.upstream_scheme or '').lower()
 
   settings: Settings = Settings.instance()
   project_key = ProjectKey(settings.proxy.intercept.project_key)
@@ -33,7 +34,7 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
 
   for origin in origins:
     parsed = urlparse(origin)
-    origin_hostname = parsed.hostname or ''
+    origin_hostname = (parsed.hostname or '').lower()
     origin_scheme = (parsed.scheme or '').lower()
     if parsed.port is not None:
       origin_port = parsed.port
@@ -49,10 +50,11 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
     ):
       set_rewrite_rule(
         project_key.id,
-        pattern=f'{origin}/?.*?',
+        # Escape so IPv6 brackets / dots are literals under re.fullmatch.
+        pattern=f'{re.escape(origin)}/?.*?',
         method=methods,
         mode=modes,
-        hostname=upstream_hostname,
+        hostname=service_config.upstream_hostname,
         port=upstream_port,
-        scheme=upstream_scheme,
+        scheme=service_config.upstream_scheme,
       )
