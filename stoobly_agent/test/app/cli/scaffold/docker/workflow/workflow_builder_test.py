@@ -109,7 +109,7 @@ class TestDockerWorkflowBuilderAliasProxies:
       f'traefik.tcp.routers.{service_id}.rule=HostSNI(`google.com`)'
     )
 
-  def test_primary_proxy_gets_concrete_traefik_labels(self, tmp_path):
+  def test_primary_proxy_uses_env_interpolated_traefik_labels(self, tmp_path):
     service_builder = _service_builder(
       tmp_path,
       hostname='api.example.com',
@@ -122,11 +122,9 @@ class TestDockerWorkflowBuilderAliasProxies:
     builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
     builder.build_all()
 
-    config = service_builder.config
     labels = builder.services[builder.proxy]['labels']
     assert any(
-      f'HostSNI(`{config.hostname}`)' in label for label in labels
+      'HostSNI(`${SERVICE_HOSTNAME}`)' in label for label in labels
     )
-    assert any(f'routers.{config.id}.' in label for label in labels)
-    assert any(f'entrypoints={config.port}' in label for label in labels)
-    assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
+    assert any('routers.${SERVICE_ID}.' in label for label in labels)
+    assert any('entrypoints=${SERVICE_PORT}' in label for label in labels)

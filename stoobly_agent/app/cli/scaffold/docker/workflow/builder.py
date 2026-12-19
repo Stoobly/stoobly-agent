@@ -4,7 +4,8 @@ import pdb
 from typing import List, Union
 
 from ...constants import (
-  SERVICE_HOSTNAME_ENV, SERVICE_ID_ENV, SERVICE_PORT_ENV,
+  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID, SERVICE_ID_ENV,
+  SERVICE_PORT, SERVICE_PORT_ENV,
   WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
   WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
 )
@@ -101,15 +102,15 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
     depends_on = {}
     networks = {}
-    config = self.config
 
     service = {
       'depends_on': depends_on,
       'env_file': ['.env'],
-      # Concrete labels (not ${SERVICE_*}): Compose interpolates from .env only,
-      # and stale proxy_base router labels must not win via extends merge.
+      # Primary uses ${SERVICE_*} so service update --hostname/--port + workflow
+      # up (which refreshes .env) picks up new Traefik Host/HostSNI rules without
+      # rebuilding compose. Alias proxies bake concrete values instead.
       'labels': self.service_builder.traefik_proxy_labels(
-        config.id, config.hostname, config.port
+        SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT
       ),
       'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
       'networks': networks,
