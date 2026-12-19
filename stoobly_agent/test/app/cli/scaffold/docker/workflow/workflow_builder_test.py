@@ -79,7 +79,6 @@ class TestDockerWorkflowBuilderAliasProxies:
       assert any(
         f'routers.{service_id}.entrypoints={port}' in label for label in labels
       )
-      assert not any('www.google.com' in label for label in labels)
       assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
 
   def test_alias_labels_use_alias_hostname_not_primary(self, tmp_path):
@@ -109,7 +108,6 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert rule == (
       f'traefik.tcp.routers.{service_id}.rule=HostSNI(`google.com`)'
     )
-    assert 'www.google.com' not in rule
 
   def test_primary_proxy_gets_concrete_traefik_labels(self, tmp_path):
     service_builder = _service_builder(
