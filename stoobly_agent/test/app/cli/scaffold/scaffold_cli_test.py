@@ -244,7 +244,7 @@ class TestScaffoldAppCreateEnv:
     assert env_vars['APP_NAME'] == 'custom-name'
     assert Env(command.workflow_dotenv_path).read()['FOO'] == 'bar'
 
-  def test_write_env_serializes_aliases_as_space_separated(
+  def test_write_env_serializes_aliases_as_comma_separated(
     self, runner: CliRunner, tmp_path
   ):
     """SERVICE_ALIASES must be bash-sourcable for workflow .init mkcert."""
@@ -283,10 +283,10 @@ class TestScaffoldAppCreateEnv:
     )
     env_vars = command.write_env()
 
-    assert env_vars['SERVICE_ALIASES'] == 'google.com google.com:8443'
+    assert env_vars['SERVICE_ALIASES'] == 'google.com,google.com:8443'
     assert isinstance(env_vars['SERVICE_ALIASES'], str)
     assert Env(command.workflow_dotenv_path).read()['SERVICE_ALIASES'] == (
-      'google.com google.com:8443'
+      'google.com,google.com:8443'
     )
 
 

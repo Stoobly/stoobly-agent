@@ -4,7 +4,8 @@ import pdb
 from typing import List, Union
 
 from ...constants import (
-  SERVICE_HOSTNAME_ENV, SERVICE_ID_ENV, SERVICE_PORT_ENV,
+  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID, SERVICE_ID_ENV,
+  SERVICE_PORT, SERVICE_PORT_ENV,
   WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
   WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
 )
@@ -105,6 +106,10 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     service = {
       'depends_on': depends_on,
       'env_file': ['.env'],
+      # Primary listener: ${SERVICE_*} tokens resolve from workflow .env.
+      'labels': self.service_builder.traefik_proxy_labels(
+        SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT
+      ),
       'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
       'networks': networks,
       'profiles': self.profiles,
@@ -124,9 +129,9 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
   def build_alias_proxies(self):
     """Create one proxy container per alias host/port for reverse mode.
 
-    Each alias service extends ``proxy_base`` and overrides
-    ``SERVICE_HOSTNAME``, ``SERVICE_PORT``, and ``SERVICE_ID`` so Traefik
-    labels and ``--proxy-port`` bind to the alias listener.
+    Each alias service extends ``proxy_base`` and gets concrete Traefik labels
+    and ``SERVICE_*`` env (for the process). Compose interpolates ``${VAR}``
+    from ``.env`` only, so labels must not rely on env overrides.
     """
     if not self.service_builder.proxy_base_service:
       return
@@ -149,6 +154,9 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
           SERVICE_PORT_ENV: str(port),
           SERVICE_ID_ENV: service_id,
         },
+        'labels': self.service_builder.traefik_proxy_labels(
+          service_id, hostname, port
+        ),
         'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
         'networks': networks,
         'profiles': self.profiles,

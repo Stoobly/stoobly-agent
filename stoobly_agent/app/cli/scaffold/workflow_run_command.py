@@ -191,11 +191,11 @@ class WorkflowRunCommand(WorkflowCommand):
 
     env_vars = self.config(_config)
 
-    # .env is sourced by bash (.init); serialize list aliases as space-separated
-    # host[:port] so reverse HTTPS init can mkcert each alias hostname.
+    # .env is sourced by bash (.init); serialize list aliases as comma-separated
+    # host[:port] (no spaces) so reverse HTTPS init can mkcert each alias hostname.
     aliases = env_vars.get(SERVICE_ALIASES_ENV)
     if isinstance(aliases, list):
-      env_vars[SERVICE_ALIASES_ENV] = ' '.join(str(alias) for alias in aliases)
+      env_vars[SERVICE_ALIASES_ENV] = ','.join(str(alias) for alias in aliases)
 
     # Merge services/.env from app create --env (overrides generated config; namespace .env still wins)
     app_dotenv_path = os.path.join(

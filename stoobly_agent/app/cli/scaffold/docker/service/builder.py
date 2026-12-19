@@ -66,41 +66,50 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
   def build_extends_proxy_base(self, source_dir: str):
     return self.build_extends(self.proxy_base, source_dir)
 
+  def traefik_proxy_labels(self, service_id: str, hostname: str, port) -> list:
+    """Return Traefik router labels for a reverse-proxy listener.
+
+    Compose interpolates ``${VAR}`` from the project ``.env`` at parse time, not
+    from a service ``environment`` block. Callers that need per-alias routers
+    must pass concrete hostname/port/id values rather than relying on env
+    overrides.
+    """
+    matcher = 'HostSNI' if self.config.tls else 'Host'
+    protocol = 'tcp' if self.config.tls else 'http'
+    labels = [
+      'traefik.enable=true',
+      f"traefik.{protocol}.routers.{service_id}.entrypoints={port}",
+      f"traefik.{protocol}.routers.{service_id}.rule={matcher}(`{hostname}`)",
+    ]
+    if self.config.tls:
+      labels.append(
+        f"traefik.{protocol}.routers.{service_id}.tls.passthrough=true"
+      )
+    labels.append(
+      f"traefik.{protocol}.services.{service_id}.loadbalancer.server.port={port}"
+    )
+    return labels
+
   def build_proxy_base(self):
     if not self.config.hostname:
       return
 
-    service_id = SERVICE_ID
     environment = { **self.env_dict() }
-    labels = [
-      'traefik.enable=true',
-    ]
     volumes = []
 
     if self.config.detached:
       self.__with_detached_volumes(volumes)
 
-    # Labels use ${SERVICE_HOSTNAME}/${SERVICE_PORT}/${SERVICE_ID} so alias
-    # proxy containers can override those env vars and get their own router.
-    matcher = 'HostSNI' if self.config.tls else 'Host'
-    protocol = 'tcp' if self.config.tls else 'http'
-    labels.append(f"traefik.{protocol}.routers.{service_id}.entrypoints={SERVICE_PORT}")
-    labels.append(
-      f"traefik.{protocol}.routers.{service_id}.rule={matcher}(`{SERVICE_HOSTNAME}`)"
-    )
-    if self.config.tls:
-      labels.append(f"traefik.{protocol}.routers.{service_id}.tls.passthrough=true")
-    labels.append(
-      f"traefik.{protocol}.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}"
-    )
-
+    # Host-specific Traefik labels live on the workflow proxy / alias services
+    # so each listener gets concrete router ids (compose does not re-interpolate
+    # labels from container environment overrides).
     base = {
       'environment': environment,
       'extends': {
         'file': os.path.relpath(self.app_builder.compose_file_path, self.dir_path),
         'service': self.extends_service
       },
-      'labels': labels,
+      'labels': ['traefik.enable=true'],
       'working_dir': self.working_dir,
     }
 

@@ -38,6 +38,10 @@ class TestWorkflowInitMkcertAliases:
     assert 'ca-cert mkcert "$SERVICE_HOSTNAME"' in init_script
 
   def test_mkcerts_alias_hosts_from_service_aliases(self, init_script):
+    assert "IFS=','" in init_script
     assert 'for alias in $SERVICE_ALIASES' in init_script
-    assert 'host="${alias%%:*}"' in init_script
     assert 'ca-cert mkcert "$host"' in init_script
+
+  def test_parses_bracketed_ipv6_aliases(self, init_script):
+    assert 'Bracketed IPv6' in init_script
+    assert 'host="${alias#\\[}"' in init_script or 'host="${alias#[}"' in init_script

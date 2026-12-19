@@ -1,5 +1,6 @@
 # Wraps the .config.yml file in the service folder
 import hashlib
+import ipaddress
 import os
 import pdb
 import re
@@ -282,7 +283,8 @@ class ServiceConfig(Config):
       alias: Stored ``host`` or ``host:port`` alias.
 
     Returns:
-      ``scheme://host[:port]`` with default ports omitted.
+      ``scheme://host[:port]`` with default ports omitted. IPv6 hosts are
+      bracketed (``https://[::1]``) so ``urlparse`` can read the port.
     """
     host = self.hostname_from_alias(alias)
     if not host:
@@ -291,6 +293,12 @@ class ServiceConfig(Config):
     port = self.port_from_alias(alias)
     if port is None:
       port = self.port
+
+    try:
+      if ipaddress.ip_address(host).version == 6:
+        host = f"[{host}]"
+    except ValueError:
+      pass
 
     scheme = self.scheme
     origin = f"{scheme}://{host}"

@@ -69,3 +69,37 @@ class TestDockerWorkflowBuilderAliasProxies:
       assert alias_service['environment'][SERVICE_PORT_ENV] == str(port)
       assert alias_service['environment'][SERVICE_ID_ENV] == service_id
       assert alias_service['env_file'] == ['.env']
+      labels = alias_service['labels']
+      assert any(
+        f'routers.{service_id}.rule=' in label and f'`{hostname}`' in label
+        for label in labels
+      )
+      assert any(
+        f'routers.{service_id}.entrypoints={port}' in label for label in labels
+      )
+
+  def test_primary_proxy_gets_templated_traefik_labels(self, tmp_path):
+    service_builder = _service_builder(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='https',
+      port=443,
+      aliases=['alias.example.com'],
+    )
+    workflow_path = tmp_path / 'myservice' / 'mock'
+    workflow_path.mkdir()
+    builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
+    builder.build_all()
+
+    from stoobly_agent.app.cli.scaffold.constants import (
+      SERVICE_HOSTNAME,
+      SERVICE_ID,
+      SERVICE_PORT,
+    )
+
+    labels = builder.services[builder.proxy]['labels']
+    assert any(
+      f'HostSNI(`{SERVICE_HOSTNAME}`)' in label for label in labels
+    )
+    assert any(f'routers.{SERVICE_ID}.' in label for label in labels)
+    assert any(f'entrypoints={SERVICE_PORT}' in label for label in labels)

@@ -40,7 +40,8 @@ class TestDockerServiceBuilder:
 
     assert builder.proxy_base_service is None
 
-  def test_build_proxy_base_http_rule_uses_primary_hostname_env(self, tmp_path):
+  def test_build_proxy_base_only_enables_traefik(self, tmp_path):
+    """Router labels belong on workflow proxy/alias services, not proxy_base."""
     config = _service_config(
       tmp_path,
       hostname='api.example.com',
@@ -53,17 +54,30 @@ class TestDockerServiceBuilder:
 
     proxy = builder.proxy_base_service
     assert proxy is not None
-    assert f"traefik.http.routers.{SERVICE_ID}.entrypoints={SERVICE_PORT}" in proxy['labels']
-    assert _rule_label(proxy['labels']) == (
+    assert proxy['labels'] == ['traefik.enable=true']
+    assert proxy['extends']['service'] == 'context_base'
+
+  def test_traefik_proxy_labels_http_host_rule(self, tmp_path):
+    config = _service_config(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='http',
+      port=80,
+    )
+    builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
+
+    labels = builder.traefik_proxy_labels(SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT)
+
+    assert f"traefik.http.routers.{SERVICE_ID}.entrypoints={SERVICE_PORT}" in labels
+    assert _rule_label(labels) == (
       f"traefik.http.routers.{SERVICE_ID}.rule=Host(`{SERVICE_HOSTNAME}`)"
     )
     assert (
       f"traefik.http.services.{SERVICE_ID}.loadbalancer.server.port={SERVICE_PORT}"
-      in proxy['labels']
+      in labels
     )
-    assert proxy['extends']['service'] == 'context_base'
 
-  def test_build_proxy_base_https_uses_hostsni(self, tmp_path):
+  def test_traefik_proxy_labels_https_hostsni(self, tmp_path):
     config = _service_config(
       tmp_path,
       hostname='api.example.com',
@@ -72,33 +86,29 @@ class TestDockerServiceBuilder:
     )
     builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
 
-    builder.build_proxy_base()
+    labels = builder.traefik_proxy_labels(SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT)
 
-    labels = builder.proxy_base_service['labels']
     assert f"traefik.tcp.routers.{SERVICE_ID}.tls.passthrough=true" in labels
     assert _rule_label(labels) == (
       f"traefik.tcp.routers.{SERVICE_ID}.rule=HostSNI(`{SERVICE_HOSTNAME}`)"
     )
 
-  def test_build_proxy_base_labels_do_not_bake_alias_hostnames(self, tmp_path):
-    """Alias hostnames are separate containers that override SERVICE_* env."""
+  def test_traefik_proxy_labels_bake_concrete_alias_values(self, tmp_path):
     config = _service_config(
       tmp_path,
       hostname='api.example.com',
       scheme='http',
       port=80,
-      aliases=['alias.example.com', 'other.example.com:8080'],
+      aliases=['alias.example.com'],
     )
     builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
 
-    builder.build_proxy_base()
+    labels = builder.traefik_proxy_labels('abc123', 'alias.example.com', 8080)
 
-    rule = _rule_label(builder.proxy_base_service['labels'])
-    assert rule == (
-      f"traefik.http.routers.{SERVICE_ID}.rule=Host(`{SERVICE_HOSTNAME}`)"
+    assert 'traefik.http.routers.abc123.entrypoints=8080' in labels
+    assert _rule_label(labels) == (
+      'traefik.http.routers.abc123.rule=Host(`alias.example.com`)'
     )
-    assert 'alias.example.com' not in rule
-    assert 'other.example.com' not in rule
 
   def test_write_builds_proxy_base_only_for_reverse_proxy(self, tmp_path):
     config = _service_config(
