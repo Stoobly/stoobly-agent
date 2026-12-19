@@ -4,8 +4,7 @@ import pdb
 from typing import List, Union
 
 from ...constants import (
-  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID, SERVICE_ID_ENV,
-  SERVICE_PORT, SERVICE_PORT_ENV,
+  SERVICE_HOSTNAME_ENV, SERVICE_ID_ENV, SERVICE_PORT_ENV,
   WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
   WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
 )
@@ -102,13 +101,15 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
     depends_on = {}
     networks = {}
+    config = self.config
 
     service = {
       'depends_on': depends_on,
       'env_file': ['.env'],
-      # Primary listener: ${SERVICE_*} tokens resolve from workflow .env.
+      # Concrete labels (not ${SERVICE_*}): Compose interpolates from .env only,
+      # and stale proxy_base router labels must not win via extends merge.
       'labels': self.service_builder.traefik_proxy_labels(
-        SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT
+        config.id, config.hostname, config.port
       ),
       'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
       'networks': networks,
@@ -129,12 +130,23 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
   def build_alias_proxies(self):
     """Create one proxy container per alias host/port for reverse mode.
 
-    Each alias service extends ``proxy_base`` and gets concrete Traefik labels
-    and ``SERVICE_*`` env (for the process). Compose interpolates ``${VAR}``
-    from ``.env`` only, so labels must not rely on env overrides.
+    Alias services extend the app ``context_base``/``stoobly_base`` directly
+    (not ``proxy_base``). Extending a stale ``proxy_base`` that still has
+    templated ``HostSNI(${SERVICE_HOSTNAME})`` labels merges those onto the
+    alias container after Compose interpolates them as the primary hostname.
     """
     if not self.service_builder.proxy_base_service:
       return
+
+    proxy_base = self.service_builder.proxy_base_service
+    base_environment = dict(proxy_base.get('environment') or {})
+    base_volumes = list(proxy_base.get('volumes') or [])
+    extends = {
+      'file': os.path.relpath(
+        self.service_builder.app_builder.compose_file_path, self.dir_path
+      ),
+      'service': self.service_builder.extends_service,
+    }
 
     self._proxy_alias_names = []
     for hostname, port, service_id in self.config.alias_proxy_targets():
@@ -146,21 +158,26 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
       depends_on = {}
       networks = {self.egress_network_name: {}}
+      environment = {
+        **base_environment,
+        SERVICE_HOSTNAME_ENV: hostname,
+        SERVICE_PORT_ENV: str(port),
+        SERVICE_ID_ENV: service_id,
+      }
       service = {
         'depends_on': depends_on,
         'env_file': ['.env'],
-        'environment': {
-          SERVICE_HOSTNAME_ENV: hostname,
-          SERVICE_PORT_ENV: str(port),
-          SERVICE_ID_ENV: service_id,
-        },
+        'environment': environment,
+        'extends': extends,
         'labels': self.service_builder.traefik_proxy_labels(
           service_id, hostname, port
         ),
-        'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
         'networks': networks,
         'profiles': self.profiles,
+        'working_dir': self.service_builder.working_dir,
       }
+      if base_volumes:
+        service['volumes'] = list(base_volumes)
 
       if self.init in self.services:
         depends_on[self.init] = {

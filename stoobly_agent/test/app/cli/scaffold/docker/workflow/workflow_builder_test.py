@@ -69,6 +69,8 @@ class TestDockerWorkflowBuilderAliasProxies:
       assert alias_service['environment'][SERVICE_PORT_ENV] == str(port)
       assert alias_service['environment'][SERVICE_ID_ENV] == service_id
       assert alias_service['env_file'] == ['.env']
+      # Must not extend proxy_base (stale templated HostSNI would merge in).
+      assert alias_service['extends']['service'] == 'context_base'
       labels = alias_service['labels']
       assert any(
         f'routers.{service_id}.rule=' in label and f'`{hostname}`' in label
@@ -77,8 +79,39 @@ class TestDockerWorkflowBuilderAliasProxies:
       assert any(
         f'routers.{service_id}.entrypoints={port}' in label for label in labels
       )
+      assert not any('www.google.com' in label for label in labels)
+      assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
 
-  def test_primary_proxy_gets_templated_traefik_labels(self, tmp_path):
+  def test_alias_labels_use_alias_hostname_not_primary(self, tmp_path):
+    service_builder = _service_builder(
+      tmp_path,
+      hostname='www.google.com',
+      scheme='https',
+      port=443,
+      aliases=['google.com'],
+    )
+    workflow_path = tmp_path / 'myservice' / 'record'
+    workflow_path.mkdir()
+    builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
+    builder.build_all()
+
+    targets = service_builder.config.alias_proxy_targets()
+    assert len(targets) == 1
+    hostname, port, service_id = targets[0]
+    assert hostname == 'google.com'
+
+    name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
+      service_name='myservice',
+      alias_key=service_id[:12],
+    )
+    labels = builder.services[name]['labels']
+    rule = next(label for label in labels if '.rule=' in label)
+    assert rule == (
+      f'traefik.tcp.routers.{service_id}.rule=HostSNI(`google.com`)'
+    )
+    assert 'www.google.com' not in rule
+
+  def test_primary_proxy_gets_concrete_traefik_labels(self, tmp_path):
     service_builder = _service_builder(
       tmp_path,
       hostname='api.example.com',
@@ -91,15 +124,11 @@ class TestDockerWorkflowBuilderAliasProxies:
     builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
     builder.build_all()
 
-    from stoobly_agent.app.cli.scaffold.constants import (
-      SERVICE_HOSTNAME,
-      SERVICE_ID,
-      SERVICE_PORT,
-    )
-
+    config = service_builder.config
     labels = builder.services[builder.proxy]['labels']
     assert any(
-      f'HostSNI(`{SERVICE_HOSTNAME}`)' in label for label in labels
+      f'HostSNI(`{config.hostname}`)' in label for label in labels
     )
-    assert any(f'routers.{SERVICE_ID}.' in label for label in labels)
-    assert any(f'entrypoints={SERVICE_PORT}' in label for label in labels)
+    assert any(f'routers.{config.id}.' in label for label in labels)
+    assert any(f'entrypoints={config.port}' in label for label in labels)
+    assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
