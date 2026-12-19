@@ -410,6 +410,35 @@ class ServiceConfig(Config):
       seen.add(key)
     return pairs
 
+  def alias_proxy_targets(self) -> List[Tuple[str, int, str]]:
+    """Return ``(hostname, port, service_id)`` for aliases needing their own proxy.
+
+    Skips aliases that match the primary hostname and port. ``service_id`` is a
+    stable md5 hex used for Traefik router naming and compose service keys.
+    """
+    targets = []
+    seen = set()
+    primary_host = (self.hostname or '').lower()
+    primary_port = self.port
+    for alias in self.aliases:
+      host = self.hostname_from_alias(alias)
+      port = self.port_from_alias(alias)
+      if port is None:
+        port = primary_port
+      if not host or port is None:
+        continue
+      if host.lower() == primary_host and port == primary_port:
+        continue
+      key = (host.lower(), port)
+      if key in seen:
+        continue
+      seen.add(key)
+      service_id = hashlib.md5(
+        f"{self.scheme}://{host}:{port}".encode()
+      ).hexdigest()
+      targets.append((host, port, service_id))
+    return targets
+
   def load(self, config = None):
     config = config or self.read()
 

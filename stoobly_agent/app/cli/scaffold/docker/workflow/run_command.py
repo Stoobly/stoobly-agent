@@ -295,6 +295,21 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     )
     matched = [c for c in allowed_containers if c in available_containers]
 
+    # Also log alias proxy containers: {service}.proxy.alias-*
+    if WORKFLOW_CONTAINER_PROXY in (containers or []):
+      proxy_prefix = WORKFLOW_CONTAINER_TEMPLATE.format(
+        container=WORKFLOW_CONTAINER_PROXY,
+        service_name=command.service_name,
+      )
+      alias_prefix = f"{proxy_prefix}.alias-"
+      for compose_name in available_containers:
+        if (
+          isinstance(compose_name, str)
+          and compose_name.startswith(alias_prefix)
+          and compose_name not in matched
+        ):
+          matched.append(compose_name)
+
     for index, container in enumerate(matched):
       container_name = self._container_name(container, namespace or command.workflow_name)
       log_commands.append(f"echo \"=== Logging {container_name}\"")
