@@ -170,7 +170,9 @@ class GatewayBase():
       compose['volumes'] = []
 
     entry_points = {}
-    certificates = []
+    # HTTPS services use TCP routers with TLS passthrough to stoobly, so Traefik
+    # does not terminate TLS. Static tls.certificates are unused and must not
+    # reference missing host files (e.g. aliases without --mkcert).
     traefik_config = {
       'accessLog': {
         'format': 'common',
@@ -191,9 +193,6 @@ class GatewayBase():
           'watch': False
         }
       },
-      'tls': {
-        'certificates': certificates,
-      },
     }
 
     for path in self.service_paths:
@@ -202,18 +201,10 @@ class GatewayBase():
       if not config.hostname and not config.aliases:
         continue
 
-      for _hostname, port, scheme in config.origin_host_port_pairs():
+      for _hostname, port, _scheme in config.origin_host_port_pairs():
         entry_points[str(port)] = {
           'address': f":{port}"
         }
-
-        if scheme == 'https':
-          cert = {
-            'certFile': f"/certs/{_hostname}.crt",
-            'keyFile': f"/certs/{_hostname}.key",
-          }
-          if cert not in certificates:
-            certificates.append(cert)
 
     # Create traefik.yml in .stoobly/tmp
     traefik_template_relative_path = self.workflow_namespace.traefik_config_relative_path(self.app_dir_path)
