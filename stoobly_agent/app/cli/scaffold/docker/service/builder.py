@@ -1,5 +1,7 @@
 import os
 import pdb
+from collections import OrderedDict
+from typing import Dict, List, Tuple
 
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
 
@@ -80,19 +82,42 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
     if self.config.detached:
       self.__with_detached_volumes(volumes)
 
+    port_hostnames = self.__traefik_hostnames_by_port()
     if self.config.tls:
-      labels.append(f"traefik.tcp.routers.{service_id}.entrypoints={SERVICE_PORT}")
       labels.append(
-        f"traefik.tcp.routers.{service_id}.rule={self.__traefik_host_rule(sni=True)}"
+        f"traefik.tcp.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}"
       )
-      labels.append(f"traefik.tcp.routers.{service_id}.tls.passthrough=true")
-      labels.append(f"traefik.tcp.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
+      for public_port, (include_primary, hosts) in port_hostnames.items():
+        router_name, entrypoint = self.__traefik_router_for_port(public_port)
+        labels.append(
+          f"traefik.tcp.routers.{router_name}.entrypoints={entrypoint}"
+        )
+        labels.append(
+          f"traefik.tcp.routers.{router_name}.rule="
+          f"{self.__traefik_host_rule(hosts, include_primary=include_primary, sni=True)}"
+        )
+        labels.append(
+          f"traefik.tcp.routers.{router_name}.tls.passthrough=true"
+        )
+        labels.append(
+          f"traefik.tcp.routers.{router_name}.service={service_id}"
+        )
     else:
-      labels.append(f"traefik.http.routers.{service_id}.entrypoints={SERVICE_PORT}")
       labels.append(
-        f"traefik.http.routers.{service_id}.rule={self.__traefik_host_rule(sni=False)}"
+        f"traefik.http.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}"
       )
-      labels.append(f"traefik.http.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
+      for public_port, (include_primary, hosts) in port_hostnames.items():
+        router_name, entrypoint = self.__traefik_router_for_port(public_port)
+        labels.append(
+          f"traefik.http.routers.{router_name}.entrypoints={entrypoint}"
+        )
+        labels.append(
+          f"traefik.http.routers.{router_name}.rule="
+          f"{self.__traefik_host_rule(hosts, include_primary=include_primary, sni=False)}"
+        )
+        labels.append(
+          f"traefik.http.routers.{router_name}.service={service_id}"
+        )
 
     base = {
       'environment': environment,
@@ -151,21 +176,73 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
     # Mount docker folder
     volumes.append(f"../:{STOOBLY_HOME_DIR}/{DATA_DIR_NAME}/{SERVICES_NAMESPACE}")
 
-  def __traefik_host_rule(self, sni: bool = False) -> str:
-    """Build Traefik Host or HostSNI rule covering primary and alias hostnames.
+  def __traefik_router_for_port(self, public_port: int) -> Tuple[str, str]:
+    """Return (router_name, entrypoint) for a public listener port.
 
-    Primary stays ``${SERVICE_HOSTNAME}`` so updates to the primary hostname
-    still apply without rebuilding compose. Alias hostnames are baked from
-    ServiceConfig at scaffold build time. Aliases inherit the primary scheme;
-    different-port Traefik routers remain deferred.
+    The primary service port keeps ``${SERVICE_ID}`` / ``${SERVICE_PORT}`` so
+    primary hostname/port updates still apply without rebuilding compose.
+    Alias-only ports bake the numeric port into the router name and entrypoint.
     """
-    matcher = 'HostSNI' if sni else 'Host'
-    parts = [f"{matcher}(`{SERVICE_HOSTNAME}`)"]
-    primary = (self.config.hostname or '').lower()
+    primary_port = self.config.port
+    if public_port == primary_port:
+      return SERVICE_ID, SERVICE_PORT
+    return f"{SERVICE_ID}-{public_port}", str(public_port)
+
+  def __traefik_hostnames_by_port(self) -> Dict[int, Tuple[bool, List[str]]]:
+    """Group Traefik hostnames by public listener port.
+
+    Returns:
+      Ordered mapping of port → ``(include_primary, alias_hostnames)``.
+      ``include_primary`` means the rule should use ``${SERVICE_HOSTNAME}``.
+      Alias hostnames are baked from ServiceConfig. Port order is primary first,
+      then alias ports in alias order.
+    """
+    primary_port = self.config.port
+    primary_host = (self.config.hostname or '').lower()
+    by_port: Dict[int, Tuple[bool, List[str]]] = OrderedDict()
+    by_port[primary_port] = (True, [])
+
     for alias in self.config.aliases:
       hostname = self.config.hostname_from_alias(alias)
-      if not hostname or hostname.lower() == primary:
+      if not hostname:
         continue
+
+      port = self.config.port_from_alias(alias)
+      if port is None:
+        port = primary_port
+
+      # Same host+port as primary is already covered by ${SERVICE_HOSTNAME}.
+      if hostname.lower() == primary_host and port == primary_port:
+        continue
+
+      if port not in by_port:
+        by_port[port] = (False, [])
+
+      include_primary, hosts = by_port[port]
+      if hostname not in hosts:
+        hosts.append(hostname)
+      by_port[port] = (include_primary, hosts)
+
+    return by_port
+
+  def __traefik_host_rule(
+    self,
+    hosts: List[str],
+    include_primary: bool = False,
+    sni: bool = False,
+  ) -> str:
+    """Build Traefik Host or HostSNI rule for one public-port router.
+
+    Args:
+      hosts: Baked alias hostnames for this router.
+      include_primary: When True, include ``${SERVICE_HOSTNAME}``.
+      sni: Use HostSNI (HTTPS/TCP) instead of Host (HTTP).
+    """
+    matcher = 'HostSNI' if sni else 'Host'
+    parts = []
+    if include_primary:
+      parts.append(f"{matcher}(`{SERVICE_HOSTNAME}`)")
+    for hostname in hosts:
       parts.append(f"{matcher}(`{hostname}`)")
     return ' || '.join(parts)
 
