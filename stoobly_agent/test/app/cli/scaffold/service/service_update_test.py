@@ -413,14 +413,14 @@ class TestScaffoldServiceUpdate:
         @classmethod
         def initial_aliases(cls):
             return [
-                'https://alias-a.example.com',
-                'http://alias-b.local:8080',
+                'alias-a.example.com',
+                'alias-b.local:8080',
             ]
 
         @pytest.fixture(scope='class')
         @classmethod
         def replaced_aliases(cls):
-            return ['https://alias-c.example.com']
+            return ['alias-c.example.com']
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
@@ -505,11 +505,11 @@ class TestScaffoldServiceUpdate:
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
-                '--alias', 'https://bad.example.com/path',
+                '--alias', 'https://bad.example.com',
                 service_name,
             ])
             assert result.exit_code == 1
-            assert 'Path is not allowed' in result.output
+            assert 'not a URL origin' in result.output
 
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             assert service_config.aliases == before
@@ -517,19 +517,23 @@ class TestScaffoldServiceUpdate:
         def test_alias_equal_to_primary_fails(
             self, runner: CliRunner, app_dir_path: str, service_name: str
         ):
+            from stoobly_agent.app.cli.validators.scaffold import format_primary_host_port
+
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             before = service_config.aliases
-            primary = service_config.url
-            assert primary
+            primary_host = format_primary_host_port(
+              service_config.hostname, service_config.port, service_config.scheme
+            )
+            assert primary_host
 
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
-                '--alias', primary,
+                '--alias', primary_host,
                 service_name,
             ])
             assert result.exit_code == 1
-            assert 'matches the primary service origin' in result.output
+            assert 'matches the primary service host' in result.output
 
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             assert service_config.aliases == before

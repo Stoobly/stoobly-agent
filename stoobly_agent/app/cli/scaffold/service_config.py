@@ -90,7 +90,7 @@ class ServiceConfig(Config):
 
   @property
   def aliases(self) -> list:
-    """Ordered alternative URL origins for this service."""
+    """Ordered alternative hosts (``host[:port]``) for this service."""
     return list(self.__aliases or [])
 
   @aliases.setter
@@ -275,18 +275,44 @@ class ServiceConfig(Config):
 
     return f"{_url}:{self.port}"
 
+  def origin_for_alias(self, alias: str) -> str:
+    """Build a full URL origin for an alias using the primary scheme.
+
+    Args:
+      alias: Stored ``host`` or ``host:port`` alias.
+
+    Returns:
+      ``scheme://host[:port]`` with default ports omitted.
+    """
+    host = self.hostname_from_alias(alias)
+    if not host:
+      return ''
+
+    port = self.port_from_alias(alias)
+    if port is None:
+      port = self.port
+
+    scheme = self.scheme
+    origin = f"{scheme}://{host}"
+    if scheme == 'http' and port == 80:
+      return origin
+    if scheme == 'https' and port == 443:
+      return origin
+    return f"{origin}:{port}"
+
   @property
   def origins(self) -> List[str]:
-    """Primary URL plus aliases. Empty primary is omitted; order preserved."""
+    """Primary URL plus alias origins. Empty primary is omitted; order preserved."""
     result = []
     seen = set()
     if self.url:
       result.append(self.url)
       seen.add(self.url)
     for alias in self.aliases:
-      if alias and alias not in seen:
-        result.append(alias)
-        seen.add(alias)
+      origin = self.origin_for_alias(alias)
+      if origin and origin not in seen:
+        result.append(origin)
+        seen.add(origin)
     return result
 
   @property
@@ -298,11 +324,25 @@ class ServiceConfig(Config):
       result.append(self.hostname)
       seen.add(self.hostname.lower())
     for alias in self.aliases:
-      host = self.hostname_from_origin(alias)
+      host = self.hostname_from_alias(alias)
       if host and host.lower() not in seen:
         result.append(host)
         seen.add(host.lower())
     return result
+
+  @staticmethod
+  def hostname_from_alias(alias: str) -> str:
+    """Return the hostname from a ``host[:port]`` alias, or empty string."""
+    if not alias:
+      return ''
+    return urlparse(f'//{alias}').hostname or ''
+
+  @staticmethod
+  def port_from_alias(alias: str) -> Optional[int]:
+    """Return the explicit port from a ``host[:port]`` alias, or None."""
+    if not alias:
+      return None
+    return urlparse(f'//{alias}').port
 
   @staticmethod
   def hostname_from_origin(origin: str) -> str:
@@ -334,19 +374,17 @@ class ServiceConfig(Config):
     return None
 
   def https_hostnames(self) -> List[str]:
-    """Hostnames that should have TLS certs (primary and HTTPS aliases)."""
+    """Hostnames that should have TLS certs (primary and aliases when HTTPS)."""
     result = []
     seen = set()
     if self.hostname and self.scheme == 'https':
       result.append(self.hostname)
       seen.add(self.hostname.lower())
-    for alias in self.aliases:
-      if self.scheme_from_origin(alias) != 'https':
-        continue
-      host = self.hostname_from_origin(alias)
-      if host and host.lower() not in seen:
-        result.append(host)
-        seen.add(host.lower())
+      for alias in self.aliases:
+        host = self.hostname_from_alias(alias)
+        if host and host.lower() not in seen:
+          result.append(host)
+          seen.add(host.lower())
     return result
 
   def origin_host_port_pairs(self) -> List[Tuple[str, int, str]]:
@@ -358,9 +396,11 @@ class ServiceConfig(Config):
       pairs.append((self.hostname, self.port, self.scheme))
       seen.add(key)
     for alias in self.aliases:
-      host = self.hostname_from_origin(alias)
-      port = self.port_from_origin(alias)
-      scheme = self.scheme_from_origin(alias)
+      host = self.hostname_from_alias(alias)
+      port = self.port_from_alias(alias)
+      if port is None:
+        port = self.port
+      scheme = self.scheme
       if not host or port is None or not scheme:
         continue
       key = (host.lower(), port, scheme)

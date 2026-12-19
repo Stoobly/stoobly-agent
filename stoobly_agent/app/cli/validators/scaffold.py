@@ -7,59 +7,59 @@ from urllib.parse import urlparse
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_SERVICES_DOCKER
 
 _HOSTNAME_REGEX = re.compile(r'^[a-zA-Z0-9.-]+$')
-_ALLOWED_ORIGIN_SCHEMES = frozenset({'http', 'https'})
 
 
-def normalize_url_origin(url: str) -> str:
-  """Normalize a URL origin to ``scheme://host[:port]``.
+def normalize_alias_host(value: str) -> str:
+  """Normalize an ``--alias`` value to ``host`` or ``host:port``.
 
-  Lowercases scheme and host, brackets IPv6 hosts when a port is present, and
-  omits default ports (``http`` → 80, ``https`` → 443). Aligns with
-  ``request_origin_from_url`` plus ServiceConfig.url default-port omission.
+  Lowercases the hostname, brackets IPv6 hosts when a port is present, and
+  keeps an explicit port when provided. Scheme is not accepted; aliases inherit
+  the primary service scheme.
 
   Args:
-    url: Candidate origin string.
+    value: Candidate host or host:port string.
 
   Returns:
-    Normalized origin string.
+    Normalized ``host`` or ``host:port``.
 
   Raises:
-    ValueError: If ``url`` is not a valid http(s) origin.
+    ValueError: If ``value`` is not a valid host[:port].
   """
-  if not url or not str(url).strip():
-    raise ValueError('alias must be a URL origin (scheme://host[:port])')
+  if not value or not str(value).strip():
+    raise ValueError('alias must be host[:port]')
 
-  parsed = urlparse(str(url).strip())
-  scheme = (parsed.scheme or '').lower()
-  if scheme not in _ALLOWED_ORIGIN_SCHEMES:
+  raw = str(value).strip()
+  if '://' in raw:
     raise ValueError(
-      f"alias '{url}' is invalid. Expected scheme http or https."
+      f"alias '{value}' is invalid. Expected host[:port], not a URL origin."
     )
 
-  if parsed.username is not None or parsed.password is not None:
+  if '/' in raw:
     raise ValueError(
-      f"alias '{url}' is invalid. Userinfo is not allowed in an origin."
+      f"alias '{value}' is invalid. Path is not allowed."
     )
 
-  if parsed.path not in ('',):
+  if '?' in raw:
     raise ValueError(
-      f"alias '{url}' is invalid. Path is not allowed in an origin."
+      f"alias '{value}' is invalid. Query is not allowed."
     )
 
-  if parsed.query:
+  if '#' in raw:
     raise ValueError(
-      f"alias '{url}' is invalid. Query is not allowed in an origin."
+      f"alias '{value}' is invalid. Fragment is not allowed."
     )
 
-  if parsed.fragment:
+  if '@' in raw:
     raise ValueError(
-      f"alias '{url}' is invalid. Fragment is not allowed in an origin."
+      f"alias '{value}' is invalid. Userinfo is not allowed."
     )
 
+  # urlparse needs a netloc; treat the value as //host[:port].
+  parsed = urlparse(f'//{raw}')
   host = parsed.hostname
   if not host:
     raise ValueError(
-      f"alias '{url}' is invalid. Hostname is required."
+      f"alias '{value}' is invalid. Hostname is required."
     )
 
   try:
@@ -68,27 +68,52 @@ def normalize_url_origin(url: str) -> str:
   except ValueError:
     is_ipv6 = False
     if not _HOSTNAME_REGEX.search(host):
-      raise ValueError(f"alias '{url}' is invalid. Hostname is invalid.")
+      raise ValueError(f"alias '{value}' is invalid. Hostname is invalid.")
 
   port = parsed.port
   if port is not None and (port < 1 or port > 65535):
-    raise ValueError(f"alias '{url}' is invalid. Port is out of range.")
+    raise ValueError(f"alias '{value}' is invalid. Port is out of range.")
 
-  # Omit default ports so https://host:443 matches https://host.
-  if port is not None:
-    if scheme == 'http' and port == 80:
-      port = None
-    elif scheme == 'https' and port == 443:
-      port = None
-
-  # Bracket IPv6 literals when constructing origins (matches request_origin_from_url).
+  host = host.lower()
   if is_ipv6:
     host = f"[{host}]"
 
-  origin = f"{scheme}://{host}"
   if port is not None:
-    origin = f"{origin}:{port}"
-  return origin
+    return f"{host}:{port}"
+  return host
+
+
+def format_primary_host_port(hostname: str, port: Optional[int], scheme: str) -> str:
+  """Format the primary service as ``host`` or ``host:port`` for alias compare.
+
+  Omits default ports (``http`` → 80, ``https`` → 443) so they match aliases
+  that omit the port.
+
+  Args:
+    hostname: Primary hostname.
+    port: Primary port, or None to use the scheme default.
+    scheme: Primary scheme (``http`` or ``https``).
+
+  Returns:
+    Normalized ``host`` or ``host:port``.
+  """
+  scheme = (scheme or 'https').lower()
+  if port is None:
+    port = 443 if scheme == 'https' else 80
+
+  try:
+    ip_obj = ipaddress.ip_address(hostname)
+    is_ipv6 = ip_obj.version == 6
+  except ValueError:
+    is_ipv6 = False
+
+  host = hostname.lower()
+  if is_ipv6:
+    host = f"[{host}]"
+
+  if (scheme == 'http' and port == 80) or (scheme == 'https' and port == 443):
+    return host
+  return f"{host}:{port}"
 
 
 def validate_alias(
@@ -96,7 +121,7 @@ def validate_alias(
   param,
   aliases: Optional[Union[str, Sequence[str]]],
 ) -> Optional[Union[str, Tuple[str, ...]]]:
-  """Click callback for repeatable ``--alias`` URL origins.
+  """Click callback for repeatable ``--alias`` host[:port] values.
 
   Validates and normalizes each value. Rejects duplicates after normalization.
   Empty / omitted values are returned unchanged so update can leave aliases alone.
@@ -122,20 +147,20 @@ def validate_alias(
   seen = set()
   for value in values:
     try:
-      origin = normalize_url_origin(value)
+      host = normalize_alias_host(value)
     except ValueError as exc:
       print(f"Error: {exc}", file=sys.stderr)
       sys.exit(1)
 
-    if origin in seen:
+    if host in seen:
       print(
-        f"Error: duplicate alias '{origin}' after normalization.",
+        f"Error: duplicate alias '{host}' after normalization.",
         file=sys.stderr,
       )
       sys.exit(1)
 
-    seen.add(origin)
-    normalized.append(origin)
+    seen.add(host)
+    normalized.append(host)
 
   if isinstance(aliases, (list, tuple)):
     return tuple(normalized)

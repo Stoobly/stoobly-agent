@@ -320,8 +320,8 @@ class TestScaffoldServiceCreate:
         @classmethod
         def aliases(cls):
             return [
-                'https://api.staging.example.com',
-                'http://api.local:8080',
+                'api.staging.example.com',
+                'api.local:8080',
             ]
 
         @pytest.fixture(scope='class', autouse=True)
@@ -347,7 +347,7 @@ class TestScaffoldServiceCreate:
             assert result.exit_code == 0
             help_text = ' '.join(result.output.split())
             assert '--alias' in help_text
-            assert 'scheme://host[:port]' in help_text
+            assert 'host[:port]' in help_text
             assert 'May be specified multiple times.' in help_text
             assert 'primary' in help_text.lower()
 
@@ -378,8 +378,8 @@ class TestScaffoldServiceCreate:
             assert service_config.aliases == list(aliases)
             assert service_config.origins == [
                 'https://api.example.com',
-                aliases[0],
-                aliases[1],
+                'https://api.staging.example.com',
+                'https://api.local:8080',
             ]
 
             with open(os.path.join(service.dir_path, '.config.yml'), 'r') as fp:
@@ -413,7 +413,7 @@ class TestScaffoldServiceCreate:
 
         def test_single_alias_is_persisted(self, runner: CliRunner, app_dir_path: str, hostname: str):
             service_name = 'single-alias-service'
-            alias = 'https://api.staging.example.com'
+            alias = 'api.staging.example.com'
             result = runner.invoke(scaffold, [
                 'service', 'create',
                 '--apply',
@@ -432,7 +432,7 @@ class TestScaffoldServiceCreate:
             result = runner.invoke(scaffold, [
                 'service', 'create',
                 '--app-dir-path', app_dir_path,
-                '--alias', 'https://api.staging.example.com',
+                '--alias', 'api.staging.example.com',
                 'alias-no-hostname',
             ])
             assert result.exit_code == 1
@@ -444,22 +444,22 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', 'api.example.com',
                 '--scheme', 'https',
-                '--alias', 'https://api.example.com:443',
+                '--alias', 'api.example.com',
                 'alias-equals-primary',
             ])
             assert result.exit_code == 1
-            assert 'matches the primary service origin' in result.output
+            assert 'matches the primary service host' in result.output
 
-        def test_invalid_alias_path_fails(self, runner: CliRunner, app_dir_path: str):
+        def test_invalid_alias_url_fails(self, runner: CliRunner, app_dir_path: str):
             result = runner.invoke(scaffold, [
                 'service', 'create',
                 '--app-dir-path', app_dir_path,
                 '--hostname', 'api.example.com',
-                '--alias', 'https://api.example.com/path',
-                'alias-with-path',
+                '--alias', 'https://api.example.com',
+                'alias-with-scheme',
             ])
             assert result.exit_code == 1
-            assert 'Path is not allowed' in result.output
+            assert 'not a URL origin' in result.output
 
         def test_apply_without_alias_preserves_existing_aliases(
             self, runner: CliRunner, app_dir_path: str, service_name: str, hostname: str, aliases

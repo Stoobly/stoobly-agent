@@ -1,7 +1,8 @@
 import pytest
 
 from stoobly_agent.app.cli.validators.scaffold import (
-    normalize_url_origin,
+    format_primary_host_port,
+    normalize_alias_host,
     validate_alias,
     validate_app_name,
     validate_env_pair,
@@ -118,29 +119,41 @@ class TestValidateEnvPair:
         assert exc_info.value.code == 1
 
 
-class TestNormalizeUrlOrigin:
+class TestNormalizeAliasHost:
 
-    def test_normalizes_default_https_port(self):
-        assert normalize_url_origin('https://API.Example.com:443') == 'https://api.example.com'
+    def test_lowercases_hostname(self):
+        assert normalize_alias_host('API.Example.com') == 'api.example.com'
 
-    def test_keeps_non_default_port(self):
-        assert normalize_url_origin('http://api.local:8080') == 'http://api.local:8080'
+    def test_keeps_explicit_port(self):
+        assert normalize_alias_host('api.local:8080') == 'api.local:8080'
 
-    def test_brackets_ipv6(self):
-        assert normalize_url_origin('https://[::1]:8443') == 'https://[::1]:8443'
+    def test_brackets_ipv6_with_port(self):
+        assert normalize_alias_host('[::1]:8443') == '[::1]:8443'
+
+    def test_omits_port_when_absent(self):
+        assert normalize_alias_host('api.example.com') == 'api.example.com'
 
     @pytest.mark.parametrize('bad', [
         '',
-        'api.example.com',
-        'ftp://x.com',
-        'https://x.com/path',
-        'https://x.com?q=1',
-        'https://x.com#frag',
-        'https://user:pass@x.com',
+        'https://x.com',
+        'http://x.com:80',
+        'x.com/path',
+        'x.com?q=1',
+        'x.com#frag',
+        'user:pass@x.com',
     ])
-    def test_rejects_invalid_origins(self, bad):
+    def test_rejects_invalid_hosts(self, bad):
         with pytest.raises(ValueError):
-            normalize_url_origin(bad)
+            normalize_alias_host(bad)
+
+
+class TestFormatPrimaryHostPort:
+
+    def test_omits_default_https_port(self):
+        assert format_primary_host_port('API.Example.com', 443, 'https') == 'api.example.com'
+
+    def test_keeps_non_default_port(self):
+        assert format_primary_host_port('api.local', 8080, 'http') == 'api.local:8080'
 
 
 class TestValidateAlias:
@@ -153,32 +166,27 @@ class TestValidateAlias:
         result = validate_alias(
             None,
             None,
-            ('https://A.Example.com:443', 'http://b.local:8080'),
+            ('A.Example.com', 'b.local:8080'),
         )
-        assert result == ('https://a.example.com', 'http://b.local:8080')
+        assert result == ('a.example.com', 'b.local:8080')
 
     def test_rejects_duplicate_after_normalize(self):
         with pytest.raises(SystemExit) as exc_info:
             validate_alias(
                 None,
                 None,
-                ('https://a.example.com', 'https://a.example.com:443'),
+                ('a.example.com', 'A.Example.com'),
             )
         assert exc_info.value.code == 1
 
     def test_rejects_path(self):
         with pytest.raises(SystemExit) as exc_info:
-            validate_alias(None, None, ('https://a.example.com/path',))
+            validate_alias(None, None, ('a.example.com/path',))
         assert exc_info.value.code == 1
 
-    def test_rejects_missing_scheme(self):
+    def test_rejects_url_origin(self):
         with pytest.raises(SystemExit) as exc_info:
-            validate_alias(None, None, ('a.example.com',))
-        assert exc_info.value.code == 1
-
-    def test_rejects_bad_scheme(self):
-        with pytest.raises(SystemExit) as exc_info:
-            validate_alias(None, None, ('ftp://a.example.com',))
+            validate_alias(None, None, ('https://a.example.com',))
         assert exc_info.value.code == 1
 
 

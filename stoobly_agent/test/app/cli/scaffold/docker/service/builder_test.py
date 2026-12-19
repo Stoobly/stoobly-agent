@@ -59,16 +59,15 @@ class TestDockerServiceBuilder:
     )
     assert proxy['extends']['service'] == 'context_base'
 
-  def test_build_proxy_base_http_includes_same_scheme_aliases(self, tmp_path):
+  def test_build_proxy_base_http_includes_alias_hostnames(self, tmp_path):
     config = _service_config(
       tmp_path,
       hostname='api.example.com',
       scheme='http',
       port=80,
       aliases=[
-        'http://alias.example.com',
-        'https://secure.example.com',
-        'http://api.example.com',
+        'alias.example.com',
+        'api.example.com',
       ],
     )
     builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
@@ -78,20 +77,18 @@ class TestDockerServiceBuilder:
     rule = _rule_label(builder.proxy_base_service['labels'])
     assert f"Host(`{SERVICE_HOSTNAME}`)" in rule
     assert 'Host(`alias.example.com`)' in rule
-    # Cross-scheme alias is deferred / excluded from this router.
-    assert 'secure.example.com' not in rule
     # Alias equal to primary hostname is skipped.
     assert rule.count('api.example.com') == 0
 
-  def test_build_proxy_base_https_uses_hostsni_for_tls_aliases(self, tmp_path):
+  def test_build_proxy_base_https_uses_hostsni_for_aliases(self, tmp_path):
     config = _service_config(
       tmp_path,
       hostname='api.example.com',
       scheme='https',
       port=443,
       aliases=[
-        'https://alias.example.com',
-        'http://plain.example.com',
+        'alias.example.com',
+        'other.example.com:8443',
       ],
     )
     builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
@@ -103,7 +100,7 @@ class TestDockerServiceBuilder:
     rule = _rule_label(labels)
     assert f"HostSNI(`{SERVICE_HOSTNAME}`)" in rule
     assert 'HostSNI(`alias.example.com`)' in rule
-    assert 'plain.example.com' not in rule
+    assert 'HostSNI(`other.example.com`)' in rule
 
   def test_write_builds_proxy_base_only_for_reverse_proxy(self, tmp_path):
     config = _service_config(
@@ -111,7 +108,7 @@ class TestDockerServiceBuilder:
       hostname='api.example.com',
       scheme='http',
       port=80,
-      aliases=['http://alias.example.com'],
+      aliases=['alias.example.com'],
     )
     config.app_config.proxy_mode = PROXY_MODE_FORWARD
     forward_builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))

@@ -80,7 +80,7 @@ from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
 from .validators.scaffold import (
-  normalize_url_origin,
+  format_primary_host_port,
   validate_alias,
   validate_app_name,
   validate_env_pair,
@@ -278,8 +278,8 @@ def create(**kwargs):
   multiple=True,
   callback=validate_alias,
   help=(
-    'Alternative service origin (scheme://host[:port]). '
-    'Does not replace the primary --scheme/--hostname/--port origin. '
+    'Alternative service host (host[:port]). Inherits the primary scheme. '
+    'Does not replace the primary --hostname/--port. '
     'May be specified multiple times.'
   ),
 )
@@ -409,9 +409,9 @@ def delete(**kwargs):
   multiple=True,
   callback=validate_alias,
   help=(
-    'Alternative service origin (scheme://host[:port]). '
+    'Alternative service host (host[:port]). Inherits the primary scheme. '
     'When provided, replaces the full alias list. '
-    'Does not replace the primary --scheme/--hostname/--port origin. '
+    'Does not replace the primary --hostname/--port. '
     'May be specified multiple times.'
   ),
 )
@@ -1577,7 +1577,7 @@ def __services_filter(app: App, services, workflow_name: str):
   settings.commit()
 
 def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
-  """Require a primary hostname and reject aliases equal to the primary origin.
+  """Require a primary hostname and reject aliases equal to the primary host.
 
   Args:
     kwargs: Click command kwargs (uses ``alias``, ``hostname``, ``scheme``, ``port``).
@@ -1598,29 +1598,20 @@ def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
     )
     sys.exit(1)
 
-  if service_config is not None and service_config.url:
-    primary = service_config.url
+  if service_config is not None:
+    scheme = service_config.scheme
+    port = service_config.port
+    hostname = service_config.hostname or hostname
   else:
     scheme = kwargs.get('scheme') or 'https'
     port = kwargs.get('port')
-    if port is None:
-      port = 443 if scheme == 'https' else 80
-    primary = f"{scheme}://{hostname}"
-    if not (
-      (scheme == 'http' and port == 80) or
-      (scheme == 'https' and port == 443)
-    ):
-      primary = f"{primary}:{port}"
 
-  try:
-    primary_normalized = normalize_url_origin(primary)
-  except ValueError:
-    primary_normalized = primary
+  primary_host = format_primary_host_port(hostname, port, scheme)
 
   for alias in aliases:
-    if alias == primary_normalized:
+    if alias == primary_host:
       print(
-        f"Error: alias '{alias}' matches the primary service origin.",
+        f"Error: alias '{alias}' matches the primary service host.",
         file=sys.stderr,
       )
       sys.exit(1)

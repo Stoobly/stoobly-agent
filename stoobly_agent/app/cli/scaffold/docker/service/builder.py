@@ -152,23 +152,18 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
     volumes.append(f"../:{STOOBLY_HOME_DIR}/{DATA_DIR_NAME}/{SERVICES_NAMESPACE}")
 
   def __traefik_host_rule(self, sni: bool = False) -> str:
-    """Build Traefik Host or HostSNI rule covering primary and same-scheme aliases.
+    """Build Traefik Host or HostSNI rule covering primary and alias hostnames.
 
     Primary stays ``${SERVICE_HOSTNAME}`` so updates to the primary hostname
     still apply without rebuilding compose. Alias hostnames are baked from
-    ServiceConfig at scaffold build time. Only aliases whose scheme matches
-    this router (HTTPS → HostSNI, HTTP → Host) are included; cross-scheme or
-    different-port Traefik routers are deferred.
+    ServiceConfig at scaffold build time. Aliases inherit the primary scheme;
+    different-port Traefik routers remain deferred.
     """
     matcher = 'HostSNI' if sni else 'Host'
     parts = [f"{matcher}(`{SERVICE_HOSTNAME}`)"]
     primary = (self.config.hostname or '').lower()
-    want_https = sni
     for alias in self.config.aliases:
-      is_https = self.config.scheme_from_origin(alias) == 'https'
-      if is_https != want_https:
-        continue
-      hostname = self.config.hostname_from_origin(alias)
+      hostname = self.config.hostname_from_alias(alias)
       if not hostname or hostname.lower() == primary:
         continue
       parts.append(f"{matcher}(`{hostname}`)")
