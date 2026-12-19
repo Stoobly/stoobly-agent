@@ -244,6 +244,51 @@ class TestScaffoldAppCreateEnv:
     assert env_vars['APP_NAME'] == 'custom-name'
     assert Env(command.workflow_dotenv_path).read()['FOO'] == 'bar'
 
+  def test_write_env_serializes_aliases_as_comma_separated(
+    self, runner: CliRunner, tmp_path
+  ):
+    """SERVICE_ALIASES must be bash-sourcable for workflow .init mkcert."""
+    app_dir_path = tmp_path / 'app'
+    app_dir_path.mkdir()
+    _prepare_app_dir(app_dir_path)
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--runtime', 'docker',
+      '--proxy-mode', 'reverse',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0
+
+    result = runner.invoke(scaffold, [
+      'service', 'create',
+      '--apply',
+      '--app-dir-path', str(app_dir_path),
+      '--hostname', 'www.google.com',
+      '--scheme', 'https',
+      '--port', '443',
+      '--alias', 'google.com',
+      '--alias', 'google.com:8443',
+      '--quiet',
+      'my-service',
+    ])
+    assert result.exit_code == 0, result.output
+
+    command = WorkflowRunCommand(
+      App(str(app_dir_path)), service_name='my-service', workflow_name='record'
+    )
+    env_vars = command.write_env()
+
+    assert env_vars['SERVICE_ALIASES'] == 'google.com,google.com:8443'
+    assert isinstance(env_vars['SERVICE_ALIASES'], str)
+    assert Env(command.workflow_dotenv_path).read()['SERVICE_ALIASES'] == (
+      'google.com,google.com:8443'
+    )
+
 
 class TestScaffoldAppCreateContextDirPaths:
   def test_writes_scaffold_app_dir_path_to_context_config(self, runner: CliRunner, tmp_path):

@@ -1,14 +1,18 @@
+import json
 import os
+import pathlib
 import shutil
 import tempfile
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.constants import (
     OPENAPI_SPECIFICATION_FILE_NAME,
+    SERVICE_ALIASES_ENV,
     WORKFLOW_DEVELOP_TYPE,
     WORKFLOW_MOCK_TYPE,
     WORKFLOW_RECORD_TYPE,
@@ -16,8 +20,27 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.cli.scaffold.service import Service
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
+from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
 from stoobly_agent.test.test_helper import reset
+
+
+def _read_scaffold_yml(app_dir_path: str) -> dict:
+    path = pathlib.Path(app_dir_path) / DATA_DIR_NAME / 'scaffold.yml'
+    with open(path, 'r') as fp:
+        return yaml.safe_load(fp)
+
+
+def _service_create_options(scaffold_data: dict, service_name: str) -> dict:
+    for step in scaffold_data.get('commands') or []:
+        if (
+            step.get('resource') == 'service'
+            and step.get('action') == 'create'
+            and (step.get('options') or {}).get('service_name') == service_name
+        ):
+            return step.get('options') or {}
+    raise AssertionError(f'No service create step for {service_name}')
+
 
 
 class TestScaffoldServiceCreate:
@@ -280,6 +303,180 @@ class TestScaffoldServiceCreate:
             service = Service(service_name, app)
             for workflow in [WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE]:
                 assert os.path.exists(service.workflow_dir_path(workflow))
+
+    class TestCreateWithAlias:
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            return 'alias-service'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def hostname(cls):
+            return 'api.example.com'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def aliases(cls):
+            return [
+                'api.staging.example.com',
+                'api.local:8080',
+            ]
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def create_service(
+            cls, runner: CliRunner, app_dir_path: str, service_name: str, hostname: str, aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--alias', aliases[0],
+                '--alias', aliases[1],
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+        def test_help_describes_alias(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'create', '--help'])
+            assert result.exit_code == 0
+            help_text = ' '.join(result.output.split())
+            assert '--alias' in help_text
+            assert 'host[:port]' in help_text
+            assert 'May be specified multiple times.' in help_text
+            assert 'primary' in help_text.lower()
+
+        def test_declare_only_persists_aliases_in_scaffold_yml(
+            self, runner: CliRunner, app_dir_path: str, hostname: str, aliases
+        ):
+            declare_name = 'alias-service-declare'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--alias', aliases[0],
+                '--alias', aliases[1],
+                declare_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            options = _service_create_options(_read_scaffold_yml(app_dir_path), declare_name)
+            assert options.get('alias') == list(aliases)
+
+        def test_apply_persists_aliases_in_config(
+            self, app_dir_path: str, service_name: str, aliases
+        ):
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.aliases == list(aliases)
+            assert service_config.origins == [
+                'https://api.example.com',
+                'https://api.staging.example.com',
+                'https://api.local:8080',
+            ]
+
+            with open(os.path.join(service.dir_path, '.config.yml'), 'r') as fp:
+                raw = yaml.safe_load(fp)
+            assert raw[SERVICE_ALIASES_ENV] == list(aliases)
+
+        def test_list_and_show_json_include_aliases(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, aliases
+        ):
+            list_result = runner.invoke(scaffold, [
+                'service', 'list',
+                '--app-dir-path', app_dir_path,
+                '--service', service_name,
+                '--format', 'json',
+            ])
+            assert list_result.exit_code == 0, list_result.output
+            listed = json.loads(list_result.output)
+            assert len(listed) == 1
+            # json_print stringifies non-null values (including lists).
+            assert listed[0]['aliases'] == str(list(aliases))
+
+            show_result = runner.invoke(scaffold, [
+                'service', 'show',
+                '--app-dir-path', app_dir_path,
+                '--format', 'json',
+                service_name,
+            ])
+            assert show_result.exit_code == 0, show_result.output
+            shown = json.loads(show_result.output)
+            assert shown[0]['aliases'] == str(list(aliases))
+
+        def test_single_alias_is_persisted(self, runner: CliRunner, app_dir_path: str, hostname: str):
+            service_name = 'single-alias-service'
+            alias = 'api.staging.example.com'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--alias', alias,
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == [alias]
+
+        def test_alias_without_hostname_fails(self, runner: CliRunner, app_dir_path: str):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--alias', 'api.staging.example.com',
+                'alias-no-hostname',
+            ])
+            assert result.exit_code == 1
+            assert '--alias requires a primary --hostname' in result.output
+
+        def test_alias_equal_to_primary_fails(self, runner: CliRunner, app_dir_path: str):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'api.example.com',
+                '--scheme', 'https',
+                '--alias', 'api.example.com',
+                'alias-equals-primary',
+            ])
+            assert result.exit_code == 1
+            assert 'matches the primary service host' in result.output
+
+        def test_invalid_alias_url_fails(self, runner: CliRunner, app_dir_path: str):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'api.example.com',
+                '--alias', 'https://api.example.com',
+                'alias-with-scheme',
+            ])
+            assert result.exit_code == 1
+            assert 'not a URL origin' in result.output
+
+        def test_apply_without_alias_preserves_existing_aliases(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, hostname: str, aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(aliases)
 
     class TestCreateInvalidCases:
 

@@ -79,7 +79,15 @@ from .helpers.print_service import FORMATS, JSON_FORMAT, print_services, print_w
 from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
-from .validators.scaffold import validate_app_name, validate_env_pair, validate_hostname, validate_namespace, validate_service_name
+from .validators.scaffold import (
+  format_primary_host_port,
+  validate_alias,
+  validate_app_name,
+  validate_env_pair,
+  validate_hostname,
+  validate_namespace,
+  validate_service_name,
+)
 
 LOG_ID = 'Scaffold'
 
@@ -265,6 +273,16 @@ def create(**kwargs):
 @service.command(
   help="Scaffold a service",
 )
+@click.option(
+  '--alias',
+  multiple=True,
+  callback=validate_alias,
+  help=(
+    'Alternative service host (host[:port]). Inherits the primary scheme. '
+    'Does not replace the primary --hostname/--port. '
+    'May be specified multiple times.'
+  ),
+)
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option(
   '--context-dir-path',
@@ -288,6 +306,8 @@ def create(**kwargs):
 @click.option('--workflow', multiple=True, type=click.Choice([WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE]), help='Include pre-defined workflows.')
 @click.argument('service_name', callback=validate_service_name)
 def create(**kwargs):
+  __validate_service_aliases(kwargs)
+
   if kwargs.get('apply'):
     app = App(kwargs['app_dir_path'])
     __validate_app(app)
@@ -384,6 +404,17 @@ def delete(**kwargs):
 @service.command(
   help="Update a service config"
 )
+@click.option(
+  '--alias',
+  multiple=True,
+  callback=validate_alias,
+  help=(
+    'Alternative service host (host[:port]). Inherits the primary scheme. '
+    'When provided, replaces the full alias list. '
+    'Does not replace the primary --hostname/--port. '
+    'May be specified multiple times.'
+  ),
+)
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option(
   '--context-dir-path',
@@ -466,6 +497,12 @@ def update(**kwargs):
     service_config = command.service_config
 
     print(f"Successfully renamed service to: {new_service_name}")
+
+  # Apply after rename: rename reloads ServiceConfig from disk and would discard
+  # an earlier in-memory aliases assignment. Omitting --alias leaves aliases unchanged.
+  if kwargs.get('alias'):
+    __validate_service_aliases(kwargs, service_config=service_config)
+    service_config.aliases = kwargs['alias']
 
   service_config.write()
 
@@ -1284,13 +1321,18 @@ def __get_hostnames(app: App, **kwargs):
   )
 
   hostnames = []
+  seen = set()
   for service_name in services:
     service = Service(service_name, app)
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-    if service_config.hostname:
-      hostnames.append(service_config.hostname)
+    for hostname in service_config.hostnames:
+      key = hostname.lower()
+      if key in seen:
+        continue
+      seen.add(key)
+      hostnames.append(hostname)
 
   return hostnames
 
@@ -1474,19 +1516,15 @@ def __services_mkcert(app: App, services):
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-
-    if service_config.scheme != 'https':
-      continue
-
-    hostname = service_config.hostname
-
-    if not hostname:
+    https_hostnames = service_config.https_hostnames()
+    if not https_hostnames:
       continue
 
     ca = CertificateAuthority(app.ca_certs_dir_path)
-    if not ca.signed(hostname, app.certs_dir_path):
-      Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
-      ca.sign(hostname, app.certs_dir_path)
+    for hostname in https_hostnames:
+      if not ca.signed(hostname, app.certs_dir_path):
+        Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
+        ca.sign(hostname, app.certs_dir_path)
 
 def __services_rewrite(app: App, services, workflow_name: str):
   for service_name in services:
@@ -1527,18 +1565,56 @@ def __services_filter(app: App, services, workflow_name: str):
     filter_mode = workflow_template_to_filter_mode(workflow_template)
 
     service_config = ServiceConfig(service.dir_path)
-    if not service_config.url:
-      continue
-
-    new_rule = build_include_filter_rule_for_service_url(
-      service_url=service_config.url,
-      filter_mode=filter_mode,
-      methods=HTTP_METHODS,
-    )
-    upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
+    for origin in service_config.origins:
+      new_rule = build_include_filter_rule_for_service_url(
+        service_url=origin,
+        filter_mode=filter_mode,
+        methods=HTTP_METHODS,
+      )
+      upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
 
   settings.proxy.filter.set_filter_rules(project_id, filter_rules)
   settings.commit()
+
+def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
+  """Require a primary hostname and reject aliases equal to the primary host.
+
+  Args:
+    kwargs: Click command kwargs (uses ``alias``, ``hostname``, ``scheme``, ``port``).
+    service_config: When updating, the service config after primary field mutations.
+  """
+  aliases = kwargs.get('alias') or ()
+  if not aliases:
+    return
+
+  hostname = kwargs.get('hostname')
+  if not hostname and service_config is not None:
+    hostname = service_config.hostname
+
+  if not hostname:
+    print(
+      "Error: --alias requires a primary --hostname.",
+      file=sys.stderr,
+    )
+    sys.exit(1)
+
+  if service_config is not None:
+    scheme = service_config.scheme
+    port = service_config.port
+    hostname = service_config.hostname or hostname
+  else:
+    scheme = kwargs.get('scheme') or 'https'
+    port = kwargs.get('port')
+
+  primary_host = format_primary_host_port(hostname, port, scheme)
+
+  for alias in aliases:
+    if alias == primary_host:
+      print(
+        f"Error: alias '{alias}' matches the primary service host.",
+        file=sys.stderr,
+      )
+      sys.exit(1)
 
 def __validate_service_dir(service_dir_path):
   if not os.path.exists(service_dir_path):

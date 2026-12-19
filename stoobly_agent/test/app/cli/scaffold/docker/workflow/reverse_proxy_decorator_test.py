@@ -1,30 +1,104 @@
+import os
 from unittest.mock import MagicMock
 
-from stoobly_agent.app.cli.scaffold.docker.workflow.reverse_proxy_decorator import ReverseProxyDecorator
+from stoobly_agent.app.cli.scaffold.constants import (
+  SERVICE_HOSTNAME,
+  SERVICE_PORT,
+  SERVICE_UPSTREAM_HOSTNAME,
+  SERVICE_UPSTREAM_PORT,
+  SERVICE_UPSTREAM_SCHEME,
+  STOOBLY_CERTS_DIR,
+)
+from stoobly_agent.app.cli.scaffold.docker.workflow.reverse_proxy_decorator import (
+  ReverseProxyDecorator,
+)
+
+
+def _decorate(config_attrs, proxy_services=None, proxy_aliases=None, alias_targets=None):
+  workflow_builder = MagicMock()
+  for key, value in config_attrs.items():
+    setattr(workflow_builder.config, key, value)
+  workflow_builder.config.openapi_specification = False
+  workflow_builder.config.alias_proxy_targets.return_value = alias_targets or []
+  workflow_builder.proxy = 'myservice.proxy'
+  workflow_builder.proxy_services = proxy_services or ['myservice.proxy']
+  workflow_builder.proxy_aliases = proxy_aliases or []
+  workflow_builder.services = {
+    name: {'image': 'stoobly'} for name in workflow_builder.proxy_services
+  }
+
+  service_builder = MagicMock()
+  service_builder.config = workflow_builder.config
+  workflow_builder.service_builder = service_builder
+
+  ReverseProxyDecorator(workflow_builder).decorate()
+  return workflow_builder.services
 
 
 class TestReverseProxyDecorator:
   def test_includes_public_and_fixtures_paths(self):
-    workflow_builder = MagicMock()
-    workflow_builder.config.upstream_hostname = 'example.com'
-    workflow_builder.config.hostname = 'example.com'
-    workflow_builder.config.scheme = 'http'
-    workflow_builder.config.port = 80
-    workflow_builder.config.upstream_scheme = 'http'
-    workflow_builder.config.upstream_port = 80
-    workflow_builder.config.openapi_specification = False
-    workflow_builder.proxy = 'proxy'
-    workflow_builder.services = {'proxy': {'image': 'stoobly'}}
+    services = _decorate({
+      'upstream_hostname': 'example.com',
+      'hostname': 'example.com',
+      'scheme': 'http',
+      'port': 80,
+      'upstream_scheme': 'http',
+      'upstream_port': 80,
+    })
 
-    service_builder = MagicMock()
-    service_builder.config = workflow_builder.config
-    workflow_builder.service_builder = service_builder
-
-    decorator = ReverseProxyDecorator(workflow_builder)
-    decorator.decorate()
-
-    command = workflow_builder.services['proxy']['command']
+    command = services['myservice.proxy']['command']
     assert '--public-dir-path' in command
     assert 'public' in command
     assert '--response-fixtures-path' in command
     assert 'fixtures.yml' in command
+
+  def test_https_uses_service_hostname_cert_token(self):
+    services = _decorate({
+      'upstream_hostname': 'api.example.com',
+      'hostname': 'api.example.com',
+      'scheme': 'https',
+      'port': 443,
+      'upstream_scheme': 'https',
+      'upstream_port': 443,
+    })
+
+    command = services['myservice.proxy']['command']
+    assert command.count('--certs') == 1
+    assert os.path.join(STOOBLY_CERTS_DIR, f'{SERVICE_HOSTNAME}-joined.pem') in command
+    assert f"{SERVICE_PORT}" in command
+
+  def test_alias_proxy_bakes_concrete_port_certs_and_reverse_mode(self):
+    """Aliases must not reuse primary regular mode or ${SERVICE_*} tokens."""
+    alias_name = 'myservice.proxy.alias-abc'
+    services = _decorate(
+      {
+        'upstream_hostname': 'api.example.com',
+        'hostname': 'api.example.com',
+        'scheme': 'https',
+        'port': 443,
+        'upstream_scheme': 'https',
+        'upstream_port': 443,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('alias.example.com', 8443, 'abc')],
+    )
+
+    primary = services['myservice.proxy']['command']
+    assert primary[primary.index('--proxy-mode') + 1] == 'regular'
+    assert f"{SERVICE_PORT}" in primary
+    assert os.path.join(STOOBLY_CERTS_DIR, f'{SERVICE_HOSTNAME}-joined.pem') in primary
+
+    alias_cmd = services[alias_name]['command']
+    expected_mode = (
+      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    )
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
+    assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
+    assert os.path.join(
+      STOOBLY_CERTS_DIR, 'alias.example.com-joined.pem'
+    ) in alias_cmd
+    assert SERVICE_HOSTNAME not in ' '.join(
+      a for a in alias_cmd if isinstance(a, str) and 'joined.pem' in a
+    )

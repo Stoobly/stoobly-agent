@@ -21,6 +21,7 @@ def _settings_with_project_id(project_id: str = project_id):
 def _service_config(**overrides):
   config = SimpleNamespace(
     url="https://api.example.test",
+    aliases=[],
     local=False,
     hostname="api.example.test",
     port=443,
@@ -32,6 +33,33 @@ def _service_config(**overrides):
 
   for key, value in overrides.items():
     setattr(config, key, value)
+
+  # Mirror ServiceConfig.origins: primary URL plus alias origins (host[:port]).
+  if 'origins' not in overrides:
+    origins = []
+    if config.url:
+      origins.append(config.url)
+    scheme = getattr(config, 'scheme', 'https') or 'https'
+    primary_port = getattr(config, 'port', None)
+    for alias in getattr(config, 'aliases', None) or []:
+      if not alias:
+        continue
+      if '://' in alias:
+        origin = alias
+      else:
+        from urllib.parse import urlparse
+        parsed = urlparse(f'//{alias}')
+        host = parsed.hostname or ''
+        port = parsed.port if parsed.port is not None else primary_port
+        origin = f"{scheme}://{host}"
+        if not (
+          (scheme == 'http' and port == 80) or
+          (scheme == 'https' and port == 443)
+        ):
+          origin = f"{origin}:{port}"
+      if origin and origin not in origins:
+        origins.append(origin)
+    config.origins = origins
 
   return config
 
@@ -81,3 +109,20 @@ def test_apply_upstream_url_rewrite_skips_when_upstream_matches_service(monkeypa
   apply_upstream_url_rewrite(service_config)
 
   assert called == []
+
+
+def test_apply_upstream_url_rewrite_covers_aliases(monkeypatch):
+  called = []
+  monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
+  monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))
+
+  service_config = _service_config(
+    aliases=["api.staging.example.test"],
+  )
+  apply_upstream_url_rewrite(service_config)
+
+  patterns = [kwargs["pattern"] for _args, kwargs in called]
+  assert patterns == [
+    "https://api.example.test/?.*?",
+    "https://api.staging.example.test/?.*?",
+  ]

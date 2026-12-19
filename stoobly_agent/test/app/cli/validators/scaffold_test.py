@@ -1,6 +1,9 @@
 import pytest
 
 from stoobly_agent.app.cli.validators.scaffold import (
+    format_primary_host_port,
+    normalize_alias_host,
+    validate_alias,
     validate_app_name,
     validate_env_pair,
     validate_hostname,
@@ -113,6 +116,77 @@ class TestValidateEnvPair:
     def test_rejects_value_with_carriage_return(self):
         with pytest.raises(SystemExit) as exc_info:
             validate_env_pair(None, None, ("FOO=bar\rbaz",))
+        assert exc_info.value.code == 1
+
+
+class TestNormalizeAliasHost:
+
+    def test_lowercases_hostname(self):
+        assert normalize_alias_host('API.Example.com') == 'api.example.com'
+
+    def test_keeps_explicit_port(self):
+        assert normalize_alias_host('api.local:8080') == 'api.local:8080'
+
+    def test_brackets_ipv6_with_port(self):
+        assert normalize_alias_host('[::1]:8443') == '[::1]:8443'
+
+    def test_omits_port_when_absent(self):
+        assert normalize_alias_host('api.example.com') == 'api.example.com'
+
+    @pytest.mark.parametrize('bad', [
+        '',
+        'https://x.com',
+        'http://x.com:80',
+        'x.com/path',
+        'x.com?q=1',
+        'x.com#frag',
+        'user:pass@x.com',
+    ])
+    def test_rejects_invalid_hosts(self, bad):
+        with pytest.raises(ValueError):
+            normalize_alias_host(bad)
+
+
+class TestFormatPrimaryHostPort:
+
+    def test_omits_default_https_port(self):
+        assert format_primary_host_port('API.Example.com', 443, 'https') == 'api.example.com'
+
+    def test_keeps_non_default_port(self):
+        assert format_primary_host_port('api.local', 8080, 'http') == 'api.local:8080'
+
+
+class TestValidateAlias:
+
+    def test_returns_empty_unchanged(self):
+        assert validate_alias(None, None, ()) == ()
+        assert validate_alias(None, None, None) is None
+
+    def test_normalizes_multiple_aliases(self):
+        result = validate_alias(
+            None,
+            None,
+            ('A.Example.com', 'b.local:8080'),
+        )
+        assert result == ('a.example.com', 'b.local:8080')
+
+    def test_rejects_duplicate_after_normalize(self):
+        with pytest.raises(SystemExit) as exc_info:
+            validate_alias(
+                None,
+                None,
+                ('a.example.com', 'A.Example.com'),
+            )
+        assert exc_info.value.code == 1
+
+    def test_rejects_path(self):
+        with pytest.raises(SystemExit) as exc_info:
+            validate_alias(None, None, ('a.example.com/path',))
+        assert exc_info.value.code == 1
+
+    def test_rejects_url_origin(self):
+        with pytest.raises(SystemExit) as exc_info:
+            validate_alias(None, None, ('https://a.example.com',))
         assert exc_info.value.code == 1
 
 

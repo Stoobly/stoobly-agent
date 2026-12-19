@@ -74,7 +74,7 @@ def describe(**kwargs):
   type=click.Path(exists=True, file_okay=False, dir_okay=True),
   help='Path to ca certs directory used to sign SSL certs.'
 )
-@click.option('--certs', help='''
+@click.option('--certs', multiple=True, help='''
   SSL certificates of the form "[domain=]path". The domain may include a wildcard, and is equal to "*" if not specified. The file at path is a certificate in PEM format. If a private key is included in the
   PEM, it is used, else the default key in the conf dir is used. The PEM file should contain the full certificate chain, with the leaf certificate as the first entry. May be passed multiple times.
 ''')

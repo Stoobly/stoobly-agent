@@ -4,7 +4,10 @@ import pdb
 from typing import List, Union
 
 from ...constants import (
-  WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
+  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID, SERVICE_ID_ENV,
+  SERVICE_PORT, SERVICE_PORT_ENV,
+  WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
+  WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
 )
 from ...local.workflow.builder import WorkflowBuilder
 from ..builder import Builder
@@ -22,6 +25,7 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
     self._context = '../'
     self._profiles = [WORKFLOW_NAME]
+    self._proxy_alias_names: List[str] = []
 
   @property
   def app(self):
@@ -55,6 +59,18 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
   def proxy(self):
     return WORKFLOW_CONTAINER_PROXY_TEMPLATE.format(service_name=self.namespace)
 
+  @property
+  def proxy_aliases(self) -> List[str]:
+    """Compose service names for alias proxy containers."""
+    return list(self._proxy_alias_names)
+
+  @property
+  def proxy_services(self) -> List[str]:
+    """Primary proxy plus alias proxy compose service names."""
+    names = [self.proxy]
+    names.extend(self._proxy_alias_names)
+    return names
+
   def build_all(self):
     # Resources
     if self.config.detached:
@@ -65,6 +81,7 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
     if self.config.hostname:
       self.build_proxy() # Depends on init
+      self.build_alias_proxies()
 
   def build_init(self):
     # If the init_base service does not exist, we can't extend from it, return
@@ -89,6 +106,10 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     service = {
       'depends_on': depends_on,
       'env_file': ['.env'],
+      # Primary listener: ${SERVICE_*} tokens resolve from workflow .env.
+      'labels': self.service_builder.traefik_proxy_labels(
+        SERVICE_ID, SERVICE_HOSTNAME, SERVICE_PORT
+      ),
       'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
       'networks': networks,
       'profiles': self.profiles,
@@ -104,6 +125,50 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     networks[self.egress_network_name] = {}
 
     self.with_service(self.proxy, service)
+
+  def build_alias_proxies(self):
+    """Create one proxy container per alias host/port for reverse mode.
+
+    Each alias service extends ``proxy_base`` and gets concrete Traefik labels
+    and ``SERVICE_*`` env (for the process). Compose interpolates ``${VAR}``
+    from ``.env`` only, so labels must not rely on env overrides.
+    """
+    if not self.service_builder.proxy_base_service:
+      return
+
+    self._proxy_alias_names = []
+    for hostname, port, service_id in self.config.alias_proxy_targets():
+      alias_key = service_id[:12]
+      name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
+        service_name=self.namespace,
+        alias_key=alias_key,
+      )
+
+      depends_on = {}
+      networks = {self.egress_network_name: {}}
+      service = {
+        'depends_on': depends_on,
+        'env_file': ['.env'],
+        'environment': {
+          SERVICE_HOSTNAME_ENV: hostname,
+          SERVICE_PORT_ENV: str(port),
+          SERVICE_ID_ENV: service_id,
+        },
+        'labels': self.service_builder.traefik_proxy_labels(
+          service_id, hostname, port
+        ),
+        'extends': self.service_builder.build_extends_proxy_base(self.dir_path),
+        'networks': networks,
+        'profiles': self.profiles,
+      }
+
+      if self.init in self.services:
+        depends_on[self.init] = {
+          'condition': 'service_completed_successfully',
+        }
+
+      self.with_service(name, service)
+      self._proxy_alias_names.append(name)
 
   def build(self, workflow_decorators: List[Union[MockDecorator, ReverseProxyDecorator]] = None):
     """Build the Docker workflow with all components and decorators."""
@@ -133,4 +198,3 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
       compose['volumes'] = self.volumes
 
     super().write(compose)
-

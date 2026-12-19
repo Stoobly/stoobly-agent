@@ -1,13 +1,17 @@
 # Wraps the .config.yml file in the service folder
 import hashlib
+import ipaddress
 import os
 import pdb
 import re
+from typing import List, Optional, Tuple
+from urllib.parse import urlparse
 
 from .app_config import AppConfig
 from .config import Config
 from .constants import (
   OPENAPI_SPECIFICATION_FILE_NAME,
+  SERVICE_ALIASES_ENV,
   SERVICE_DETACHED_ENV,
   SERVICE_HOSTNAME_ENV,
   SERVICE_ID_ENV,
@@ -28,6 +32,7 @@ class ServiceConfig(Config):
     super().__init__(dir)
 
     self.__app_config = AppConfig(self.app_config_dir_path)
+    self.__aliases = []
     self.__detached = None
     self.__hostname = None
     self.__local = None
@@ -41,6 +46,13 @@ class ServiceConfig(Config):
     self.__upstream_scheme = None
 
     self.load()
+
+    # Click always passes alias=() when --alias is omitted. Do not overwrite
+    # aliases loaded from disk with an empty tuple (create --apply refresh).
+    if kwargs.get('alias'):
+      self.aliases = kwargs.get('alias')
+    elif 'aliases' in kwargs and kwargs.get('aliases') is not None:
+      self.aliases = kwargs.get('aliases')
 
     if 'detached' in kwargs:
       self.__detached = bool(kwargs.get('detached'))
@@ -76,6 +88,23 @@ class ServiceConfig(Config):
 
     if 'upstream_scheme' in kwargs:
       self.__upstream_scheme = kwargs.get('upstream_scheme')
+
+  @property
+  def aliases(self) -> list:
+    """Ordered alternative hosts (``host[:port]``) for this service."""
+    return list(self.__aliases or [])
+
+  @aliases.setter
+  def aliases(self, v):
+    if v is None:
+      self.__aliases = []
+      return
+
+    if isinstance(v, str):
+      self.__aliases = [v]
+      return
+
+    self.__aliases = list(v)
 
   @property
   def app_config(self):
@@ -247,9 +276,181 @@ class ServiceConfig(Config):
 
     return f"{_url}:{self.port}"
 
+  def origin_for_alias(self, alias: str) -> str:
+    """Build a full URL origin for an alias using the primary scheme.
+
+    Args:
+      alias: Stored ``host`` or ``host:port`` alias.
+
+    Returns:
+      ``scheme://host[:port]`` with default ports omitted. IPv6 hosts are
+      bracketed (``https://[::1]``) so ``urlparse`` can read the port.
+    """
+    host = self.hostname_from_alias(alias)
+    if not host:
+      return ''
+
+    port = self.port_from_alias(alias)
+    if port is None:
+      port = self.port
+
+    try:
+      if ipaddress.ip_address(host).version == 6:
+        host = f"[{host}]"
+    except ValueError:
+      pass
+
+    scheme = self.scheme
+    origin = f"{scheme}://{host}"
+    if scheme == 'http' and port == 80:
+      return origin
+    if scheme == 'https' and port == 443:
+      return origin
+    return f"{origin}:{port}"
+
+  @property
+  def origins(self) -> List[str]:
+    """Primary URL plus alias origins. Empty primary is omitted; order preserved."""
+    result = []
+    seen = set()
+    if self.url:
+      result.append(self.url)
+      seen.add(self.url)
+    for alias in self.aliases:
+      origin = self.origin_for_alias(alias)
+      if origin and origin not in seen:
+        result.append(origin)
+        seen.add(origin)
+    return result
+
+  @property
+  def hostnames(self) -> List[str]:
+    """Distinct hostnames from primary and aliases (primary first)."""
+    result = []
+    seen = set()
+    if self.hostname:
+      result.append(self.hostname)
+      seen.add(self.hostname.lower())
+    for alias in self.aliases:
+      host = self.hostname_from_alias(alias)
+      if host and host.lower() not in seen:
+        result.append(host)
+        seen.add(host.lower())
+    return result
+
+  @staticmethod
+  def hostname_from_alias(alias: str) -> str:
+    """Return the hostname from a ``host[:port]`` alias, or empty string."""
+    if not alias:
+      return ''
+    return urlparse(f'//{alias}').hostname or ''
+
+  @staticmethod
+  def port_from_alias(alias: str) -> Optional[int]:
+    """Return the explicit port from a ``host[:port]`` alias, or None."""
+    if not alias:
+      return None
+    return urlparse(f'//{alias}').port
+
+  @staticmethod
+  def hostname_from_origin(origin: str) -> str:
+    """Return the hostname from a URL origin, or empty string."""
+    if not origin:
+      return ''
+    return urlparse(origin).hostname or ''
+
+  @staticmethod
+  def scheme_from_origin(origin: str) -> str:
+    """Return the scheme from a URL origin, or empty string."""
+    if not origin:
+      return ''
+    return (urlparse(origin).scheme or '').lower()
+
+  @staticmethod
+  def port_from_origin(origin: str) -> Optional[int]:
+    """Return the effective port from a URL origin (defaults for http/https)."""
+    if not origin:
+      return None
+    parsed = urlparse(origin)
+    if parsed.port is not None:
+      return parsed.port
+    scheme = (parsed.scheme or '').lower()
+    if scheme == 'https':
+      return 443
+    if scheme == 'http':
+      return 80
+    return None
+
+  def https_hostnames(self) -> List[str]:
+    """Hostnames that should have TLS certs (primary and aliases when HTTPS)."""
+    result = []
+    seen = set()
+    if self.hostname and self.scheme == 'https':
+      result.append(self.hostname)
+      seen.add(self.hostname.lower())
+      for alias in self.aliases:
+        host = self.hostname_from_alias(alias)
+        if host and host.lower() not in seen:
+          result.append(host)
+          seen.add(host.lower())
+    return result
+
+  def origin_host_port_pairs(self) -> List[Tuple[str, int, str]]:
+    """Return (hostname, port, scheme) for primary and each alias."""
+    pairs = []
+    seen = set()
+    if self.hostname:
+      key = (self.hostname.lower(), self.port, self.scheme)
+      pairs.append((self.hostname, self.port, self.scheme))
+      seen.add(key)
+    for alias in self.aliases:
+      host = self.hostname_from_alias(alias)
+      port = self.port_from_alias(alias)
+      if port is None:
+        port = self.port
+      scheme = self.scheme
+      if not host or port is None or not scheme:
+        continue
+      key = (host.lower(), port, scheme)
+      if key in seen:
+        continue
+      pairs.append((host, port, scheme))
+      seen.add(key)
+    return pairs
+
+  def alias_proxy_targets(self) -> List[Tuple[str, int, str]]:
+    """Return ``(hostname, port, service_id)`` for aliases needing their own proxy.
+
+    Skips aliases that match the primary hostname and port. ``service_id`` is a
+    stable md5 hex used for Traefik router naming and compose service keys.
+    """
+    targets = []
+    seen = set()
+    primary_host = (self.hostname or '').lower()
+    primary_port = self.port
+    for alias in self.aliases:
+      host = self.hostname_from_alias(alias)
+      port = self.port_from_alias(alias)
+      if port is None:
+        port = primary_port
+      if not host or port is None:
+        continue
+      if host.lower() == primary_host and port == primary_port:
+        continue
+      key = (host.lower(), port)
+      if key in seen:
+        continue
+      seen.add(key)
+      service_id = hashlib.md5(
+        f"{self.scheme}://{host}:{port}".encode()
+      ).hexdigest()
+      targets.append((host, port, service_id))
+    return targets
+
   def load(self, config = None):
     config = config or self.read()
 
+    self.aliases = config.get(SERVICE_ALIASES_ENV) or []
     self.detached = config.get(SERVICE_DETACHED_ENV)
     self.hostname = config.get(SERVICE_HOSTNAME_ENV)
     self.local = config.get(SERVICE_LOCAL_ENV)
@@ -274,10 +475,14 @@ class ServiceConfig(Config):
       'upstream_scheme': self.upstream_scheme,
       'upstream_hostname': self.upstream_hostname,
       'upstream_port': self.upstream_port,
+      'aliases': self.aliases,
     }
 
   def write(self):
     config = {}
+
+    if self.aliases:
+      config[SERVICE_ALIASES_ENV] = self.aliases
 
     if self.hostname:
       config[SERVICE_HOSTNAME_ENV] = self.hostname
