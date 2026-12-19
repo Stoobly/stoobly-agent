@@ -8,8 +8,18 @@ if [ -f .env ]; then
 fi
 
 if [ "$APP_PROXY_MODE" = "reverse" ]; then
-  if [ -n "$SERVICE_HOSTNAME" ] && [ "$SERVICE_SCHEME" = "https" ]; then
-    stoobly-agent ca-cert mkcert $SERVICE_HOSTNAME
+  if [ "$SERVICE_SCHEME" = "https" ]; then
+    if [ -n "$SERVICE_HOSTNAME" ]; then
+      stoobly-agent ca-cert mkcert "$SERVICE_HOSTNAME"
+    fi
+    # SERVICE_ALIASES is space-separated host[:port]; mkcert needs the hostname only.
+    for alias in $SERVICE_ALIASES; do
+      [ -z "$alias" ] && continue
+      host="${alias%%:*}"
+      if [ -n "$host" ] && [ "$host" != "$SERVICE_HOSTNAME" ]; then
+        stoobly-agent ca-cert mkcert "$host"
+      fi
+    done
   fi
 fi
 

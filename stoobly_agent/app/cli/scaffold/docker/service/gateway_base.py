@@ -171,8 +171,8 @@ class GatewayBase():
 
     entry_points = {}
     # HTTPS services use TCP routers with TLS passthrough to stoobly, so Traefik
-    # does not terminate TLS. Static tls.certificates are unused and must not
-    # reference missing host files (e.g. aliases without --mkcert).
+    # does not terminate TLS. Static tls.certificates are unused; cert files for
+    # primary and aliases are created by workflow .init (ca-cert mkcert).
     traefik_config = {
       'accessLog': {
         'format': 'common',
