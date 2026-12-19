@@ -319,15 +319,80 @@ class TestIterCommands:
 
         lifecycle_hooks, openapi_specs, proxy_upstreams, public_dirs, fixtures = received_args
 
+        from stoobly_agent.app.cli.scaffold.run import _origin_match_pattern
+        from stoobly_agent.app.proxy.utils.origin_path import origin_matches
+
         for origin in origins:
-            assert f"{public_dir}:{origin}" in public_dirs
-            assert f"{fixtures_dir}:{origin}" in fixtures
-            assert f"{openapi_file}:{origin}" in openapi_specs
-            assert f"{hooks_file}:{origin}" in lifecycle_hooks
+            pattern = _origin_match_pattern(origin)
+            assert f"{public_dir}:{pattern}" in public_dirs
+            assert f"{fixtures_dir}:{pattern}" in fixtures
+            assert f"{openapi_file}:{pattern}" in openapi_specs
+            assert f"{hooks_file}:{pattern}" in lifecycle_hooks
+            assert origin_matches(pattern, origin)
 
         assert public_dirs.count('--public-dir-path') == 2
         assert fixtures.count('--response-fixtures-path') == 2
         assert 'api.staging.example.com:443=https://api.example.com:443' in proxy_upstreams
+
+    def test_iter_commands_escapes_ipv6_origin_bindings(self, mock_app, tmp_path):
+        """IPv6 origins are escaped so origin_matches treats brackets as literals."""
+        public_dir = tmp_path / 'public'
+        public_dir.mkdir()
+
+        primary = 'https://[::1]'
+        alias = 'https://[2001:db8::1]:8443'
+        origins = [primary, alias]
+
+        mock_command = Mock()
+        mock_command.app = mock_app
+        mock_command.service_config = Mock()
+        mock_command.service_config.url = primary
+        mock_command.service_config.origins = origins
+        mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
+            ('::1', 443, 'https'),
+            ('2001:db8::1', 8443, 'https'),
+        ])
+        mock_command.service_config.hostname = '::1'
+        mock_command.service_config.port = 443
+        mock_command.service_config.scheme = 'https'
+        mock_command.service_config.upstream_hostname = 'upstream.example.com'
+        mock_command.service_config.upstream_port = 443
+        mock_command.service_config.upstream_scheme = 'https'
+        mock_command.public_dir_path = str(public_dir)
+        mock_command.response_fixtures_path = str(tmp_path / 'missing-fixtures')
+        mock_command.openapi_specification_path = None
+        mock_command.lifecycle_hooks_path = str(tmp_path / 'missing-hooks')
+        mock_command.normalize_path = Mock(side_effect=lambda x: x)
+
+        mock_command2 = Mock()
+        mock_command2.app = mock_app
+        mock_command2.service_config = Mock()
+        mock_command2.service_config.url = None
+        mock_command2.service_config.origins = []
+        mock_command2.service_config.origin_host_port_pairs = Mock(return_value=[])
+        mock_command2.service_config.hostname = None
+
+        received_args = []
+
+        def handle_before_entrypoint(*args):
+            received_args.extend(args)
+
+        iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
+
+        _lifecycle, _openapi, _upstreams, public_dirs, _fixtures = received_args
+        from stoobly_agent.app.cli.scaffold.run import _origin_match_pattern
+        from stoobly_agent.app.proxy.utils.origin_path import (
+          origin_matches,
+          parse_origin_path_item,
+        )
+
+        for origin in origins:
+            pattern = _origin_match_pattern(origin)
+            binding = f"{public_dir}:{pattern}"
+            assert binding in public_dirs
+            _path, parsed_origin = parse_origin_path_item(binding)
+            assert origin_matches(parsed_origin, origin)
+            assert not origin_matches(parsed_origin, 'https://1')
 
 class TestRunOptions:
     """Test run_options function"""

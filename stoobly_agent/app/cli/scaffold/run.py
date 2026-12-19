@@ -1,9 +1,17 @@
 import os
+import re
 
 from typing import List, Callable
 
 from stoobly_agent.app.cli.scaffold.app_config import AppConfig
 from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
+
+
+def _origin_match_pattern(origin: str) -> str:
+  """Escape an origin so origin_matches treats it as a literal under re.fullmatch."""
+  return re.escape(origin)
+
+
 def iter_commands(
   commands: List[WorkflowRunCommand],
   handle_before_entrypoint: Callable = None,
@@ -64,7 +72,9 @@ def iter_commands(
 
         for origin in origins:
           public_directory_paths.append('--public-dir-path')
-          public_directory_paths.append(f"{public_dir_path}:{origin}")
+          public_directory_paths.append(
+            f"{public_dir_path}:{_origin_match_pattern(origin)}"
+          )
 
       if os.path.exists(command.response_fixtures_path):
         if containerized:
@@ -77,7 +87,9 @@ def iter_commands(
 
         for origin in origins:
           response_fixtures_paths.append('--response-fixtures-path')
-          response_fixtures_paths.append(f"{response_fixtures_path}:{origin}")
+          response_fixtures_paths.append(
+            f"{response_fixtures_path}:{_origin_match_pattern(origin)}"
+          )
 
       openapi_specification_path = command.openapi_specification_path
       if openapi_specification_path and os.path.exists(openapi_specification_path):
@@ -90,7 +102,7 @@ def iter_commands(
         for origin in origins:
           openapi_specification_paths.append('--openapi-specification-path')
           openapi_specification_paths.append(
-            f"{openapi_specification_path}:{origin}"
+            f"{openapi_specification_path}:{_origin_match_pattern(origin)}"
           )
 
       # Resolve lifecycle hooks script path from command property
@@ -106,7 +118,9 @@ def iter_commands(
 
         for origin in origins:
           lifecycle_hooks_paths.append('--lifecycle-hooks-path')
-          lifecycle_hooks_paths.append(f"{relative_hooks_path}:{origin}")
+          lifecycle_hooks_paths.append(
+            f"{relative_hooks_path}:{_origin_match_pattern(origin)}"
+          )
 
   for command in commands:
     if handle_command:
