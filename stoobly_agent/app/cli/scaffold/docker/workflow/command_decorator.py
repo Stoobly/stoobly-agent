@@ -41,6 +41,47 @@ class CommandDecorator():
 
     return f"reverse:{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
 
+  def proxy_regular_upstream_args(
+    self, hostname: str, port, left_side: str = None
+  ) -> list:
+    """Return ``--proxy-regular-upstream`` args when public host differs from upstream.
+
+    Destination SPEC uses ``${SERVICE_UPSTREAM_*}`` so ``workflow up`` .env
+    refresh (including ``host.docker.internal`` for ``--local``) applies without
+    rebuilding compose. ``left_side`` overrides the ``host:port`` match key when
+    the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
+    """
+    config = self.workflow_builder.config
+    if not hostname or port is None:
+      return []
+
+    upstream_hostname = config.upstream_hostname
+    upstream_port = config.upstream_port
+    upstream_scheme = config.upstream_scheme
+    if not upstream_hostname or upstream_port is None or not upstream_scheme:
+      return []
+
+    try:
+      public_port = int(port)
+    except (TypeError, ValueError):
+      return []
+
+    if (
+      hostname == upstream_hostname
+      and public_port == int(upstream_port)
+      and (config.scheme or upstream_scheme) == upstream_scheme
+    ):
+      return []
+
+    match_key = left_side or f"{hostname}:{public_port}"
+    return [
+      '--proxy-regular-upstream',
+      (
+        f"{match_key}="
+        f"{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+      ),
+    ]
+
   def apply_proxy_command(self, command):
     """Attach ``command`` to the primary proxy; bake concrete args for aliases.
 
@@ -51,9 +92,18 @@ class CommandDecorator():
     services = self.workflow_builder.services
     primary = self.workflow_builder.proxy
     proxy_service = services.get(primary) or {}
+    primary_command = list(command)
+    config = self.workflow_builder.config
+    primary_command.extend(
+      self.proxy_regular_upstream_args(
+        config.hostname,
+        config.port,
+        left_side=f"{SERVICE_HOSTNAME}:{SERVICE_PORT}",
+      )
+    )
     services[primary] = {
       **proxy_service,
-      'command': list(command),
+      'command': primary_command,
     }
     self.apply_alias_proxy_commands(command)
 
@@ -108,6 +158,11 @@ class CommandDecorator():
         continue
       result.append(arg)
       i += 1
+    # Inherited ports track ${SERVICE_PORT} on the match key so service update
+    # --port refreshes without rebuilding compose.
+    result.extend(self.proxy_regular_upstream_args(hostname, port, left_side=(
+      f"{hostname}:{SERVICE_PORT}" if port_inherited else None
+    )))
     return result
 
   def https_certs_for_proxy(self):

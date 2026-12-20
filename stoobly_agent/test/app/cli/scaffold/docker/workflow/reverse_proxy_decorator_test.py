@@ -123,3 +123,46 @@ class TestReverseProxyDecorator:
     )
     alias_cmd = services[alias_name]['command']
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT
+
+  def test_local_alias_gets_proxy_regular_upstream_mapping(self):
+    """--local reverse proxies must remap alias host:port to host.docker.internal."""
+    alias_name = 'web.alias.stoobly_com.proxy'
+    expected_spec = (
+      f"{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    )
+    services = _decorate(
+      {
+        'upstream_hostname': 'host.docker.internal',
+        'hostname': 'local.stoobly.com',
+        'scheme': 'http',
+        'port': 81,
+        'upstream_scheme': 'http',
+        'upstream_port': 80,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('stoobly.com', 81, 'abc', 'stoobly_com', True)],
+    )
+
+    primary = services['myservice.proxy']['command']
+    assert '--proxy-regular-upstream' in primary
+    assert (
+      f"{SERVICE_HOSTNAME}:{SERVICE_PORT}={expected_spec}"
+    ) in primary
+
+    alias_cmd = services[alias_name]['command']
+    assert '--proxy-regular-upstream' in alias_cmd
+    assert f"stoobly.com:{SERVICE_PORT}={expected_spec}" in alias_cmd
+
+  def test_matching_primary_upstream_skips_regular_upstream_flag(self):
+    """When primary host:port equals upstream, regular mode needs no remap."""
+    services = _decorate({
+      'upstream_hostname': 'example.com',
+      'hostname': 'example.com',
+      'scheme': 'http',
+      'port': 80,
+      'upstream_scheme': 'http',
+      'upstream_port': 80,
+    })
+    assert '--proxy-regular-upstream' not in services['myservice.proxy']['command']
