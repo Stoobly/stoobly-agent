@@ -235,9 +235,10 @@ def url_match_pattern(origin: str) -> str:
     is_ipv6 = ipaddress.ip_address(host).version == 6
   except ValueError:
     is_ipv6 = False
-  # Path suffix must start with `/` (or be empty) so a default-port origin
-  # does not also match the same host with an explicit non-default port.
-  path_suffix = '(?:/.*)?'
+  # Optional path/query/fragment. Require `/`, `?`, or `#` so a default-port
+  # origin does not match `:port`, while still matching facade URLs that strip
+  # a trailing slash before the query (``https://host?q=1``).
+  path_suffix = '(?:[/?#].*)?'
   if not is_ipv6:
     return f'{re.escape(origin)}{path_suffix}'
   host_pat = rf'\[?{re.escape(host)}\]?'

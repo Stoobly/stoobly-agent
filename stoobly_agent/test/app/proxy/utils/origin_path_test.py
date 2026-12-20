@@ -49,6 +49,15 @@ class TestUrlMatchPattern():
     assert not re.fullmatch(pattern, 'https://apiXexampleXcom/x')
     assert not re.fullmatch(pattern, 'https://api.example.com:8443/x')
 
+  def test_matches_query_without_path_slash(self):
+    # MitmproxyRequestFacade strips trailing `/` before `?`, yielding host?q=.
+    pattern = url_match_pattern('https://api.example.com')
+    assert re.fullmatch(pattern, 'https://api.example.com?q=1')
+    assert re.fullmatch(pattern, 'https://api.example.com/?q=1')
+    pattern_v6 = url_match_pattern('https://[::1]')
+    assert re.fullmatch(pattern_v6, 'https://::1?q=1')
+    assert not re.fullmatch(pattern_v6, 'https://::1:8443?q=1')
+
 
 class TestParseOriginPathItem():
 
