@@ -19,6 +19,9 @@ APP_PROXY_PORT_ENV = 'APP_PROXY_PORT'
 APP_RUNTIME_ENV = 'APP_RUNTIME'
 APP_UI_PORT_ENV = 'APP_UI_PORT'
 APP_VERSION_ENV = 'APP_VERSION'
+# Default stoobly-agent listen port. Docker forward proxy maps the host
+# APP_PROXY_PORT onto this container port (e.g. 8081:8080).
+DEFAULT_PROXY_PORT = 8080
 BIN_FOLDER_NAME = 'bin'
 CA_CERTS_DIR_ENV = 'CA_CERTS_DIR'
 CERTS_DIR_ENV = 'CERTS_DIR'

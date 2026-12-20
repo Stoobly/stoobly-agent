@@ -8,7 +8,15 @@ import json
 
 from click.testing import CliRunner
 
-from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE, DOTENV_FILE, SERVICES_NAMESPACE, STOOBLY_HOME_DIR
+from stoobly_agent.app.cli.scaffold.constants import (
+  APP_PROXY_PORT_ENV,
+  CONFIG_FILE,
+  DEFAULT_PROXY_PORT,
+  DOTENV_FILE,
+  PROXY_MODE_FORWARD,
+  SERVICES_NAMESPACE,
+  STOOBLY_HOME_DIR,
+)
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.docker_runtime import scaffold_namespace_path_for_runtime_check
 from stoobly_agent.app.cli.scaffold.env import Env
@@ -243,6 +251,39 @@ class TestScaffoldAppCreateEnv:
     # services/.env takes precedence over generated config
     assert env_vars['APP_NAME'] == 'custom-name'
     assert Env(command.workflow_dotenv_path).read()['FOO'] == 'bar'
+
+  def test_write_env_docker_forward_uses_container_proxy_port(
+    self, runner: CliRunner, tmp_path
+  ):
+    """Docker-internal APP_PROXY_PORT stays on the container listen port (#1018)."""
+    app_dir_path = tmp_path / 'app-forward'
+    app_dir_path.mkdir()
+    _prepare_app_dir(app_dir_path)
+
+    host_proxy_port = 8081
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--runtime', 'docker',
+      '--proxy-mode', PROXY_MODE_FORWARD,
+      '--proxy-port', str(host_proxy_port),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0
+
+    _create_service(runner, app_dir_path, 'my-service')
+
+    command = WorkflowRunCommand(
+      App(str(app_dir_path)), service_name='my-service', workflow_name='mock'
+    )
+    assert command.app_config.proxy_port == host_proxy_port
+
+    env_vars = command.write_env()
+
+    assert str(env_vars[APP_PROXY_PORT_ENV]) == str(DEFAULT_PROXY_PORT)
 
 
 class TestScaffoldAppCreateContextDirPaths:

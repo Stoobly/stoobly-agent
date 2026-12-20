@@ -8,6 +8,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
   APP_PROXY_MODE_ENV,
   APP_PROXY_PORT_ENV,
   APP_RUNTIME_ENV,
+  DEFAULT_PROXY_PORT,
   PROXY_MODE_FORWARD,
   RUNTIME_DOCKER,
   SERVICE_HOSTNAME_ENV,
@@ -167,11 +168,11 @@ class TestGatewayBaseForwardProxyPortMapping():
       out = yaml.safe_load(f)
 
     gateway_svc = out['services']['gateway_base']
-    assert gateway_svc['ports'] == [f'{host_proxy_port}:8080']
+    assert gateway_svc['ports'] == [f'{host_proxy_port}:{DEFAULT_PROXY_PORT}']
 
     command = gateway_svc.get('command') or []
     proxy_port_index = command.index('--proxy-port')
-    assert command[proxy_port_index + 1] == '8080'
+    assert command[proxy_port_index + 1] == str(DEFAULT_PROXY_PORT)
 
 
 class TestGatewayBaseExtraHostsForLocal():

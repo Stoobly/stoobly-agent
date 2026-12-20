@@ -10,15 +10,13 @@ if TYPE_CHECKING:
 from stoobly_agent import COMMAND
 from stoobly_agent.app.cli.scaffold.app_config import AppConfig
 from stoobly_agent.app.cli.scaffold.run import iter_commands, run_options
-from stoobly_agent.app.cli.scaffold.constants import APP_DIR, PROXY_MODE_REVERSE, SERVICES_NAMESPACE
+from stoobly_agent.app.cli.scaffold.constants import (
+  APP_DIR, DEFAULT_PROXY_PORT, PROXY_MODE_REVERSE, SERVICES_NAMESPACE
+)
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
 from stoobly_agent.app.cli.scaffold.docker.constants import APP_INGRESS_NETWORK_NAME, APP_EGRESS_NETWORK_NAME, DOCKER_COMPOSE_BASE, DOCKER_COMPOSE_BASE_TEMPLATE, DOCKER_COMPOSE_PROJECT_LABEL
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_GATEWAY_SERVICE_NAME
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
-
-# Forward proxy listens on this port inside the container. Only the Compose host
-# mapping uses app_config.proxy_port (e.g. 8081:8080).
-_FORWARD_PROXY_CONTAINER_PORT = 8080
 
 class GatewayBase():
 
@@ -98,8 +96,9 @@ class GatewayBase():
           ports = []
 
           if self.app_config:
+            # Host mapping uses app proxy_port; container keeps DEFAULT_PROXY_PORT.
             ports = [
-              f"{self.app_config.proxy_port}:{_FORWARD_PROXY_CONTAINER_PORT}",
+              f"{self.app_config.proxy_port}:{DEFAULT_PROXY_PORT}",
             ]
 
         if not self.no_publish:
@@ -145,7 +144,7 @@ class GatewayBase():
         self.app_config,
         lifecycle_hooks_paths=lifecycle_hooks_paths,
         openapi_specification_paths=openapi_specification_paths,
-        proxy_port=_FORWARD_PROXY_CONTAINER_PORT,
+        proxy_port=DEFAULT_PROXY_PORT,
         proxy_regular_upstreams=proxy_regular_upstreams,
         public_directory_paths=public_directory_paths,
         response_fixtures_paths=response_fixtures_paths,
