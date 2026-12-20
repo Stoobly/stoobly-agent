@@ -2,13 +2,14 @@ import re
 from types import SimpleNamespace
 
 from stoobly_agent.app.cli.scaffold.rewrite import apply_upstream_url_rewrite
+from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
 from stoobly_agent.config.constants import method, mode
 from stoobly_agent.lib.api.keys.project_key import ProjectKey
 import stoobly_agent.app.cli.scaffold.rewrite as rewrite_module
 
 
 def _origin_pattern(origin: str) -> str:
-  return f'{re.escape(origin)}/?.*?'
+  return url_match_pattern(origin)
 
 organization_id = "org-id"
 project_id = "project-id"
@@ -168,4 +169,6 @@ def test_apply_upstream_url_rewrite_escapes_ipv6_origin(monkeypatch):
   assert pattern == _origin_pattern(origin)
   assert re.fullmatch(pattern, "https://[::1]/")
   assert re.fullmatch(pattern, "https://[::1]/path")
+  assert re.fullmatch(pattern, "https://::1/")
+  assert re.fullmatch(pattern, "https://::1/path")
   assert not re.fullmatch(pattern, "https://1")

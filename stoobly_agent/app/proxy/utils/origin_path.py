@@ -96,38 +96,112 @@ def parse_openapi_specification_paths(raw: str) -> List[OpenapiSpecificationPath
   """
   return parse_origin_paths(raw, kind='openapi_specification')  # type: ignore
 
+def _format_origin(scheme: str, host: str, port) -> str:
+  """Return ``scheme://host[:port]`` with IPv6 bracketed and default ports omitted."""
+  if not scheme or not host:
+    return ''
+  try:
+    if ipaddress.ip_address(host).version == 6:
+      host = f"[{host}]"
+  except ValueError:
+    pass
+  origin = f"{scheme}://{host}"
+  if port is None:
+    return origin
+  try:
+    port_int = int(port)
+  except (TypeError, ValueError):
+    return origin
+  if scheme == 'https' and port_int == 443:
+    return origin
+  if scheme == 'http' and port_int == 80:
+    return origin
+  return f"{origin}:{port_int}"
+
+
 def request_origin_from_url(url: str) -> str:
   """
   Build origin from URL string: 'scheme://host[:port]'
+
+  Bracketed IPv6 URLs parse normally. Unbracketed mitmproxy-style URLs such as
+  ``https://::1/path`` have ``hostname is None``; recover the host from
+  ``netloc`` when it is a bare IPv6 literal (no port).
   """
   try:
     from urllib.parse import urlparse
     parsed = urlparse(url)
-    # Guard against malformed URLs where hostname or scheme may be missing
-    if not parsed.scheme or not parsed.hostname:
+    if not parsed.scheme:
       return ''
     host = parsed.hostname
-    # Bracket IPv6 literals when constructing origins that may include ports
+    port = None
     try:
-      ip_obj = ipaddress.ip_address(host)
-      if ip_obj.version == 6:
-        host = f"[{host}]"
+      port = parsed.port
     except ValueError:
-      # Not an IP literal; leave host as-is (domain names must not be bracketed)
-      pass
-    port = parsed.port
-    return f"{parsed.scheme}://{host}" + (f":{port}" if port else "")
+      port = None
+    if not host and parsed.netloc:
+      netloc = parsed.netloc.rsplit('@', 1)[-1]
+      try:
+        ipaddress.ip_address(netloc)
+        host = netloc
+      except ValueError:
+        return ''
+    return _format_origin(parsed.scheme, host, port)
   except Exception:
     return ''
 
 def request_origin_from_request(request) -> str:
   """
   Extract origin from a mitmproxy Request.
+
+  Prefer ``scheme`` / ``host`` / ``port`` attributes: mitmproxy builds
+  ``request.url`` with unbracketed IPv6 (``https://::1/path``), which
+  ``urlparse`` cannot read.
   """
   try:
-    return request_origin_from_url(request.url)
+    scheme = getattr(request, 'scheme', None)
+    host = getattr(request, 'host', None)
+    port = getattr(request, 'port', None)
+    origin = _format_origin(scheme, host, port)
+    if origin:
+      return origin
+  except Exception:
+    pass
+  try:
+    return request_origin_from_url(getattr(request, 'url', '') or '')
   except Exception:
     return ''
+
+
+def url_match_pattern(origin: str) -> str:
+  """Return a ``re.fullmatch`` pattern for ``origin`` plus an optional path.
+
+  Configured origins use bracketed IPv6 (``https://[::1]``). mitmproxy
+  ``request.url`` uses the unbracketed form (``https://::1/path``). For IPv6
+  hosts the pattern accepts either spelling.
+
+  Args:
+    origin: Absolute origin such as ``https://[::1]`` or ``https://api.example.com:8443``.
+
+  Returns:
+    Regex that matches the origin with an optional path suffix.
+  """
+  if not origin:
+    return ''
+  from urllib.parse import urlparse
+  parsed = urlparse(origin)
+  host = parsed.hostname
+  if not parsed.scheme or not host:
+    return f'{re.escape(origin)}/?.*?'
+  try:
+    is_ipv6 = ipaddress.ip_address(host).version == 6
+  except ValueError:
+    is_ipv6 = False
+  if not is_ipv6:
+    return f'{re.escape(origin)}/?.*?'
+  host_pat = rf'\[?{re.escape(host)}\]?'
+  port_pat = re.escape(f':{parsed.port}') if parsed.port is not None else ''
+  return rf'{re.escape(parsed.scheme)}://{host_pat}{port_pat}/?.*?'
+
 
 def origin_matches(pattern: str, req_origin: str) -> bool:
   """

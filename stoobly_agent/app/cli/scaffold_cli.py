@@ -1633,6 +1633,51 @@ def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
       )
       sys.exit(1)
 
+  # HTTPS IP aliases share one Traefik HostSNI(`*`) catch-all per listen port
+  # (TLS to an IP typically sends no SNI). Reject extras on the same port.
+  if (scheme or '').lower() == 'https':
+    import ipaddress
+    from urllib.parse import urlparse as _urlparse
+
+    def _is_ip_host(host: str) -> bool:
+      if not host:
+        return False
+      try:
+        ipaddress.ip_address(host)
+        return True
+      except ValueError:
+        return False
+
+    def _listen_port(host_port: str, default_port) -> int:
+      parsed = _urlparse(f'//{host_port}')
+      if parsed.port is not None:
+        return parsed.port
+      if default_port is not None:
+        return int(default_port)
+      return 443
+
+    primary_port = port if port is not None else 443
+    occupied = {}
+    if _is_ip_host(hostname):
+      occupied[_listen_port(primary_host, primary_port)] = primary_host
+
+    for alias in aliases:
+      alias_host = _urlparse(f'//{alias}').hostname or ''
+      if not _is_ip_host(alias_host):
+        continue
+      listen_port = _listen_port(alias, primary_port)
+      prior = occupied.get(listen_port)
+      if prior is not None:
+        print(
+          (
+            f"Error: HTTPS IP aliases '{prior}' and '{alias}' cannot share "
+            f"listen port {listen_port} (TLS has no SNI to demux them)."
+          ),
+          file=sys.stderr,
+        )
+        sys.exit(1)
+      occupied[listen_port] = alias
+
 def __validate_service_dir(service_dir_path):
   if not os.path.exists(service_dir_path):
     print(f"Error: '{service_dir_path}' does not exist, please scaffold this service", file=sys.stderr)

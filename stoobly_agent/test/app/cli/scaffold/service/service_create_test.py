@@ -455,6 +455,21 @@ class TestScaffoldServiceCreate:
             assert result.exit_code == 1
             assert 'matches the primary service host' in result.output
 
+        def test_https_ip_aliases_same_port_fails(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'api.example.com',
+                '--scheme', 'https',
+                '--alias', '[::1]',
+                '--alias', '127.0.0.1',
+                'alias-https-ip-conflict',
+            ])
+            assert result.exit_code == 1
+            assert 'cannot share listen port' in result.output
+
         def test_invalid_alias_url_fails(self, runner: CliRunner, app_dir_path: str):
             result = runner.invoke(scaffold, [
                 'service', 'create',

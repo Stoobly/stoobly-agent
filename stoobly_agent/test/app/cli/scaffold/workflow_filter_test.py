@@ -21,6 +21,7 @@ from stoobly_agent.app.cli.scaffold.workflow_filter import (
   workflow_template_to_filter_mode,
 )
 from stoobly_agent.app.cli.scaffold_cli import scaffold
+from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
 from stoobly_agent.app.settings.constants import filter_action
 from stoobly_agent.config.constants import mode
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
@@ -28,7 +29,7 @@ from stoobly_agent.test.test_helper import reset
 
 
 def _service_url_pattern(service_url: str) -> str:
-  return f'{re.escape(service_url)}/?.*?'
+  return url_match_pattern(service_url)
 
 
 def build_workflow_filter_rules(
@@ -129,6 +130,9 @@ def test_build_include_filter_rule_escapes_ipv6_service_url():
   assert rule.pattern == _service_url_pattern(origin)
   assert re.fullmatch(rule.pattern, "https://[::1]/")
   assert re.fullmatch(rule.pattern, "https://[::1]/path")
+  # mitmproxy request.url uses unbracketed IPv6
+  assert re.fullmatch(rule.pattern, "https://::1/")
+  assert re.fullmatch(rule.pattern, "https://::1/path")
   assert not re.fullmatch(rule.pattern, "https://1")
 
 

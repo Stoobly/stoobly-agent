@@ -1,4 +1,3 @@
-import re
 from urllib.parse import urlparse
 
 from stoobly_agent.app.cli.helpers.set_rewrite_rule_service import set_rewrite_rule
@@ -31,6 +30,7 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
     method.GET, method.PATCH, method.POST, method.PUT, method.DELETE, method.OPTIONS
   ]
   modes = [mode.DEVELOP]
+  from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
 
   for origin in origins:
     parsed = urlparse(origin)
@@ -50,8 +50,8 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
     ):
       set_rewrite_rule(
         project_key.id,
-        # Escape so IPv6 brackets / dots are literals under re.fullmatch.
-        pattern=f'{re.escape(origin)}/?.*?',
+        # Match mitmproxy request.url (unbracketed IPv6) and bracketed origins.
+        pattern=url_match_pattern(origin),
         method=methods,
         mode=modes,
         hostname=service_config.upstream_hostname,

@@ -1,6 +1,41 @@
-from os.path import expanduser
+import re
+from types import SimpleNamespace
 
-from stoobly_agent.app.proxy.utils.origin_path import parse_origin_path_item
+from stoobly_agent.app.proxy.utils.origin_path import (
+  parse_origin_path_item,
+  request_origin_from_request,
+  request_origin_from_url,
+  url_match_pattern,
+)
+
+
+class TestRequestOrigin():
+  def test_brackets_ipv6_from_url(self):
+    assert request_origin_from_url('https://[::1]/path') == 'https://[::1]'
+    assert request_origin_from_url('https://[::1]:8443/x') == 'https://[::1]:8443'
+
+  def test_recovers_unbracketed_ipv6_without_port(self):
+    assert request_origin_from_url('https://::1/path') == 'https://[::1]'
+
+  def test_from_request_uses_host_port_scheme(self):
+    request = SimpleNamespace(scheme='https', host='::1', port=443, url='https://::1/')
+    assert request_origin_from_request(request) == 'https://[::1]'
+    request.port = 8443
+    assert request_origin_from_request(request) == 'https://[::1]:8443'
+
+
+class TestUrlMatchPattern():
+  def test_ipv6_matches_bracketed_and_unbracketed(self):
+    pattern = url_match_pattern('https://[::1]')
+    assert re.fullmatch(pattern, 'https://[::1]/')
+    assert re.fullmatch(pattern, 'https://::1/path')
+    assert not re.fullmatch(pattern, 'https://1')
+
+  def test_hostname_escapes_dots(self):
+    pattern = url_match_pattern('https://api.example.com')
+    assert re.fullmatch(pattern, 'https://api.example.com/x')
+    assert not re.fullmatch(pattern, 'https://apiXexampleXcom/x')
+
 
 class TestParseOriginPathItem():
 
@@ -41,4 +76,3 @@ class TestParseOriginPathItem():
     def test_empty_and_whitespace_inputs(self):
         assert parse_origin_path_item("") == (None, None)
         assert parse_origin_path_item("   ") == (None, None)
-

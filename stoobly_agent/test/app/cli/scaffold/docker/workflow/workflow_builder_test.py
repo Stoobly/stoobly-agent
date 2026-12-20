@@ -162,7 +162,7 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert any('entrypoints=${SERVICE_PORT}' in label for label in labels)
 
   def test_tls_ip_aliases_single_wildcard_hostsni_per_port(self, tmp_path):
-    """Only one HostSNI(`*`) catch-all per entrypoint for HTTPS IP aliases."""
+    """Only one HTTPS IP alias proxy per port (HostSNI(`*`) catch-all)."""
     service_builder = _service_builder(
       tmp_path,
       hostname='api.example.com',
@@ -175,13 +175,7 @@ class TestDockerWorkflowBuilderAliasProxies:
     builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
     builder.build_all()
 
-    rules = []
-    for name in builder.proxy_aliases:
-      labels = builder.services[name]['labels']
-      rules.append(next(label for label in labels if '.rule=' in label))
-
-    assert sum('HostSNI(`*`)' in rule for rule in rules) == 1
-    assert any(
-      'HostSNI(`127.0.0.1`)' in rule or 'HostSNI(`[::1]`)' in rule
-      for rule in rules
-    )
+    assert len(builder.proxy_aliases) == 1
+    labels = builder.services[builder.proxy_aliases[0]]['labels']
+    rule = next(label for label in labels if '.rule=' in label)
+    assert 'HostSNI(`*`)' in rule
