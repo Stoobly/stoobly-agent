@@ -891,7 +891,14 @@ def tail(ctx, **kwargs):
 @click.option('--log-level', default=INFO, type=click.Choice([DEBUG, INFO, WARNING, ERROR]), help='''
     Log levels can be "debug", "info", "warning", or "error"
 ''')
-@click.option('--mkcert', is_flag=True, help='Set to generate SSL certs for HTTPS services.')
+@click.option(
+  '--mkcert',
+  is_flag=True,
+  help=(
+    'Generate SSL certs for HTTPS services (primary and aliases). '
+    'Also runs by default on workflow up for missing certs.'
+  ),
+)
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace.')
 @click.option('--no-publish', is_flag=True, hidden=not is_docker_runtime, help='Do not publish all ports.')
 @click.option('--script-path', help='Path to intermediate script path.')
@@ -911,12 +918,14 @@ def up(**kwargs):
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
-  # Generate SSL certs for HTTPS services
-  if kwargs['mkcert']:
-    services = __get_services(
+  # Always sign missing HTTPS certs (primary + aliases) on the host before up.
+  # Reverse Docker .init also mkcerts, but published agent images can lag the
+  # CLI templates; alias proxies need {alias}-joined.pem mounted from APP_DIR.
+  if not dry_run:
+    mkcert_services = __get_services(
       app, service=kwargs['service'], without_core=True, workflow=[kwargs['workflow_name']]
     )
-    __services_mkcert(app, services)
+    __services_mkcert(app, mkcert_services)
 
   # Determine which workflow command to use based on app configuration
   services = __get_services(

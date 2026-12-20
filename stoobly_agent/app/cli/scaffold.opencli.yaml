@@ -474,7 +474,7 @@ command:
                 - name: level
                   acceptedValues: [debug, info, warning, error]
             - name: mkcert
-              description: Set to generate SSL certs for HTTPS services.
+              description: Generate SSL certs for HTTPS services (primary and aliases). Also runs by default on workflow up for missing certs.
             - name: namespace
               description: Workflow namespace. Defaults to workflow_name.
               arguments:

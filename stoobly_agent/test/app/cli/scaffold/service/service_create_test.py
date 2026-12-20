@@ -381,6 +381,11 @@ class TestScaffoldServiceCreate:
                 'https://api.staging.example.com',
                 'https://api.local:8080',
             ]
+            assert service_config.https_hostnames() == [
+                'api.example.com',
+                'api.staging.example.com',
+                'api.local',
+            ]
 
             with open(os.path.join(service.dir_path, '.config.yml'), 'r') as fp:
                 raw = yaml.safe_load(fp)

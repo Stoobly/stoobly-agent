@@ -172,7 +172,8 @@ class GatewayBase():
     entry_points = {}
     # HTTPS services use TCP routers with TLS passthrough to stoobly, so Traefik
     # does not terminate TLS. Static tls.certificates are unused; cert files for
-    # primary and aliases are created by workflow .init (ca-cert mkcert).
+    # primary and aliases are created on workflow up (host-side) and by reverse
+    # workflow .init when the agent image includes alias mkcert.
     traefik_config = {
       'accessLog': {
         'format': 'common',
