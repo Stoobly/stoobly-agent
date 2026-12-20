@@ -68,15 +68,35 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
     return self.build_extends(self.proxy_base, source_dir)
 
   @staticmethod
+  def _is_ip_hostname(hostname: str) -> bool:
+    """Return True when ``hostname`` is an IPv4/IPv6 literal (brackets optional)."""
+    if not hostname or hostname.startswith('${'):
+      return False
+    host = hostname[1:-1] if hostname.startswith('[') and hostname.endswith(']') else hostname
+    try:
+      ipaddress.ip_address(host)
+      return True
+    except ValueError:
+      return False
+
+  @staticmethod
   def traefik_host_rule_hostname(hostname: str, tls: bool) -> str:
     """Return hostname for a Traefik ``Host`` / ``HostSNI`` rule.
 
-    HTTP clients send ``Host: [::1]`` for IPv6, so non-TLS ``Host()`` rules need
-    brackets. Leave ``${...}`` tokens and already-bracketed values unchanged.
+    - HTTP ``Host()``: bracket IPv6 so rules match ``Host: [::1]``.
+    - TLS ``HostSNI()``: IP literals become ``*`` because TLS clients connecting
+      to an IP typically send no SNI, so ``HostSNI(`::1`)`` never matches.
+    - Leave ``${...}`` tokens and already-bracketed HTTP hosts unchanged.
     """
-    if not hostname or hostname.startswith('${') or hostname.startswith('['):
+    if not hostname or hostname.startswith('${'):
       return hostname
+
     if tls:
+      if DockerServiceBuilder._is_ip_hostname(hostname):
+        return '*'
+      return hostname
+
+    if hostname.startswith('['):
       return hostname
 
     try:

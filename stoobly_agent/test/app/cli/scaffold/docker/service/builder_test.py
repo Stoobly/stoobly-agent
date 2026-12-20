@@ -127,6 +127,27 @@ class TestDockerServiceBuilder:
       'traefik.http.routers.ipv6abc.rule=Host(`[::1]`)'
     )
 
+  def test_traefik_tls_ip_alias_uses_wildcard_hostsni(self, tmp_path):
+    """TLS to an IP sends no SNI; HostSNI(`*`) catches those connections."""
+    config = _service_config(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='https',
+      port=443,
+      aliases=['::1', '127.0.0.1'],
+    )
+    builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
+
+    ipv6_labels = builder.traefik_proxy_labels('ipv6tls', '::1', 443)
+    assert _rule_label(ipv6_labels) == (
+      'traefik.tcp.routers.ipv6tls.rule=HostSNI(`*`)'
+    )
+
+    ipv4_labels = builder.traefik_proxy_labels('ipv4tls', '127.0.0.1', 8443)
+    assert _rule_label(ipv4_labels) == (
+      'traefik.tcp.routers.ipv4tls.rule=HostSNI(`*`)'
+    )
+
   def test_write_builds_proxy_base_only_for_reverse_proxy(self, tmp_path):
     config = _service_config(
       tmp_path,
