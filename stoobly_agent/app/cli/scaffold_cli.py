@@ -918,6 +918,17 @@ def up(**kwargs):
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
+  # Capture first-time CA state before host-side mkcert; CertificateAuthority.sign
+  # creates CA files when missing and would otherwise skip the install prompt.
+  first_time_ca = (
+    not containerized
+    and not dry_run
+    and (
+      not os.path.exists(app.ca_certs_dir_path)
+      or not os.listdir(app.ca_certs_dir_path)
+    )
+  )
+
   # Always sign missing HTTPS certs (primary + aliases) on the host before up.
   # Reverse Docker .init also mkcerts, but published agent images can lag the
   # CLI templates; alias proxies need {alias}-joined.pem mounted from APP_DIR.
@@ -960,10 +971,7 @@ def up(**kwargs):
       )
 
     if not containerized and not dry_run:
-      # First time running the up command if ca certs folder does not exist or is empty
-      first_time = not os.path.exists(app.ca_certs_dir_path) or not os.listdir(app.ca_certs_dir_path)
-
-      if first_time:
+      if first_time_ca:
         # To improve FTUE, prompt install CA certificate for record workflow
         if workflow_command.workflow_template == WORKFLOW_RECORD_TYPE:
           # Install CA certs for record workflow

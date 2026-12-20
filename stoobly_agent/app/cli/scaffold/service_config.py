@@ -432,13 +432,19 @@ class ServiceConfig(Config):
     slug = re.sub(r'[^a-z0-9]+', '-', host).strip('-')
     return slug or 'alias'
 
-  def alias_proxy_targets(self) -> List[Tuple[str, int, str, str]]:
-    """Return ``(hostname, port, service_id, compose_slug)`` for alias proxies.
+  def alias_proxy_targets(self) -> List[Tuple[str, int, str, str, bool]]:
+    """Return alias proxy targets for reverse Docker.
+
+    Each tuple is
+    ``(hostname, port, service_id, compose_slug, port_inherited)``.
 
     Skips aliases that match the primary hostname and port. ``service_id`` is a
-    stable md5 hex used for Traefik router naming. ``compose_slug`` is a
-    human-readable hostname slug (with ``-{port}`` when needed for uniqueness)
-    used in compose service names as ``{service}.{slug}.proxy``.
+    stable md5 hex used for Traefik router naming (hostname-only when the alias
+    inherits the primary port so ``service update --port`` stays valid).
+    ``compose_slug`` is a human-readable hostname slug (with ``-{port}`` when
+    needed for uniqueness) used in
+    ``{service}.alias.{slug}.proxy``. ``port_inherited`` is True when the alias
+    omitted ``:port`` and should track ``${SERVICE_PORT}``.
     """
     targets = []
     seen = set()
@@ -447,9 +453,9 @@ class ServiceConfig(Config):
     primary_port = self.port
     for alias in self.aliases:
       host = self.hostname_from_alias(alias)
-      port = self.port_from_alias(alias)
-      if port is None:
-        port = primary_port
+      explicit_port = self.port_from_alias(alias)
+      port_inherited = explicit_port is None
+      port = primary_port if port_inherited else explicit_port
       if not host or port is None:
         continue
       if host.lower() == primary_host and port == primary_port:
@@ -458,9 +464,11 @@ class ServiceConfig(Config):
       if key in seen:
         continue
       seen.add(key)
-      service_id = hashlib.md5(
-        f"{self.scheme}://{host}:{port}".encode()
-      ).hexdigest()
+      if port_inherited:
+        id_material = f"{self.scheme}://{host}"
+      else:
+        id_material = f"{self.scheme}://{host}:{port}"
+      service_id = hashlib.md5(id_material.encode()).hexdigest()
       base_slug = self.slugify_alias_hostname(host)
       slug = base_slug
       if slug in used_slugs:
@@ -470,7 +478,7 @@ class ServiceConfig(Config):
         slug = f"{base_slug}-{port}-{suffix}"
         suffix += 1
       used_slugs.add(slug)
-      targets.append((host, port, service_id, slug))
+      targets.append((host, port, service_id, slug, port_inherited))
     return targets
 
   def load(self, config = None):

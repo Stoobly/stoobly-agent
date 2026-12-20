@@ -68,8 +68,8 @@ class TestReverseProxyDecorator:
     assert f"{SERVICE_PORT}" in command
 
   def test_alias_proxy_bakes_concrete_port_certs_and_reverse_mode(self):
-    """Aliases must not reuse primary regular mode or ${SERVICE_*} tokens."""
-    alias_name = 'myservice.alias-example-com.proxy'
+    """Aliases must not reuse primary regular mode or ${SERVICE_*} host tokens."""
+    alias_name = 'myservice.alias.alias-example-com.proxy'
     services = _decorate(
       {
         'upstream_hostname': 'api.example.com',
@@ -81,7 +81,9 @@ class TestReverseProxyDecorator:
       },
       proxy_services=['myservice.proxy', alias_name],
       proxy_aliases=[alias_name],
-      alias_targets=[('alias.example.com', 8443, 'abc', 'alias-example-com')],
+      alias_targets=[
+        ('alias.example.com', 8443, 'abc', 'alias-example-com', False),
+      ],
     )
 
     primary = services['myservice.proxy']['command']
@@ -102,3 +104,22 @@ class TestReverseProxyDecorator:
     assert SERVICE_HOSTNAME not in ' '.join(
       a for a in alias_cmd if isinstance(a, str) and 'joined.pem' in a
     )
+
+  def test_inherited_alias_port_tracks_service_port_env(self):
+    """Aliases without :port should use ${SERVICE_PORT} for update refresh."""
+    alias_name = 'myservice.alias.google-com.proxy'
+    services = _decorate(
+      {
+        'upstream_hostname': 'www.google.com',
+        'hostname': 'www.google.com',
+        'scheme': 'https',
+        'port': 443,
+        'upstream_scheme': 'https',
+        'upstream_port': 443,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('google.com', 443, 'abc', 'google-com', True)],
+    )
+    alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT

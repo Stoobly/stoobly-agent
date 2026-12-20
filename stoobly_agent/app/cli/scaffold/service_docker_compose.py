@@ -26,7 +26,9 @@ class ServiceDockerCompose():
     """Docker container names for reverse-proxy alias stoobly services."""
     config = ServiceConfig(self.service_dir_path)
     names = []
-    for _hostname, _port, _service_id, alias_slug in config.alias_proxy_targets():
+    for _hostname, _port, _service_id, alias_slug, _inherited in (
+      config.alias_proxy_targets()
+    ):
       compose_name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name=self.service_name,
         alias_slug=alias_slug,

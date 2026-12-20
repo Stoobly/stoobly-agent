@@ -150,7 +150,9 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     }
 
     self._proxy_alias_names = []
-    for hostname, port, service_id, alias_slug in self.config.alias_proxy_targets():
+    for hostname, port, service_id, alias_slug, port_inherited in (
+      self.config.alias_proxy_targets()
+    ):
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name=self.namespace,
         alias_slug=alias_slug,
@@ -164,13 +166,16 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
         SERVICE_PORT_ENV: str(port),
         SERVICE_ID_ENV: service_id,
       }
+      # Inherited alias ports track ${SERVICE_PORT} so service update --port +
+      # workflow up refreshes Traefik without rebuilding compose.
+      label_port = SERVICE_PORT if port_inherited else port
       service = {
         'depends_on': depends_on,
         'env_file': ['.env'],
         'environment': environment,
         'extends': extends,
         'labels': self.service_builder.traefik_proxy_labels(
-          service_id, hostname, port
+          service_id, hostname, label_port
         ),
         'networks': networks,
         'profiles': self.profiles,

@@ -1,8 +1,8 @@
 import os
 
 from ...constants import (
-  SERVICE_HOSTNAME, SERVICE_UPSTREAM_HOSTNAME, SERVICE_UPSTREAM_PORT,
-  SERVICE_UPSTREAM_SCHEME, STOOBLY_CERTS_DIR,
+  SERVICE_HOSTNAME, SERVICE_PORT, SERVICE_UPSTREAM_HOSTNAME,
+  SERVICE_UPSTREAM_PORT, SERVICE_UPSTREAM_SCHEME, STOOBLY_CERTS_DIR,
 )
 from ...local.workflow.builder import WorkflowBuilder
 
@@ -63,15 +63,30 @@ class CommandDecorator():
     targets = self.workflow_builder.config.alias_proxy_targets()
     names = getattr(self.workflow_builder, 'proxy_aliases', None) or []
 
-    for (hostname, port, _service_id, _slug), name in zip(targets, names):
+    for (hostname, port, _service_id, _slug, port_inherited), name in zip(
+      targets, names
+    ):
       proxy_service = services.get(name) or {}
       services[name] = {
         **proxy_service,
-        'command': self.command_for_alias(command, hostname, port),
+        'command': self.command_for_alias(
+          command, hostname, port, port_inherited=port_inherited
+        ),
       }
 
-  def command_for_alias(self, command, hostname: str, port: int):
-    """Return a copy of ``command`` with alias hostname/port and reverse mode."""
+  def command_for_alias(
+    self, command, hostname: str, port: int, port_inherited: bool = False
+  ):
+    """Return a copy of ``command`` with alias hostname/port and reverse mode.
+
+    Args:
+      command: Primary proxy command list.
+      hostname: Alias hostname for ``--certs``.
+      port: Resolved alias listen port.
+      port_inherited: When True, use ``${SERVICE_PORT}`` so primary port updates
+        from ``.env`` apply without rebuilding compose.
+    """
+    proxy_port = SERVICE_PORT if port_inherited else str(port)
     result = []
     i = 0
     while i < len(command):
@@ -81,7 +96,7 @@ class CommandDecorator():
         i += 2
         continue
       if arg == '--proxy-port' and i + 1 < len(command):
-        result.extend(['--proxy-port', str(port)])
+        result.extend(['--proxy-port', proxy_port])
         i += 2
         continue
       if arg == '--certs' and i + 1 < len(command):

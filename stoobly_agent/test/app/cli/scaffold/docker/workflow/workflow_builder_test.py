@@ -52,20 +52,24 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert builder.proxy_services == [builder.proxy] + builder.proxy_aliases
 
     targets = {
-      (host, port): (service_id, slug)
-      for host, port, service_id, slug in service_builder.config.alias_proxy_targets()
+      (host, port): (service_id, slug, inherited)
+      for host, port, service_id, slug, inherited in (
+        service_builder.config.alias_proxy_targets()
+      )
     }
     assert ('alias.example.com', 443) in targets
     assert ('other.example.com', 8443) in targets
     assert targets[('alias.example.com', 443)][1] == 'alias-example-com'
+    assert targets[('alias.example.com', 443)][2] is True
     assert targets[('other.example.com', 8443)][1] == 'other-example-com'
+    assert targets[('other.example.com', 8443)][2] is False
 
-    for (hostname, port), (service_id, alias_slug) in targets.items():
+    for (hostname, port), (service_id, alias_slug, inherited) in targets.items():
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name='myservice',
         alias_slug=alias_slug,
       )
-      assert name == f'myservice.{alias_slug}.proxy'
+      assert name == f'myservice.alias.{alias_slug}.proxy'
       assert name in builder.services
       alias_service = builder.services[name]
       assert alias_service['environment'][SERVICE_HOSTNAME_ENV] == hostname
@@ -79,8 +83,10 @@ class TestDockerWorkflowBuilderAliasProxies:
         f'routers.{service_id}.rule=' in label and f'`{hostname}`' in label
         for label in labels
       )
+      expected_port = '${SERVICE_PORT}' if inherited else str(port)
       assert any(
-        f'routers.{service_id}.entrypoints={port}' in label for label in labels
+        f'routers.{service_id}.entrypoints={expected_port}' in label
+        for label in labels
       )
       assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
 
@@ -99,19 +105,23 @@ class TestDockerWorkflowBuilderAliasProxies:
 
     targets = service_builder.config.alias_proxy_targets()
     assert len(targets) == 1
-    hostname, port, service_id, alias_slug = targets[0]
+    hostname, port, service_id, alias_slug, inherited = targets[0]
     assert hostname == 'google.com'
     assert alias_slug == 'google-com'
+    assert inherited is True
 
     name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
       service_name='myservice',
       alias_slug=alias_slug,
     )
-    assert name == 'myservice.google-com.proxy'
+    assert name == 'myservice.alias.google-com.proxy'
     labels = builder.services[name]['labels']
     rule = next(label for label in labels if '.rule=' in label)
     assert rule == (
       f'traefik.tcp.routers.{service_id}.rule=HostSNI(`google.com`)'
+    )
+    assert any(
+      f'entrypoints=${{SERVICE_PORT}}' in label for label in labels
     )
 
   def test_alias_compose_slug_disambiguates_same_host_different_ports(self, tmp_path):
@@ -123,9 +133,9 @@ class TestDockerWorkflowBuilderAliasProxies:
       aliases=['google.com', 'google.com:8443'],
     )
     targets = service_builder.config.alias_proxy_targets()
-    slugs = [slug for _h, _p, _id, slug in targets]
+    slugs = [slug for _h, _p, _id, slug, _inh in targets]
     assert slugs == ['google-com', 'google-com-8443']
-    assert 'myservice.google-com.proxy' == (
+    assert 'myservice.alias.google-com.proxy' == (
       WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name='myservice', alias_slug='google-com'
       )

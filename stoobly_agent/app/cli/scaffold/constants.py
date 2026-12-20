@@ -82,8 +82,11 @@ WORKFLOW_CONTAINER_SERVICE = 'service'
 WORKFLOW_CONTAINER_TEMPLATE = '{service_name}.{container}'
 WORKFLOW_CONTAINER_INIT_TEMPLATE = '{service_name}.' + WORKFLOW_CONTAINER_INIT
 WORKFLOW_CONTAINER_PROXY_TEMPLATE = '{service_name}.' + WORKFLOW_CONTAINER_PROXY
+# Reserved ``alias`` infix avoids colliding with another service whose name is
+# ``{service}.{alias-slug}`` (that service's primary proxy would be
+# ``{service}.{alias-slug}.proxy``).
 WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE = (
-  '{service_name}.{alias_slug}.' + WORKFLOW_CONTAINER_PROXY
+  '{service_name}.alias.{alias_slug}.' + WORKFLOW_CONTAINER_PROXY
 )
 WORKFLOW_DEVELOP_TYPE = 'develop'
 WORKFLOW_EXEC_TYPE = 'exec'
