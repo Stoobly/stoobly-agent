@@ -41,11 +41,15 @@ def iter_commands(
     origins = _service_origins(service_config, url)
 
     # Map each public host:port that differs from upstream so alias origins
-    # reach the same upstream as the primary.
+    # reach the configured upstream. For --local (host.docker.internal /
+    # localhost), keep the public listen port on the destination so
+    # host:81 is not collapsed to SERVICE_UPSTREAM_PORT.
     upstream_hostname = service_config.upstream_hostname
     upstream_port = service_config.upstream_port
     upstream_scheme = service_config.upstream_scheme
-    upstream_spec = f"{upstream_scheme}://{upstream_hostname}:{upstream_port}"
+    local_upstream = upstream_hostname in (
+      'host.docker.internal', 'localhost'
+    )
     host_port_pairs = _service_host_port_pairs(service_config)
     for hostname, port, scheme in host_port_pairs:
       if (
@@ -53,9 +57,10 @@ def iter_commands(
         port != upstream_port or
         scheme != upstream_scheme
       ):
+        dest_port = port if local_upstream else upstream_port
         proxy_regular_upstreams.append('--proxy-regular-upstream')
         proxy_regular_upstreams.append(
-          f"{hostname}:{port}={upstream_spec}"
+          f"{hostname}:{port}={upstream_scheme}://{upstream_hostname}:{dest_port}"
         )
 
     if origins:

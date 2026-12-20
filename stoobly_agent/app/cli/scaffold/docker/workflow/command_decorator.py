@@ -21,7 +21,11 @@ class CommandDecorator():
     config = self.workflow_builder.config
 
     if config.upstream_hostname == 'host.docker.internal':
-      return f"upstream:{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+      # --local: keep the public listen port (not SERVICE_UPSTREAM_PORT).
+      return (
+        f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
+      )
 
     if config.hostname != config.upstream_hostname or config.scheme != config.upstream_scheme or config.port != config.upstream_port:
       return f"reverse:{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
@@ -114,11 +118,17 @@ class CommandDecorator():
     proxy_service = services.get(primary) or {}
     primary_command = list(command)
     config = self.workflow_builder.config
+    destination_port = (
+      SERVICE_PORT
+      if config.upstream_hostname == 'host.docker.internal'
+      else None
+    )
     primary_command.extend(
       self.proxy_regular_upstream_args(
         config.hostname,
         config.port,
         left_side=f"{SERVICE_HOSTNAME}:{SERVICE_PORT}",
+        destination_port=destination_port,
       )
     )
     services[primary] = {
