@@ -423,13 +423,13 @@ class ServiceConfig(Config):
     """Return a compose-safe slug for an alias hostname.
 
     Examples:
-      ``google.com`` → ``google-com``
+      ``google.com`` → ``google_com``
       ``[::1]`` → ``1``
     """
     host = (hostname or '').strip().lower()
     if host.startswith('[') and ']' in host:
       host = host[1:host.index(']')]
-    slug = re.sub(r'[^a-z0-9]+', '-', host).strip('-')
+    slug = re.sub(r'[^a-z0-9]+', '_', host).strip('_')
     return slug or 'alias'
 
   def alias_proxy_targets(self) -> List[Tuple[str, int, str, str, bool]]:
@@ -441,7 +441,7 @@ class ServiceConfig(Config):
     Skips aliases that match the primary hostname and port. ``service_id`` is a
     stable md5 hex used for Traefik router naming (hostname-only when the alias
     inherits the primary port so ``service update --port`` stays valid).
-    ``compose_slug`` is a human-readable hostname slug (with ``-{port}`` when
+    ``compose_slug`` is a human-readable hostname slug (with ``_{port}`` when
     needed for uniqueness) used in
     ``{service}.alias.{slug}.proxy``. ``port_inherited`` is True when the alias
     omitted ``:port`` and should track ``${SERVICE_PORT}``.
@@ -472,10 +472,10 @@ class ServiceConfig(Config):
       base_slug = self.slugify_alias_hostname(host)
       slug = base_slug
       if slug in used_slugs:
-        slug = f"{base_slug}-{port}"
+        slug = f"{base_slug}_{port}"
       suffix = 2
       while slug in used_slugs:
-        slug = f"{base_slug}-{port}-{suffix}"
+        slug = f"{base_slug}_{port}_{suffix}"
         suffix += 1
       used_slugs.add(slug)
       targets.append((host, port, service_id, slug, port_inherited))
