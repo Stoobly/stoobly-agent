@@ -110,3 +110,45 @@ class TestHostsFileManagerInstallUninstall():
     assert SCAFFOLD_HOSTS_DELIMITTER_BEGIN not in contents_after
     assert SCAFFOLD_HOSTS_DELIMITTER_END not in contents_after
 
+  def test_hostname_installed_matches_whole_token_not_substring(self, tmp_path):
+    dest_path = tmp_path / "hosts"
+    dest_path.write_text(
+      "127.0.0.1 localhost\n"
+      f"{SCAFFOLD_HOSTS_DELIMITTER_BEGIN}"
+      "127.0.0.1 www.google.com\n"
+      "::1       www.google.com\n"
+      f"{SCAFFOLD_HOSTS_DELIMITTER_END}"
+    )
+
+    manager = HostsFileManager(hosts_file_path=str(dest_path))
+
+    assert manager.hostname_installed(["www.google.com"])
+    assert not manager.hostname_installed(["google.com"])
+    assert not manager.hostname_installed(["www.google.com", "google.com"])
+
+  def test_install_does_not_skip_alias_when_primary_is_prefix_host(self, tmp_path):
+    dest_path = tmp_path / "hosts"
+    dest_path.write_text("127.0.0.1 localhost\n")
+
+    manager = HostsFileManager(hosts_file_path=str(dest_path))
+    manager.install_hostnames(["www.google.com"])
+    manager.install_hostnames(["www.google.com", "google.com"])
+
+    contents = dest_path.read_text()
+    assert "127.0.0.1 www.google.com\n" in contents
+    assert "127.0.0.1 google.com\n" in contents
+    assert contents.count("127.0.0.1 www.google.com\n") == 1
+
+  def test_uninstall_does_not_remove_prefix_host_as_substring(self, tmp_path):
+    dest_path = tmp_path / "hosts"
+    dest_path.write_text("127.0.0.1 localhost\n")
+
+    manager = HostsFileManager(hosts_file_path=str(dest_path))
+    manager.install_hostnames(["www.google.com", "google.com"])
+    manager.uninstall_hostnames(["google.com"])
+
+    contents = dest_path.read_text()
+    assert "127.0.0.1 www.google.com\n" in contents
+    assert "127.0.0.1 google.com\n" not in contents
+    assert "::1       google.com\n" not in contents
+
