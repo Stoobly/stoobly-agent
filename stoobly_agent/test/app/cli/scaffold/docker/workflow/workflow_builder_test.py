@@ -73,9 +73,10 @@ class TestDockerWorkflowBuilderAliasProxies:
       assert name == f'myservice.{alias_slug}.proxy'
       assert name in builder.services
       alias_service = builder.services[name]
-      assert alias_service['environment'][SERVICE_HOSTNAME_ENV] == hostname
-      assert alias_service['environment'][SERVICE_PORT_ENV] == str(port)
-      assert 'SERVICE_ID' not in alias_service['environment']
+      assert alias_service['environment'] == {
+        SERVICE_HOSTNAME_ENV: hostname,
+        SERVICE_PORT_ENV: str(port),
+      }
       assert alias_service['env_file'] == ['.env']
       # Must not extend proxy_base (stale templated HostSNI would merge in).
       assert alias_service['extends']['service'] == 'context_base'
@@ -90,6 +91,27 @@ class TestDockerWorkflowBuilderAliasProxies:
         for label in labels
       )
       assert not any('${SERVICE_HOSTNAME}' in label for label in labels)
+
+  def test_alias_environment_omits_env_name_vars(self, tmp_path):
+    service_builder = _service_builder(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='https',
+      port=443,
+      aliases=['alias.example.com'],
+    )
+    service_builder.with_env(['TEST'])
+    service_builder.build_proxy_base()
+    assert 'TEST' in service_builder.proxy_base_service['environment']
+
+    workflow_path = tmp_path / 'myservice' / 'mock'
+    workflow_path.mkdir()
+    builder = DockerWorkflowBuilder(str(workflow_path), service_builder)
+    builder.build_all()
+
+    alias_name = builder.proxy_aliases[0]
+    assert 'TEST' not in builder.services[alias_name]['environment']
+    assert builder.services[alias_name]['env_file'] == ['.env']
 
   def test_alias_labels_use_alias_hostname_not_primary(self, tmp_path):
     service_builder = _service_builder(

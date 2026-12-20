@@ -156,7 +156,6 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
       return
 
     proxy_base = self.service_builder.proxy_base_service
-    base_environment = dict(proxy_base.get('environment') or {})
     base_volumes = list(proxy_base.get('volumes') or [])
     extends = {
       'file': os.path.relpath(
@@ -180,10 +179,11 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
       depends_on = {}
       networks = {self.egress_network_name: {}}
-      # SERVICE_ID is not set here: alias Traefik router ids use
-      # ${SERVICE_ID}-{slug}, which Compose interpolates from the service .env.
+      # Only override hostname/port for Traefik/runtime identity. Custom
+      # --env-name vars come from env_file (.env), same as primary via env_file.
+      # SERVICE_ID is not set: alias Traefik router ids use ${SERVICE_ID}-{slug}
+      # interpolated from the service .env.
       environment = {
-        **base_environment,
         SERVICE_HOSTNAME_ENV: hostname,
         SERVICE_PORT_ENV: str(port),
       }
