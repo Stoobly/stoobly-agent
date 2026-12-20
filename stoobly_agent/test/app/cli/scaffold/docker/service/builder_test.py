@@ -110,6 +110,23 @@ class TestDockerServiceBuilder:
       'traefik.http.routers.abc123.rule=Host(`alias.example.com`)'
     )
 
+  def test_traefik_http_host_rule_brackets_ipv6_alias(self, tmp_path):
+    """HTTP Host() must match Host: [::1] from clients."""
+    config = _service_config(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='http',
+      port=80,
+      aliases=['::1'],
+    )
+    builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
+
+    labels = builder.traefik_proxy_labels('ipv6abc', '::1', 80)
+
+    assert _rule_label(labels) == (
+      'traefik.http.routers.ipv6abc.rule=Host(`[::1]`)'
+    )
+
   def test_write_builds_proxy_base_only_for_reverse_proxy(self, tmp_path):
     config = _service_config(
       tmp_path,

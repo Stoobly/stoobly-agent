@@ -1,3 +1,4 @@
+import ipaddress
 import os
 import pdb
 
@@ -66,6 +67,25 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
   def build_extends_proxy_base(self, source_dir: str):
     return self.build_extends(self.proxy_base, source_dir)
 
+  @staticmethod
+  def traefik_host_rule_hostname(hostname: str, tls: bool) -> str:
+    """Return hostname for a Traefik ``Host`` / ``HostSNI`` rule.
+
+    HTTP clients send ``Host: [::1]`` for IPv6, so non-TLS ``Host()`` rules need
+    brackets. Leave ``${...}`` tokens and already-bracketed values unchanged.
+    """
+    if not hostname or hostname.startswith('${') or hostname.startswith('['):
+      return hostname
+    if tls:
+      return hostname
+
+    try:
+      if ipaddress.ip_address(hostname).version == 6:
+        return f"[{hostname}]"
+    except ValueError:
+      pass
+    return hostname
+
   def traefik_proxy_labels(self, service_id: str, hostname: str, port) -> list:
     """Return Traefik router labels for a reverse-proxy listener.
 
@@ -76,10 +96,11 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
     """
     matcher = 'HostSNI' if self.config.tls else 'Host'
     protocol = 'tcp' if self.config.tls else 'http'
+    rule_hostname = self.traefik_host_rule_hostname(hostname, self.config.tls)
     labels = [
       'traefik.enable=true',
       f"traefik.{protocol}.routers.{service_id}.entrypoints={port}",
-      f"traefik.{protocol}.routers.{service_id}.rule={matcher}(`{hostname}`)",
+      f"traefik.{protocol}.routers.{service_id}.rule={matcher}(`{rule_hostname}`)",
     ]
     if self.config.tls:
       labels.append(
