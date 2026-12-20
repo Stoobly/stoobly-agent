@@ -106,17 +106,28 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
       pass
     return hostname
 
-  def traefik_proxy_labels(self, service_id: str, hostname: str, port) -> list:
+  def traefik_proxy_labels(
+    self, service_id: str, hostname: str, port, rule_hostname: str = None
+  ) -> list:
     """Return Traefik router labels for a reverse-proxy listener.
 
     Compose interpolates ``${VAR}`` from the project ``.env`` at parse time, not
     from a service ``environment`` block. Callers that need per-alias routers
     must pass concrete hostname/port/id values rather than relying on env
     overrides.
+
+    Args:
+      service_id: Traefik router/service id.
+      hostname: Public hostname (used when ``rule_hostname`` is omitted).
+      port: Entrypoint / backend port.
+      rule_hostname: Optional explicit ``Host`` / ``HostSNI`` match value
+        (e.g. ``*`` for a TLS IP catch-all). When omitted, derived from
+        ``hostname`` via ``traefik_host_rule_hostname``.
     """
     matcher = 'HostSNI' if self.config.tls else 'Host'
     protocol = 'tcp' if self.config.tls else 'http'
-    rule_hostname = self.traefik_host_rule_hostname(hostname, self.config.tls)
+    if rule_hostname is None:
+      rule_hostname = self.traefik_host_rule_hostname(hostname, self.config.tls)
     labels = [
       'traefik.enable=true',
       f"traefik.{protocol}.routers.{service_id}.entrypoints={port}",

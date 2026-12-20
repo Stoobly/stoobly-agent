@@ -150,6 +150,9 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     }
 
     self._proxy_alias_names = []
+    # At most one TLS HostSNI(`*`) catch-all per entrypoint: no-SNI clients
+    # (IP HTTPS) cannot be demuxed to multiple alias proxies on the same port.
+    tls_ip_catch_all_ports = set()
     for hostname, port, service_id, alias_slug, port_inherited in (
       self.config.alias_proxy_targets()
     ):
@@ -169,13 +172,24 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
       # Inherited alias ports track ${SERVICE_PORT} so service update --port +
       # workflow up refreshes Traefik without rebuilding compose.
       label_port = SERVICE_PORT if port_inherited else port
+      rule_hostname = None
+      if (
+        self.config.tls
+        and self.service_builder._is_ip_hostname(hostname)
+      ):
+        if port in tls_ip_catch_all_ports:
+          # Keep a non-wildcard rule so Traefik does not see duplicate HostSNI(`*`).
+          rule_hostname = hostname
+        else:
+          tls_ip_catch_all_ports.add(port)
+          rule_hostname = '*'
       service = {
         'depends_on': depends_on,
         'env_file': ['.env'],
         'environment': environment,
         'extends': extends,
         'labels': self.service_builder.traefik_proxy_labels(
-          service_id, hostname, label_port
+          service_id, hostname, label_port, rule_hostname=rule_hostname
         ),
         'networks': networks,
         'profiles': self.profiles,

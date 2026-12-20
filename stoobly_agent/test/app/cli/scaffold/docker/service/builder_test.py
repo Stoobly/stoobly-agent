@@ -148,6 +148,25 @@ class TestDockerServiceBuilder:
       'traefik.tcp.routers.ipv4tls.rule=HostSNI(`*`)'
     )
 
+  def test_traefik_tls_ip_rule_hostname_override_avoids_duplicate_wildcard(
+    self, tmp_path
+  ):
+    """Callers can force a non-wildcard rule when catch-all is already used."""
+    config = _service_config(
+      tmp_path,
+      hostname='api.example.com',
+      scheme='https',
+      port=443,
+    )
+    builder = DockerServiceBuilder(config, app_builder=_app_builder(tmp_path))
+
+    labels = builder.traefik_proxy_labels(
+      'secondip', '127.0.0.1', 443, rule_hostname='127.0.0.1'
+    )
+    assert _rule_label(labels) == (
+      'traefik.tcp.routers.secondip.rule=HostSNI(`127.0.0.1`)'
+    )
+
   def test_write_builds_proxy_base_only_for_reverse_proxy(self, tmp_path):
     config = _service_config(
       tmp_path,
