@@ -24,7 +24,8 @@ def _decorate(
   workflow_builder = MagicMock()
   for key, value in config_attrs.items():
     setattr(workflow_builder.config, key, value)
-  workflow_builder.config.openapi_specification = False
+  if 'openapi_specification' not in config_attrs:
+    workflow_builder.config.openapi_specification = False
   workflow_builder.config.alias_proxy_targets.return_value = alias_targets or []
   workflow_builder.proxy = 'myservice.proxy'
   if namespace is not None:
@@ -59,6 +60,42 @@ class TestReverseProxyDecorator:
     assert 'public' in command
     assert '--response-fixtures-path' in command
     assert 'fixtures.yml' in command
+
+  def test_openapi_uses_container_relative_path(self, tmp_path):
+    openapi = tmp_path / 'openapi.yml'
+    openapi.write_text('openapi: 3.0.0\n')
+    services = _decorate({
+      'upstream_hostname': 'example.com',
+      'hostname': 'example.com',
+      'scheme': 'http',
+      'port': 80,
+      'upstream_scheme': 'http',
+      'upstream_port': 80,
+      'openapi_specification': True,
+      'openapi_specification_path': str(openapi),
+    })
+
+    command = services['myservice.proxy']['command']
+    assert '--openapi-specification-path' in command
+    assert command[command.index('--openapi-specification-path') + 1] == (
+      '../openapi.yml'
+    )
+    assert str(openapi) not in command
+
+  def test_openapi_omitted_when_host_file_missing(self):
+    services = _decorate({
+      'upstream_hostname': 'example.com',
+      'hostname': 'example.com',
+      'scheme': 'http',
+      'port': 80,
+      'upstream_scheme': 'http',
+      'upstream_port': 80,
+      'openapi_specification': True,
+      'openapi_specification_path': '/nonexistent/openapi.yml',
+    })
+
+    command = services['myservice.proxy']['command']
+    assert '--openapi-specification-path' not in command
 
   def test_https_uses_service_hostname_cert_token(self):
     services = _decorate({

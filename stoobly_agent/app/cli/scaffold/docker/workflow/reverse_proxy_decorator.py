@@ -1,9 +1,12 @@
 import os
 import pdb
 
-from ...constants import SERVICE_PORT
+from ...constants import OPENAPI_SPECIFICATION_FILE_NAME, SERVICE_PORT
 from ...local.workflow.builder import WorkflowBuilder
 from .command_decorator import CommandDecorator
+
+# Relative to container working_dir (.../services/${SERVICE_NAME}/${WORKFLOW_NAME}).
+_OPENAPI_CONTAINER_PATH = os.path.join('..', OPENAPI_SPECIFICATION_FILE_NAME)
 
 class ReverseProxyDecorator(CommandDecorator):
 
@@ -30,10 +33,11 @@ class ReverseProxyDecorator(CommandDecorator):
     ]
 
     if config.openapi_specification:
-      openapi_specification_path = config.openapi_specification_path
-      if os.path.exists(openapi_specification_path):
+      # Exists-check uses the host service path; bake a container-relative path
+      # so compose is not tied to the machine that ran service create --apply.
+      if os.path.exists(config.openapi_specification_path):
         command.append('--openapi-specification-path')
-        command.append(openapi_specification_path)
+        command.append(_OPENAPI_CONTAINER_PATH)
 
     command.extend(self.https_certs_for_proxy())
     self.apply_proxy_command(command)
