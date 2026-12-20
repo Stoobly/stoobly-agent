@@ -180,8 +180,8 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
       depends_on = {}
       networks = {self.egress_network_name: {}}
-      # SERVICE_ID is not set here: Traefik uses the concrete id in labels, and
-      # Compose does not read service environment for ${SERVICE_ID} interpolation.
+      # SERVICE_ID is not set here: alias Traefik router ids use
+      # ${SERVICE_ID}-{slug}, which Compose interpolates from the service .env.
       environment = {
         **base_environment,
         SERVICE_HOSTNAME_ENV: hostname,

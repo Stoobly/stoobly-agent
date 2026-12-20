@@ -113,8 +113,9 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
 
     Compose interpolates ``${VAR}`` from the project ``.env`` at parse time, not
     from a service ``environment`` block. Callers that need per-alias routers
-    must pass concrete hostname/port/id values rather than relying on env
-    overrides.
+    must pass concrete hostname/port values (or ``${SERVICE_PORT}`` /
+    ``${SERVICE_ID}-{slug}`` from ``.env``) rather than relying on container
+    environment overrides.
 
     Args:
       service_id: Traefik router/service id.

@@ -14,6 +14,7 @@ from .constants import (
   SERVICE_ALIASES_ENV,
   SERVICE_DETACHED_ENV,
   SERVICE_HOSTNAME_ENV,
+  SERVICE_ID,
   SERVICE_ID_ENV,
   SERVICE_LOCAL_ENV,
   SERVICE_NAME_ENV,
@@ -439,18 +440,17 @@ class ServiceConfig(Config):
     ``(hostname, port, service_id, compose_slug, port_inherited)``.
 
     Skips aliases that match the primary hostname and port. ``service_id`` is
-    ``{primary_id}-{compose_slug}`` for Traefik router naming (links the alias
-    router to the primary service id). ``compose_slug`` is a human-readable
-    hostname slug (with ``_{port}`` when needed for uniqueness) used in
-    ``{service}.{slug}.proxy``. ``port_inherited`` is True when the alias
-    omitted ``:port`` and should track ``${SERVICE_PORT}``.
+    ``${SERVICE_ID}-{compose_slug}`` for Traefik router naming (Compose
+    interpolates ``SERVICE_ID`` from the service ``.env``). ``compose_slug`` is
+    a human-readable hostname slug (with ``_{port}`` when needed for
+    uniqueness) used in ``{service}.{slug}.proxy``. ``port_inherited`` is True
+    when the alias omitted ``:port`` and should track ``${SERVICE_PORT}``.
     """
     targets = []
     seen = set()
     used_slugs = set()
     primary_host = (self.hostname or '').lower()
     primary_port = self.port
-    primary_id = self.id
     for alias in self.aliases:
       host = self.hostname_from_alias(alias)
       explicit_port = self.port_from_alias(alias)
@@ -473,7 +473,7 @@ class ServiceConfig(Config):
         slug = f"{base_slug}_{port}_{suffix}"
         suffix += 1
       used_slugs.add(slug)
-      service_id = f"{primary_id}-{slug}"
+      service_id = f"{SERVICE_ID}-{slug}"
       targets.append((host, port, service_id, slug, port_inherited))
     return targets
 
