@@ -17,6 +17,11 @@ class TestRequestOrigin():
   def test_recovers_unbracketed_ipv6_without_port(self):
     assert request_origin_from_url('https://::1/path') == 'https://[::1]'
 
+  def test_recovers_unbracketed_ipv6_with_port(self):
+    assert request_origin_from_url('https://::1:8443/path') == 'https://[::1]:8443'
+    # Trailing :1 on a real IPv6 address is part of the address, not a port.
+    assert request_origin_from_url('https://2001:db8::1/path') == 'https://[2001:db8::1]'
+
   def test_from_request_uses_host_port_scheme(self):
     request = SimpleNamespace(scheme='https', host='::1', port=443, url='https://::1/')
     assert request_origin_from_request(request) == 'https://[::1]'
@@ -30,11 +35,19 @@ class TestUrlMatchPattern():
     assert re.fullmatch(pattern, 'https://[::1]/')
     assert re.fullmatch(pattern, 'https://::1/path')
     assert not re.fullmatch(pattern, 'https://1')
+    assert not re.fullmatch(pattern, 'https://::1:8443/path')
+
+  def test_ipv6_with_explicit_port(self):
+    pattern = url_match_pattern('https://[::1]:8443')
+    assert re.fullmatch(pattern, 'https://[::1]:8443/x')
+    assert re.fullmatch(pattern, 'https://::1:8443/')
+    assert not re.fullmatch(pattern, 'https://::1/path')
 
   def test_hostname_escapes_dots(self):
     pattern = url_match_pattern('https://api.example.com')
     assert re.fullmatch(pattern, 'https://api.example.com/x')
     assert not re.fullmatch(pattern, 'https://apiXexampleXcom/x')
+    assert not re.fullmatch(pattern, 'https://api.example.com:8443/x')
 
 
 class TestParseOriginPathItem():

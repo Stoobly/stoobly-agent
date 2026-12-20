@@ -134,6 +134,7 @@ def test_build_include_filter_rule_escapes_ipv6_service_url():
   assert re.fullmatch(rule.pattern, "https://::1/")
   assert re.fullmatch(rule.pattern, "https://::1/path")
   assert not re.fullmatch(rule.pattern, "https://1")
+  assert not re.fullmatch(rule.pattern, "https://::1:8443/path")
 
 
 def _read_settings(context_dir: pathlib.Path) -> dict:

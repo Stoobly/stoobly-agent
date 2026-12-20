@@ -386,7 +386,7 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     if not os.path.exists(self.compose_path):
       return ''
 
-    command = ['COMPOSE_IGNORE_ORPHANS=true', 'docker', 'compose']
+    command = ['docker', 'compose']
     command_options = []
 
     # Add docker compose file
@@ -424,6 +424,8 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
 
     command += command_options
     command.append('up')
+    # Drop alias/proxy containers removed from compose after service update --apply.
+    command.append('--remove-orphans')
 
     if not options.get('attached'):
       command.append('-d')
@@ -460,6 +462,7 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     command.append(f"-p {options['namespace']}")
 
     command.append('down')
+    command.append('--remove-orphans')
     command.append('--volumes')
     command.append('--rmi local')
 

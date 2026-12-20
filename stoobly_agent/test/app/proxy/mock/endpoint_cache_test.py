@@ -216,10 +216,22 @@ class TestRequestPortStr:
       ("ws://api.example.com/x", "0"),
       ("ftp://api.example.com/x", "0"),
       ("/relative/path", "0"),
+      ("https://::1/path", "443"),
+      ("https://::1:8443/path", "8443"),
+      ("https://[::1]:8443/path", "8443"),
     ],
   )
   def test_port_for_url(self, url, expected):
     assert endpoint_cache_module._request_port_str(urlparse(url)) == expected
+
+  def test_hostname_recovers_unbracketed_ipv6(self):
+    assert endpoint_cache_module._request_hostname(urlparse("https://::1/path")) == "::1"
+    assert endpoint_cache_module._request_hostname(
+      urlparse("https://::1:8443/path")
+    ) == "::1"
+    assert endpoint_cache_module._request_hostname(
+      urlparse("https://2001:db8::1/path")
+    ) == "2001:db8::1"
 
 
 class TestEndpointHostnameFromNetloc:

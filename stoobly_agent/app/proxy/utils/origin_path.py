@@ -119,13 +119,42 @@ def _format_origin(scheme: str, host: str, port) -> str:
   return f"{origin}:{port_int}"
 
 
+def split_unbracketed_ipv6_netloc(netloc: str):
+  """Split an unbracketed IPv6 ``netloc`` into ``(host, port)``.
+
+  ``urlparse`` leaves ``hostname``/``port`` unusable for ``https://::1/...`` and
+  can treat ``::1:8443`` as a single IPv6 address. Prefer ``host:port`` when the
+  trailing segment is decimal digits and the remainder is a valid IPv6 host.
+
+  Args:
+    netloc: Authority without userinfo (e.g. ``::1`` or ``::1:8443``).
+
+  Returns:
+    ``(host, port)`` or ``(None, None)`` when recovery fails.
+  """
+  if not netloc:
+    return None, None
+  host_part, sep, maybe_port = netloc.rpartition(':')
+  if sep and maybe_port.isdigit():
+    try:
+      ipaddress.ip_address(host_part)
+      return host_part, int(maybe_port)
+    except ValueError:
+      pass
+  try:
+    ipaddress.ip_address(netloc)
+    return netloc, None
+  except ValueError:
+    return None, None
+
+
 def request_origin_from_url(url: str) -> str:
   """
   Build origin from URL string: 'scheme://host[:port]'
 
   Bracketed IPv6 URLs parse normally. Unbracketed mitmproxy-style URLs such as
-  ``https://::1/path`` have ``hostname is None``; recover the host from
-  ``netloc`` when it is a bare IPv6 literal (no port).
+  ``https://::1/path`` have ``hostname is None``; recover host (and optional
+  port) from ``netloc``.
   """
   try:
     from urllib.parse import urlparse
@@ -134,17 +163,27 @@ def request_origin_from_url(url: str) -> str:
       return ''
     host = parsed.hostname
     port = None
+    port_error = False
     try:
       port = parsed.port
     except ValueError:
       port = None
-    if not host and parsed.netloc:
-      netloc = parsed.netloc.rsplit('@', 1)[-1]
-      try:
-        ipaddress.ip_address(netloc)
-        host = netloc
-      except ValueError:
+      port_error = True
+    netloc = (parsed.netloc or '').rsplit('@', 1)[-1]
+    # urlparse mishandles unbracketed IPv6 (hostname None, or truncated like
+    # ``2001`` with a ValueError on ``.port``). Recover from netloc.
+    needs_ipv6_recovery = (
+      netloc
+      and '[' not in netloc
+      and netloc.count(':') >= 2
+      and (not host or port_error)
+    )
+    if needs_ipv6_recovery:
+      host, recovered_port = split_unbracketed_ipv6_netloc(netloc)
+      if host is None:
         return ''
+      if recovered_port is not None:
+        port = recovered_port
     return _format_origin(parsed.scheme, host, port)
   except Exception:
     return ''
@@ -196,11 +235,14 @@ def url_match_pattern(origin: str) -> str:
     is_ipv6 = ipaddress.ip_address(host).version == 6
   except ValueError:
     is_ipv6 = False
+  # Path suffix must start with `/` (or be empty) so a default-port origin
+  # does not also match the same host with an explicit non-default port.
+  path_suffix = '(?:/.*)?'
   if not is_ipv6:
-    return f'{re.escape(origin)}/?.*?'
+    return f'{re.escape(origin)}{path_suffix}'
   host_pat = rf'\[?{re.escape(host)}\]?'
   port_pat = re.escape(f':{parsed.port}') if parsed.port is not None else ''
-  return rf'{re.escape(parsed.scheme)}://{host_pat}{port_pat}/?.*?'
+  return rf'{re.escape(parsed.scheme)}://{host_pat}{port_pat}{path_suffix}'
 
 
 def origin_matches(pattern: str, req_origin: str) -> bool:
