@@ -4,7 +4,7 @@ import pdb
 from typing import List, Union
 
 from ...constants import (
-  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID, SERVICE_ID_ENV,
+  SERVICE_HOSTNAME, SERVICE_HOSTNAME_ENV, SERVICE_ID,
   SERVICE_PORT, SERVICE_PORT_ENV,
   WORKFLOW_CONTAINER_INIT_TEMPLATE, WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
   WORKFLOW_CONTAINER_PROXY_TEMPLATE, WORKFLOW_NAME
@@ -180,11 +180,12 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
 
       depends_on = {}
       networks = {self.egress_network_name: {}}
+      # SERVICE_ID is not set here: Traefik uses the concrete id in labels, and
+      # Compose does not read service environment for ${SERVICE_ID} interpolation.
       environment = {
         **base_environment,
         SERVICE_HOSTNAME_ENV: hostname,
         SERVICE_PORT_ENV: str(port),
-        SERVICE_ID_ENV: service_id,
       }
       # Inherited alias ports track ${SERVICE_PORT} so service update --port +
       # workflow up refreshes Traefik without rebuilding compose.

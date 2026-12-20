@@ -2,7 +2,6 @@ from unittest.mock import MagicMock
 
 from stoobly_agent.app.cli.scaffold.constants import (
   SERVICE_HOSTNAME_ENV,
-  SERVICE_ID_ENV,
   SERVICE_PORT_ENV,
   WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
 )
@@ -74,7 +73,7 @@ class TestDockerWorkflowBuilderAliasProxies:
       alias_service = builder.services[name]
       assert alias_service['environment'][SERVICE_HOSTNAME_ENV] == hostname
       assert alias_service['environment'][SERVICE_PORT_ENV] == str(port)
-      assert alias_service['environment'][SERVICE_ID_ENV] == service_id
+      assert 'SERVICE_ID' not in alias_service['environment']
       assert alias_service['env_file'] == ['.env']
       # Must not extend proxy_base (stale templated HostSNI would merge in).
       assert alias_service['extends']['service'] == 'context_base'
