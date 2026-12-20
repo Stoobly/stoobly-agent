@@ -438,11 +438,10 @@ class ServiceConfig(Config):
     Each tuple is
     ``(hostname, port, service_id, compose_slug, port_inherited)``.
 
-    Skips aliases that match the primary hostname and port. ``service_id`` is a
-    stable md5 hex used for Traefik router naming (hostname-only when the alias
-    inherits the primary port so ``service update --port`` stays valid).
-    ``compose_slug`` is a human-readable hostname slug (with ``_{port}`` when
-    needed for uniqueness) used in
+    Skips aliases that match the primary hostname and port. ``service_id`` is
+    ``{primary_id}-{compose_slug}`` for Traefik router naming (links the alias
+    router to the primary service id). ``compose_slug`` is a human-readable
+    hostname slug (with ``_{port}`` when needed for uniqueness) used in
     ``{service}.alias.{slug}.proxy``. ``port_inherited`` is True when the alias
     omitted ``:port`` and should track ``${SERVICE_PORT}``.
     """
@@ -451,6 +450,7 @@ class ServiceConfig(Config):
     used_slugs = set()
     primary_host = (self.hostname or '').lower()
     primary_port = self.port
+    primary_id = self.id
     for alias in self.aliases:
       host = self.hostname_from_alias(alias)
       explicit_port = self.port_from_alias(alias)
@@ -464,11 +464,6 @@ class ServiceConfig(Config):
       if key in seen:
         continue
       seen.add(key)
-      if port_inherited:
-        id_material = f"{self.scheme}://{host}"
-      else:
-        id_material = f"{self.scheme}://{host}:{port}"
-      service_id = hashlib.md5(id_material.encode()).hexdigest()
       base_slug = self.slugify_alias_hostname(host)
       slug = base_slug
       if slug in used_slugs:
@@ -478,6 +473,7 @@ class ServiceConfig(Config):
         slug = f"{base_slug}_{port}_{suffix}"
         suffix += 1
       used_slugs.add(slug)
+      service_id = f"{primary_id}-{slug}"
       targets.append((host, port, service_id, slug, port_inherited))
     return targets
 

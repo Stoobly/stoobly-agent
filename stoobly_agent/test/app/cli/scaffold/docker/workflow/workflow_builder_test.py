@@ -62,6 +62,9 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert targets[('alias.example.com', 443)][2] is True
     assert targets[('other.example.com', 8443)][1] == 'other_example_com'
     assert targets[('other.example.com', 8443)][2] is False
+    primary_id = service_builder.config.id
+    assert targets[('alias.example.com', 443)][0] == f'{primary_id}-alias_example_com'
+    assert targets[('other.example.com', 8443)][0] == f'{primary_id}-other_example_com'
 
     for (hostname, port), (service_id, alias_slug, inherited) in targets.items():
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
@@ -108,6 +111,7 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert hostname == 'google.com'
     assert alias_slug == 'google_com'
     assert inherited is True
+    assert service_id == f'{service_builder.config.id}-google_com'
 
     name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
       service_name='myservice',
