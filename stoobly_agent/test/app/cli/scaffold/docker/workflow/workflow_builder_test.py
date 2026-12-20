@@ -52,17 +52,20 @@ class TestDockerWorkflowBuilderAliasProxies:
     assert builder.proxy_services == [builder.proxy] + builder.proxy_aliases
 
     targets = {
-      (host, port): service_id
-      for host, port, service_id in service_builder.config.alias_proxy_targets()
+      (host, port): (service_id, slug)
+      for host, port, service_id, slug in service_builder.config.alias_proxy_targets()
     }
     assert ('alias.example.com', 443) in targets
     assert ('other.example.com', 8443) in targets
+    assert targets[('alias.example.com', 443)][1] == 'alias-example-com'
+    assert targets[('other.example.com', 8443)][1] == 'other-example-com'
 
-    for (hostname, port), service_id in targets.items():
+    for (hostname, port), (service_id, alias_slug) in targets.items():
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name='myservice',
-        alias_key=service_id[:12],
+        alias_slug=alias_slug,
       )
+      assert name == f'myservice.{alias_slug}.proxy'
       assert name in builder.services
       alias_service = builder.services[name]
       assert alias_service['environment'][SERVICE_HOSTNAME_ENV] == hostname
@@ -96,17 +99,36 @@ class TestDockerWorkflowBuilderAliasProxies:
 
     targets = service_builder.config.alias_proxy_targets()
     assert len(targets) == 1
-    hostname, port, service_id = targets[0]
+    hostname, port, service_id, alias_slug = targets[0]
     assert hostname == 'google.com'
+    assert alias_slug == 'google-com'
 
     name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
       service_name='myservice',
-      alias_key=service_id[:12],
+      alias_slug=alias_slug,
     )
+    assert name == 'myservice.google-com.proxy'
     labels = builder.services[name]['labels']
     rule = next(label for label in labels if '.rule=' in label)
     assert rule == (
       f'traefik.tcp.routers.{service_id}.rule=HostSNI(`google.com`)'
+    )
+
+  def test_alias_compose_slug_disambiguates_same_host_different_ports(self, tmp_path):
+    service_builder = _service_builder(
+      tmp_path,
+      hostname='www.google.com',
+      scheme='https',
+      port=443,
+      aliases=['google.com', 'google.com:8443'],
+    )
+    targets = service_builder.config.alias_proxy_targets()
+    slugs = [slug for _h, _p, _id, slug in targets]
+    assert slugs == ['google-com', 'google-com-8443']
+    assert 'myservice.google-com.proxy' == (
+      WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
+        service_name='myservice', alias_slug='google-com'
+      )
     )
 
   def test_primary_proxy_uses_env_interpolated_traefik_labels(self, tmp_path):

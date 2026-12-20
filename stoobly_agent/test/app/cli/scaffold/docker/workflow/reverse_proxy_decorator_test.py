@@ -69,7 +69,7 @@ class TestReverseProxyDecorator:
 
   def test_alias_proxy_bakes_concrete_port_certs_and_reverse_mode(self):
     """Aliases must not reuse primary regular mode or ${SERVICE_*} tokens."""
-    alias_name = 'myservice.proxy.alias-abc'
+    alias_name = 'myservice.alias-example-com.proxy'
     services = _decorate(
       {
         'upstream_hostname': 'api.example.com',
@@ -81,7 +81,7 @@ class TestReverseProxyDecorator:
       },
       proxy_services=['myservice.proxy', alias_name],
       proxy_aliases=[alias_name],
-      alias_targets=[('alias.example.com', 8443, 'abc')],
+      alias_targets=[('alias.example.com', 8443, 'abc', 'alias-example-com')],
     )
 
     primary = services['myservice.proxy']['command']

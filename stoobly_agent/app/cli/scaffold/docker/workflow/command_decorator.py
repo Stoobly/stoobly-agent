@@ -63,7 +63,7 @@ class CommandDecorator():
     targets = self.workflow_builder.config.alias_proxy_targets()
     names = getattr(self.workflow_builder, 'proxy_aliases', None) or []
 
-    for (hostname, port, _service_id), name in zip(targets, names):
+    for (hostname, port, _service_id, _slug), name in zip(targets, names):
       proxy_service = services.get(name) or {}
       services[name] = {
         **proxy_service,

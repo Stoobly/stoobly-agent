@@ -150,11 +150,10 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     }
 
     self._proxy_alias_names = []
-    for hostname, port, service_id in self.config.alias_proxy_targets():
-      alias_key = service_id[:12]
+    for hostname, port, service_id, alias_slug in self.config.alias_proxy_targets():
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name=self.namespace,
-        alias_key=alias_key,
+        alias_slug=alias_slug,
       )
 
       depends_on = {}

@@ -418,14 +418,31 @@ class ServiceConfig(Config):
       seen.add(key)
     return pairs
 
-  def alias_proxy_targets(self) -> List[Tuple[str, int, str]]:
-    """Return ``(hostname, port, service_id)`` for aliases needing their own proxy.
+  @staticmethod
+  def slugify_alias_hostname(hostname: str) -> str:
+    """Return a compose-safe slug for an alias hostname.
+
+    Examples:
+      ``google.com`` → ``google-com``
+      ``[::1]`` → ``1``
+    """
+    host = (hostname or '').strip().lower()
+    if host.startswith('[') and ']' in host:
+      host = host[1:host.index(']')]
+    slug = re.sub(r'[^a-z0-9]+', '-', host).strip('-')
+    return slug or 'alias'
+
+  def alias_proxy_targets(self) -> List[Tuple[str, int, str, str]]:
+    """Return ``(hostname, port, service_id, compose_slug)`` for alias proxies.
 
     Skips aliases that match the primary hostname and port. ``service_id`` is a
-    stable md5 hex used for Traefik router naming and compose service keys.
+    stable md5 hex used for Traefik router naming. ``compose_slug`` is a
+    human-readable hostname slug (with ``-{port}`` when needed for uniqueness)
+    used in compose service names as ``{service}.{slug}.proxy``.
     """
     targets = []
     seen = set()
+    used_slugs = set()
     primary_host = (self.hostname or '').lower()
     primary_port = self.port
     for alias in self.aliases:
@@ -444,7 +461,16 @@ class ServiceConfig(Config):
       service_id = hashlib.md5(
         f"{self.scheme}://{host}:{port}".encode()
       ).hexdigest()
-      targets.append((host, port, service_id))
+      base_slug = self.slugify_alias_hostname(host)
+      slug = base_slug
+      if slug in used_slugs:
+        slug = f"{base_slug}-{port}"
+      suffix = 2
+      while slug in used_slugs:
+        slug = f"{base_slug}-{port}-{suffix}"
+        suffix += 1
+      used_slugs.add(slug)
+      targets.append((host, port, service_id, slug))
     return targets
 
   def load(self, config = None):
