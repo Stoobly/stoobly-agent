@@ -84,6 +84,96 @@ class TestGatewayBaseWithRunOptions():
     assert compose['env_file'] == [f'{workflow_name}/.env']
 
 
+class TestGatewayBaseForwardProxyPortMapping():
+  """Regression for #1018: --proxy-port only changes the host mapping."""
+
+  @pytest.fixture
+  def workflow_name(self):
+    return 'record'
+
+  def test_configure_maps_host_proxy_port_to_container_default(
+    self, tmp_path, workflow_name
+  ):
+    scaffold = tmp_path / 'scaffold-ports'
+    (scaffold / 'gateway').mkdir(parents=True)
+    (scaffold / 'myservice').mkdir(parents=True)
+    runtime_root = tmp_path / 'runtime-ports'
+    (runtime_root / SERVICES_NAMESPACE / CORE_GATEWAY_SERVICE_NAME).mkdir(
+      parents=True
+    )
+
+    host_proxy_port = 8081
+
+    with open(scaffold / '.config.yml', 'w') as f:
+      yaml.dump(
+        {
+          APP_PROXY_MODE_ENV: PROXY_MODE_FORWARD,
+          APP_RUNTIME_ENV: RUNTIME_DOCKER,
+          APP_PROXY_PORT_ENV: host_proxy_port,
+        },
+        f,
+      )
+
+    with open(scaffold / 'myservice' / '.config.yml', 'w') as f:
+      yaml.dump(
+        {
+          SERVICE_HOSTNAME_ENV: 'api.example.test',
+          SERVICE_PORT_ENV: 4000,
+          SERVICE_SCHEME_ENV: 'http',
+          SERVICE_NAME_ENV: 'myservice',
+        },
+        f,
+      )
+
+    with open(scaffold / 'gateway' / '.docker-compose.base.template.yml', 'w') as f:
+      yaml.dump({'services': {'gateway_base': {'image': 'busybox'}}}, f)
+
+    wf_ns = MagicMock(spec=WorkflowNamespace)
+    wf_ns.app.runtime_app_data_dir.path = str(runtime_root)
+
+    app_config = AppConfig(str(scaffold))
+    gb = GatewayBase(wf_ns, [str(scaffold / 'myservice')])
+    gb.with_app_config(app_config)
+    gb.no_publish = False
+
+    # iter_commands only applies run options on the second-to-last command
+    # when there are at least two commands (gateway then entrypoint).
+    stubs = []
+    for _ in range(2):
+      stub = MagicMock()
+      stub.workflow_name = workflow_name
+      stub.service_config = MagicMock(
+        url=None,
+        hostname=None,
+        port=None,
+        scheme=None,
+        upstream_hostname=None,
+        upstream_port=None,
+        upstream_scheme=None,
+      )
+      stubs.append(stub)
+    gb.with_commands(stubs)
+
+    gb.configure()
+
+    out_path = (
+      runtime_root
+      / SERVICES_NAMESPACE
+      / CORE_GATEWAY_SERVICE_NAME
+      / DOCKER_COMPOSE_BASE
+    )
+    assert out_path.is_file()
+    with open(out_path) as f:
+      out = yaml.safe_load(f)
+
+    gateway_svc = out['services']['gateway_base']
+    assert gateway_svc['ports'] == [f'{host_proxy_port}:8080']
+
+    command = gateway_svc.get('command') or []
+    proxy_port_index = command.index('--proxy-port')
+    assert command[proxy_port_index + 1] == '8080'
+
+
 class TestGatewayBaseExtraHostsForLocal():
 
   @pytest.fixture

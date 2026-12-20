@@ -129,7 +129,10 @@ def run_options(app_config: AppConfig, **extra_options):
   if extra_options.get('log_level'):
     options.extend(['--log-level', extra_options['log_level']])
   
-  options.extend(['--proxy-port', f"{app_config.proxy_port}"])
+  # Docker forward proxy overrides proxy_port so the container keeps the
+  # default listen port while Compose maps app_config.proxy_port onto it.
+  proxy_port = extra_options.get('proxy_port', app_config.proxy_port)
+  options.extend(['--proxy-port', f"{proxy_port}"])
   options.extend(['--ui-port', f"{app_config.ui_port}"])
   options.extend(['--request-log-enable'])
   options.extend(['--settings-watch'])

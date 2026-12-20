@@ -16,6 +16,10 @@ from stoobly_agent.app.cli.scaffold.docker.constants import APP_INGRESS_NETWORK_
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_GATEWAY_SERVICE_NAME
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 
+# Forward proxy listens on this port inside the container. Only the Compose host
+# mapping uses app_config.proxy_port (e.g. 8081:8080).
+_FORWARD_PROXY_CONTAINER_PORT = 8080
+
 class GatewayBase():
 
   def __init__(self, workflow_namespace: WorkflowNamespace, service_paths: List[str]):
@@ -95,7 +99,7 @@ class GatewayBase():
 
           if self.app_config:
             ports = [
-              f"{self.app_config.proxy_port}:{self.app_config.proxy_port}",
+              f"{self.app_config.proxy_port}:{_FORWARD_PROXY_CONTAINER_PORT}",
             ]
 
         if not self.no_publish:
@@ -141,6 +145,7 @@ class GatewayBase():
         self.app_config,
         lifecycle_hooks_paths=lifecycle_hooks_paths,
         openapi_specification_paths=openapi_specification_paths,
+        proxy_port=_FORWARD_PROXY_CONTAINER_PORT,
         proxy_regular_upstreams=proxy_regular_upstreams,
         public_directory_paths=public_directory_paths,
         response_fixtures_paths=response_fixtures_paths,
