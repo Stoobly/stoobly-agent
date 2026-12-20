@@ -509,7 +509,6 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (4, 'id', 'pet.id', 3, False),
     ]
 
-  @pytest.mark.xfail(strict=True, raises=RecursionError, reason='Self-referencing schemas are walked without a cycle guard')
   def test_self_referencing_schema_is_walked(self, tmp_path):
     node = _object({'name': _STRING, 'children': {'type': 'array', 'items': {'$ref': '#/components/schemas/Node'}}})
 

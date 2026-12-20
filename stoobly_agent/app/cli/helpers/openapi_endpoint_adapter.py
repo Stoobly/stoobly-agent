@@ -205,6 +205,7 @@ class _SchemaParamWalker():
     self.required: List[str] = []
     self._dereference = dereference
     self._last_id = 0
+    self._active_schemas = set()
 
   # Ids continue after the params collected so far, e.g. when walking several query params in a row
   def walk_root(self, name: str, schema, override_required=False):
@@ -215,6 +216,17 @@ class _SchemaParamWalker():
   # An anonymous schema (the root of a body/response, or an allOf part) adds no param of its own
   def walk(self, name: str, schema, parent_id=None, query_prefix='', override_required=False):
     schema = self._dereference(schema)
+    schema_key = id(_read_value(schema))
+    if schema_key in self._active_schemas:
+      return
+
+    self._active_schemas.add(schema_key)
+    try:
+      self.__walk(name, schema, parent_id, query_prefix, override_required)
+    finally:
+      self._active_schemas.discard(schema_key)
+
+  def __walk(self, name: str, schema, parent_id=None, query_prefix='', override_required=False):
     anonymous = name == _ANONYMOUS
     query = _build_query(query_prefix, name)
 
