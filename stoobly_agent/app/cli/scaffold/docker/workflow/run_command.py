@@ -295,7 +295,7 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     )
     matched = [c for c in allowed_containers if c in available_containers]
 
-    # Also log alias proxy containers: {service}.alias.{alias-slug}.proxy
+    # Also log alias proxy containers: {service}.{alias-slug}.proxy
     if WORKFLOW_CONTAINER_PROXY in (containers or []):
       primary_proxy = WORKFLOW_CONTAINER_TEMPLATE.format(
         container=WORKFLOW_CONTAINER_PROXY,

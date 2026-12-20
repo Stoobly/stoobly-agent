@@ -77,7 +77,7 @@ class TestReverseProxyDecorator:
 
   def test_alias_proxy_bakes_concrete_port_certs_and_reverse_mode(self):
     """Aliases must not reuse primary regular mode or ${SERVICE_*} host tokens."""
-    alias_name = 'myservice.alias.alias_example_com.proxy'
+    alias_name = 'myservice.alias_example_com.proxy'
     services = _decorate(
       {
         'upstream_hostname': 'api.example.com',
@@ -115,7 +115,7 @@ class TestReverseProxyDecorator:
 
   def test_inherited_alias_port_tracks_service_port_env(self):
     """Aliases without :port should use ${SERVICE_PORT} for update refresh."""
-    alias_name = 'myservice.alias.google_com.proxy'
+    alias_name = 'myservice.google_com.proxy'
     services = _decorate(
       {
         'upstream_hostname': 'www.google.com',
@@ -134,7 +134,7 @@ class TestReverseProxyDecorator:
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
     """--local reverse proxies remap host:port and keep the public listen port."""
-    alias_name = 'web.alias.stoobly_com.proxy'
+    alias_name = 'web.stoobly_com.proxy'
     # Destination uses SERVICE_PORT (listen), not SERVICE_UPSTREAM_PORT.
     local_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
@@ -172,7 +172,7 @@ class TestReverseProxyDecorator:
 
   def test_local_explicit_alias_port_is_maintained(self):
     """Explicit --alias host:port keeps that port in mode and remap SPEC."""
-    alias_name = 'web.alias.stoobly_com_8443.proxy'
+    alias_name = 'web.stoobly_com_8443.proxy'
     alias_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
       f"{SERVICE_UPSTREAM_HOSTNAME}:8443"
@@ -212,8 +212,8 @@ class TestReverseProxyDecorator:
 
   def test_hostname_alias_after_skipped_ip_keeps_correct_command(self):
     """Pair by compose name so a skipped HTTPS IP does not shift later aliases."""
-    ip_name = 'myservice.alias.127_0_0_1.proxy'
-    host_name = 'myservice.alias.alias_example_com.proxy'
+    ip_name = 'myservice.127_0_0_1.proxy'
+    host_name = 'myservice.alias_example_com.proxy'
     # Builder would skip the second IP on 443; only first IP + hostname exist.
     services = _decorate(
       {

@@ -442,7 +442,7 @@ class ServiceConfig(Config):
     ``{primary_id}-{compose_slug}`` for Traefik router naming (links the alias
     router to the primary service id). ``compose_slug`` is a human-readable
     hostname slug (with ``_{port}`` when needed for uniqueness) used in
-    ``{service}.alias.{slug}.proxy``. ``port_inherited`` is True when the alias
+    ``{service}.{slug}.proxy``. ``port_inherited`` is True when the alias
     omitted ``:port`` and should track ``${SERVICE_PORT}``.
     """
     targets = []

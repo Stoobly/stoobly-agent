@@ -71,7 +71,7 @@ class TestDockerWorkflowBuilderAliasProxies:
         service_name='myservice',
         alias_slug=alias_slug,
       )
-      assert name == f'myservice.alias.{alias_slug}.proxy'
+      assert name == f'myservice.{alias_slug}.proxy'
       assert name in builder.services
       alias_service = builder.services[name]
       assert alias_service['environment'][SERVICE_HOSTNAME_ENV] == hostname
@@ -117,7 +117,7 @@ class TestDockerWorkflowBuilderAliasProxies:
       service_name='myservice',
       alias_slug=alias_slug,
     )
-    assert name == 'myservice.alias.google_com.proxy'
+    assert name == 'myservice.google_com.proxy'
     labels = builder.services[name]['labels']
     rule = next(label for label in labels if '.rule=' in label)
     assert rule == (
@@ -138,7 +138,7 @@ class TestDockerWorkflowBuilderAliasProxies:
     targets = service_builder.config.alias_proxy_targets()
     slugs = [slug for _h, _p, _id, slug, _inh in targets]
     assert slugs == ['google_com', 'google_com_8443']
-    assert 'myservice.alias.google_com.proxy' == (
+    assert 'myservice.google_com.proxy' == (
       WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
         service_name='myservice', alias_slug='google_com'
       )
