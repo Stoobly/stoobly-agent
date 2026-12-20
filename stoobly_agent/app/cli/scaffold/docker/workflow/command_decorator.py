@@ -27,29 +27,45 @@ class CommandDecorator():
 
     return 'regular'
 
-  @property
-  def alias_proxy_mode(self):
+  def alias_proxy_mode(self, port, port_inherited: bool = False) -> str:
     """Proxy mode for alias listeners.
 
     Alias hostnames are never the configured upstream, so always reverse (or
     upstream for host.docker.internal) rather than inheriting primary ``regular``.
+
+    For ``--local`` (``host.docker.internal``), the SPEC keeps the alias listen
+    port so ``--alias host:port`` is not collapsed to ``SERVICE_UPSTREAM_PORT``.
+    Non-local aliases still target ``SERVICE_UPSTREAM_PORT``.
     """
     config = self.workflow_builder.config
 
     if config.upstream_hostname == 'host.docker.internal':
-      return f"upstream:{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+      dest_port = SERVICE_PORT if port_inherited else str(port)
+      return (
+        f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
+      )
 
-    return f"reverse:{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    return (
+      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    )
 
   def proxy_regular_upstream_args(
-    self, hostname: str, port, left_side: str = None
+    self,
+    hostname: str,
+    port,
+    left_side: str = None,
+    destination_port=None,
   ) -> list:
     """Return ``--proxy-regular-upstream`` args when public host differs from upstream.
 
-    Destination SPEC uses ``${SERVICE_UPSTREAM_*}`` so ``workflow up`` .env
-    refresh (including ``host.docker.internal`` for ``--local``) applies without
-    rebuilding compose. ``left_side`` overrides the ``host:port`` match key when
-    the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
+    Destination host/scheme use ``${SERVICE_UPSTREAM_*}`` so ``workflow up``
+    .env refresh (including ``host.docker.internal`` for ``--local``) applies
+    without rebuilding compose. ``destination_port`` defaults to
+    ``SERVICE_UPSTREAM_PORT`` for the primary; aliases pass their listen port
+    so that port is maintained. ``left_side`` overrides the ``host:port`` match
+    key when the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
     """
     config = self.workflow_builder.config
     if not hostname or port is None:
@@ -74,11 +90,14 @@ class CommandDecorator():
       return []
 
     match_key = left_side or f"{hostname}:{public_port}"
+    dest_port = (
+      SERVICE_UPSTREAM_PORT if destination_port is None else destination_port
+    )
     return [
       '--proxy-regular-upstream',
       (
         f"{match_key}="
-        f"{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+        f"{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
       ),
     ]
 
@@ -142,7 +161,10 @@ class CommandDecorator():
     while i < len(command):
       arg = command[i]
       if arg == '--proxy-mode' and i + 1 < len(command):
-        result.extend(['--proxy-mode', self.alias_proxy_mode])
+        result.extend([
+          '--proxy-mode',
+          self.alias_proxy_mode(port, port_inherited=port_inherited),
+        ])
         i += 2
         continue
       if arg == '--proxy-port' and i + 1 < len(command):
@@ -158,11 +180,20 @@ class CommandDecorator():
         continue
       result.append(arg)
       i += 1
-    # Inherited ports track ${SERVICE_PORT} on the match key so service update
-    # --port refreshes without rebuilding compose.
-    result.extend(self.proxy_regular_upstream_args(hostname, port, left_side=(
-      f"{hostname}:{SERVICE_PORT}" if port_inherited else None
-    )))
+    # Match key always uses the alias listen port. For --local, the destination
+    # port is that same alias port; otherwise keep SERVICE_UPSTREAM_PORT.
+    config = self.workflow_builder.config
+    destination_port = (
+      proxy_port
+      if config.upstream_hostname == 'host.docker.internal'
+      else None
+    )
+    result.extend(self.proxy_regular_upstream_args(
+      hostname,
+      port,
+      left_side=f"{hostname}:{proxy_port}",
+      destination_port=destination_port,
+    ))
     return result
 
   def https_certs_for_proxy(self):

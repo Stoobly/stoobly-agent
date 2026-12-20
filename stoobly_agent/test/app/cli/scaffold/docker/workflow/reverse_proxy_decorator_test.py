@@ -125,11 +125,15 @@ class TestReverseProxyDecorator:
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
-    """--local reverse proxies must remap alias host:port to host.docker.internal."""
+    """--local reverse proxies remap alias host:port and keep the alias port."""
     alias_name = 'web.alias.stoobly_com.proxy'
-    expected_spec = (
+    primary_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
       f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    )
+    alias_spec = (
+      f"{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
     )
     services = _decorate(
       {
@@ -148,12 +152,43 @@ class TestReverseProxyDecorator:
     primary = services['myservice.proxy']['command']
     assert '--proxy-regular-upstream' in primary
     assert (
-      f"{SERVICE_HOSTNAME}:{SERVICE_PORT}={expected_spec}"
+      f"{SERVICE_HOSTNAME}:{SERVICE_PORT}={primary_spec}"
     ) in primary
 
     alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      f"upstream:{alias_spec}"
+    )
     assert '--proxy-regular-upstream' in alias_cmd
-    assert f"stoobly.com:{SERVICE_PORT}={expected_spec}" in alias_cmd
+    assert f"stoobly.com:{SERVICE_PORT}={alias_spec}" in alias_cmd
+
+  def test_local_explicit_alias_port_is_maintained(self):
+    """Explicit --alias host:port keeps that port in mode and remap SPEC."""
+    alias_name = 'web.alias.stoobly_com_8443.proxy'
+    alias_spec = (
+      f"{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:8443"
+    )
+    services = _decorate(
+      {
+        'upstream_hostname': 'host.docker.internal',
+        'hostname': 'local.stoobly.com',
+        'scheme': 'http',
+        'port': 81,
+        'upstream_scheme': 'http',
+        'upstream_port': 80,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('stoobly.com', 8443, 'abc', 'stoobly_com_8443', False)],
+    )
+
+    alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      f"upstream:{alias_spec}"
+    )
+    assert f"stoobly.com:8443={alias_spec}" in alias_cmd
 
   def test_matching_primary_upstream_skips_regular_upstream_flag(self):
     """When primary host:port equals upstream, regular mode needs no remap."""
