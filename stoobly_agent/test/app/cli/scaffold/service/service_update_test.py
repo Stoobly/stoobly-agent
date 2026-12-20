@@ -537,3 +537,34 @@ class TestScaffoldServiceUpdate:
 
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             assert service_config.aliases == before
+
+        def test_port_update_rejects_https_ip_alias_collision(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            """Inherited IP aliases collide when primary port changes without --alias."""
+            service_name = 'alias-https-ip-port-collide'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'api.example.com',
+                '--scheme', 'https',
+                '--port', '443',
+                '--alias', '127.0.0.1',
+                '--alias', '127.0.0.1:8443',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '8443',
+                service_name,
+            ])
+            assert result.exit_code == 1
+            assert 'cannot share listen port' in result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.port == 443

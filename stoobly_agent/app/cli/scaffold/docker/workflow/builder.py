@@ -64,6 +64,22 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     """Compose service names for alias proxy containers."""
     return list(self._proxy_alias_names)
 
+  def iter_built_alias_proxy_targets(self):
+    """Yield alias targets that get a reverse proxy container.
+
+    HTTPS IP aliases share one Traefik ``HostSNI(`*`)`` catch-all per listen
+    port (no-SNI TLS cannot demux). Later IP aliases on the same port are
+    skipped so compose services stay 1:1 with baked proxy commands.
+    """
+    tls_ip_catch_all_ports = set()
+    for target in self.config.alias_proxy_targets():
+      hostname, port, _service_id, _alias_slug, _port_inherited = target
+      if self.config.tls and self.service_builder._is_ip_hostname(hostname):
+        if port in tls_ip_catch_all_ports:
+          continue
+        tls_ip_catch_all_ports.add(port)
+      yield target
+
   @property
   def proxy_services(self) -> List[str]:
     """Primary proxy plus alias proxy compose service names."""
@@ -150,21 +166,11 @@ class DockerWorkflowBuilder(Builder, WorkflowBuilder):
     }
 
     self._proxy_alias_names = []
-    # At most one TLS HostSNI(`*`) catch-all per entrypoint: no-SNI clients
-    # (IP HTTPS) cannot be demuxed to multiple alias proxies on the same port.
-    tls_ip_catch_all_ports = set()
     for hostname, port, service_id, alias_slug, port_inherited in (
-      self.config.alias_proxy_targets()
+      self.iter_built_alias_proxy_targets()
     ):
       rule_hostname = None
-      if (
-        self.config.tls
-        and self.service_builder._is_ip_hostname(hostname)
-      ):
-        if port in tls_ip_catch_all_ports:
-          # Skip: a second IP alias on this port would never receive no-SNI TLS.
-          continue
-        tls_ip_catch_all_ports.add(port)
+      if self.config.tls and self.service_builder._is_ip_hostname(hostname):
         rule_hostname = '*'
 
       name = WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(

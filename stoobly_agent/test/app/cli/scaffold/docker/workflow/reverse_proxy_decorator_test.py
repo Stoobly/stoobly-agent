@@ -14,13 +14,21 @@ from stoobly_agent.app.cli.scaffold.docker.workflow.reverse_proxy_decorator impo
 )
 
 
-def _decorate(config_attrs, proxy_services=None, proxy_aliases=None, alias_targets=None):
+def _decorate(
+  config_attrs,
+  proxy_services=None,
+  proxy_aliases=None,
+  alias_targets=None,
+  namespace=None,
+):
   workflow_builder = MagicMock()
   for key, value in config_attrs.items():
     setattr(workflow_builder.config, key, value)
   workflow_builder.config.openapi_specification = False
   workflow_builder.config.alias_proxy_targets.return_value = alias_targets or []
   workflow_builder.proxy = 'myservice.proxy'
+  if namespace is not None:
+    workflow_builder.namespace = namespace
   workflow_builder.proxy_services = proxy_services or ['myservice.proxy']
   workflow_builder.proxy_aliases = proxy_aliases or []
   workflow_builder.services = {
@@ -201,3 +209,33 @@ class TestReverseProxyDecorator:
       'upstream_port': 80,
     })
     assert '--proxy-regular-upstream' not in services['myservice.proxy']['command']
+
+  def test_hostname_alias_after_skipped_ip_keeps_correct_command(self):
+    """Pair by compose name so a skipped HTTPS IP does not shift later aliases."""
+    ip_name = 'myservice.alias.127_0_0_1.proxy'
+    host_name = 'myservice.alias.alias_example_com.proxy'
+    # Builder would skip the second IP on 443; only first IP + hostname exist.
+    services = _decorate(
+      {
+        'upstream_hostname': 'api.example.com',
+        'hostname': 'api.example.com',
+        'scheme': 'https',
+        'port': 443,
+        'upstream_scheme': 'https',
+        'upstream_port': 443,
+      },
+      proxy_services=['myservice.proxy', ip_name, host_name],
+      proxy_aliases=[ip_name, host_name],
+      alias_targets=[
+        ('127.0.0.1', 443, 'ip1', '127_0_0_1', True),
+        ('::1', 443, 'ip2', '1', True),  # skipped at build time
+        ('alias.example.com', 8443, 'host', 'alias_example_com', False),
+      ],
+      namespace='myservice',
+    )
+
+    host_cmd = services[host_name]['command']
+    assert host_cmd[host_cmd.index('--proxy-port') + 1] == '8443'
+    assert os.path.join(
+      STOOBLY_CERTS_DIR, 'alias.example.com-joined.pem'
+    ) in host_cmd

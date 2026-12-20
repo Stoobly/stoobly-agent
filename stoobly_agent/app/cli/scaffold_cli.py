@@ -501,8 +501,20 @@ def update(**kwargs):
   # Apply after rename: rename reloads ServiceConfig from disk and would discard
   # an earlier in-memory aliases assignment. Omitting --alias leaves aliases unchanged.
   if kwargs.get('alias'):
-    __validate_service_aliases(kwargs, service_config=service_config)
-    service_config.aliases = kwargs['alias']
+    service_config.aliases = list(kwargs['alias'])
+
+  # Re-check after primary field mutations too: --port/--scheme/--hostname can
+  # collide inherited HTTPS IP aliases onto the same listen port.
+  if service_config.aliases:
+    __validate_service_aliases(
+      {
+        'alias': tuple(service_config.aliases),
+        'hostname': service_config.hostname,
+        'scheme': service_config.scheme,
+        'port': service_config.port,
+      },
+      service_config=service_config,
+    )
 
   service_config.write()
 

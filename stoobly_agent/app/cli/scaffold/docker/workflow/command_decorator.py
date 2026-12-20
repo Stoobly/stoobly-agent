@@ -3,6 +3,7 @@ import os
 from ...constants import (
   SERVICE_HOSTNAME, SERVICE_PORT, SERVICE_UPSTREAM_HOSTNAME,
   SERVICE_UPSTREAM_PORT, SERVICE_UPSTREAM_SCHEME, STOOBLY_CERTS_DIR,
+  WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE,
 )
 from ...local.workflow.builder import WorkflowBuilder
 
@@ -129,12 +130,44 @@ class CommandDecorator():
   def apply_alias_proxy_commands(self, command):
     """Set per-alias proxy commands with concrete hostname/port and reverse mode."""
     services = self.workflow_builder.services
-    targets = self.workflow_builder.config.alias_proxy_targets()
     names = getattr(self.workflow_builder, 'proxy_aliases', None) or []
+    if not names:
+      return
 
-    for (hostname, port, _service_id, _slug, port_inherited), name in zip(
-      targets, names
-    ):
+    # Prefer the same filtered target set used to create compose services.
+    iter_targets = getattr(
+      type(self.workflow_builder), 'iter_built_alias_proxy_targets', None
+    )
+    if callable(iter_targets):
+      targets = list(self.workflow_builder.iter_built_alias_proxy_targets())
+    else:
+      targets = list(
+        self.workflow_builder.config.alias_proxy_targets() or []
+      )
+
+    # Pair by compose name so skipped HTTPS IP targets cannot shift commands.
+    namespace = getattr(self.workflow_builder, 'namespace', None)
+    if isinstance(namespace, str) and namespace:
+      targets_by_name = {
+        WORKFLOW_CONTAINER_PROXY_ALIAS_TEMPLATE.format(
+          service_name=namespace, alias_slug=alias_slug
+        ): (hostname, port, port_inherited)
+        for hostname, port, _service_id, alias_slug, port_inherited in targets
+      }
+      paired = [
+        (targets_by_name[name][0], targets_by_name[name][1],
+         targets_by_name[name][2], name)
+        for name in names if name in targets_by_name
+      ]
+    else:
+      paired = [
+        (hostname, port, port_inherited, name)
+        for (hostname, port, _id, _slug, port_inherited), name in zip(
+          targets, names
+        )
+      ]
+
+    for hostname, port, port_inherited, name in paired:
       proxy_service = services.get(name) or {}
       services[name] = {
         **proxy_service,
