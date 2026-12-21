@@ -509,13 +509,20 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (4, 'id', 'pet.id', 3, False),
     ]
 
-  @pytest.mark.xfail(strict=True, raises=RecursionError, reason='Self-referencing schemas are walked without a cycle guard')
   def test_self_referencing_schema_is_walked(self, tmp_path):
     node = _object({'name': _STRING, 'children': {'type': 'array', 'items': {'$ref': '#/components/schemas/Node'}}})
 
     endpoints = _adapt(tmp_path, _body({'$ref': '#/components/schemas/Node'}), schemas={'Node': node})
+    params = endpoints[0]['body_param_names']
 
-    assert endpoints[0]['body_param_names']
+    assert [(p['id'], p['name'], p['query'], p['body_param_name_id'], p['is_required']) for p in params] == [
+      (1, 'name', 'name', None, False),
+      (2, 'children', 'children', None, False),
+      (3, 'childrenElement', 'children[*]', 2, False),
+      (4, 'AdditionalProperty', 'children[*].*', 3, False),
+    ]
+    wildcard = next(p for p in params if p['query'] == 'children[*].*')
+    assert wildcard['inferred_type'] is None
 
 
 @pytest.mark.openapi
