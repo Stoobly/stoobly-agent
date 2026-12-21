@@ -300,13 +300,18 @@ class ServiceWorkflowValidateCommand(ServiceCommand, ValidateCommand):
     # In forward mode, the gateway runs as a forward proxy and no proxy containers are started
     if self.service_config.app_config.runtime_docker and self.service_config.hostname \
         and self.service_config.app_config.proxy_mode == PROXY_MODE_REVERSE:
-      try:
-        service_proxy_container = self.docker_client.containers.get(self.service_docker_compose.proxy_container_name)
-      except docker_errors.NotFound:
-        error_message = self._ValidateCommand__generate_container_not_found_error(self.service_docker_compose.proxy_container_name)
-        raise ScaffoldValidateException(error_message)
+      proxy_names = [self.service_docker_compose.proxy_container_name]
+      proxy_names.extend(self.service_docker_compose.alias_proxy_container_names())
+      for proxy_container_name in proxy_names:
+        try:
+          service_proxy_container = self.docker_client.containers.get(proxy_container_name)
+        except docker_errors.NotFound:
+          error_message = self._ValidateCommand__generate_container_not_found_error(
+            proxy_container_name
+          )
+          raise ScaffoldValidateException(error_message)
 
-      self.validate_proxy_container(service_proxy_container)
+        self.validate_proxy_container(service_proxy_container)
 
     # External services won't have a container to check
     if self.service_config.app_config.runtime_docker \

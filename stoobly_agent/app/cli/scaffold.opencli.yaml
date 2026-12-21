@@ -131,6 +131,10 @@ command:
               required: true
               description: Service name.
           options:
+            - name: alias
+              description: Alternative service host (host[:port]). Inherits the primary scheme. Does not replace the primary --hostname/--port. May be specified multiple times.
+              arguments:
+                - name: host
             - name: app-dir-path
               description: Path to application directory.
               arguments:
@@ -192,6 +196,7 @@ command:
           examples:
             - stoobly-agent scaffold service create api --hostname api.example.com --port 443 --scheme https
             - stoobly-agent scaffold service create api --workflow record --workflow mock
+            - stoobly-agent scaffold service create api --hostname api.example.com --scheme https --alias api.staging.example.com --alias api.local:8080
 
         - name: list
           description: List services
@@ -264,6 +269,10 @@ command:
               required: true
               description: Service name.
           options:
+            - name: alias
+              description: Alternative service host (host[:port]). Inherits the primary scheme. When provided, replaces the full alias list. Does not replace the primary --hostname/--port. May be specified multiple times.
+              arguments:
+                - name: host
             - name: app-dir-path
               description: Path to application directory.
               arguments:
@@ -321,6 +330,8 @@ command:
               arguments:
                 - name: scheme
                   acceptedValues: [http, https]
+          examples:
+            - stoobly-agent scaffold service update api --alias api.staging.example.com --alias api.local:8080
 
     - name: workflow
       description: Manage workflow scaffold
@@ -463,7 +474,7 @@ command:
                 - name: level
                   acceptedValues: [debug, info, warning, error]
             - name: mkcert
-              description: Set to generate SSL certs for HTTPS services.
+              description: Generate SSL certs for HTTPS services (primary and aliases). Also runs by default on workflow up for missing certs.
             - name: namespace
               description: Workflow namespace. Defaults to workflow_name.
               arguments:

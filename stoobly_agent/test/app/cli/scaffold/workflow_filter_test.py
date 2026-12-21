@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import tempfile
 from urllib.parse import urlparse
 
@@ -20,10 +21,15 @@ from stoobly_agent.app.cli.scaffold.workflow_filter import (
   workflow_template_to_filter_mode,
 )
 from stoobly_agent.app.cli.scaffold_cli import scaffold
+from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
 from stoobly_agent.app.settings.constants import filter_action
 from stoobly_agent.config.constants import mode
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.test.test_helper import reset
+
+
+def _service_url_pattern(service_url: str) -> str:
+  return url_match_pattern(service_url)
 
 
 def build_workflow_filter_rules(
@@ -80,7 +86,7 @@ def test_build_workflow_filter_rules_applied_for_each_service(
   assert len(updated_rules) == len(service_urls)
 
   for url in service_urls:
-    expected_pattern = f"{url}/?.*?"
+    expected_pattern = _service_url_pattern(url)
     assert any(
       rule.action == filter_action.INCLUDE
       and rule.pattern == expected_pattern
@@ -93,7 +99,7 @@ def test_build_workflow_filter_rules_applied_for_each_service(
 def test_build_workflow_filter_rules_upserts_on_pattern_and_methods():
   # Start with an incorrect mode for an existing rule.
   service_url = "http://external-api"
-  expected_pattern = f"{service_url}/?.*?"
+  expected_pattern = _service_url_pattern(service_url)
 
   existing_rules = build_workflow_filter_rules(
     existing_filter_rules=[],
@@ -113,6 +119,22 @@ def test_build_workflow_filter_rules_upserts_on_pattern_and_methods():
   assert updated_rules[0].methods == HTTP_METHODS
   assert updated_rules[0].action == filter_action.INCLUDE
   assert updated_rules[0].modes == [mode.RECORD]
+
+
+def test_build_include_filter_rule_escapes_ipv6_service_url():
+  origin = "https://[::1]"
+  rule = build_include_filter_rule_for_service_url(
+    service_url=origin,
+    filter_mode=mode.RECORD,
+  )
+  assert rule.pattern == _service_url_pattern(origin)
+  assert re.fullmatch(rule.pattern, "https://[::1]/")
+  assert re.fullmatch(rule.pattern, "https://[::1]/path")
+  # mitmproxy request.url uses unbracketed IPv6
+  assert re.fullmatch(rule.pattern, "https://::1/")
+  assert re.fullmatch(rule.pattern, "https://::1/path")
+  assert not re.fullmatch(rule.pattern, "https://1")
+  assert not re.fullmatch(rule.pattern, "https://::1:8443/path")
 
 
 def _read_settings(context_dir: pathlib.Path) -> dict:
@@ -139,12 +161,14 @@ def _pattern_hostname(pattern):
   if not pattern or not isinstance(pattern, str):
     return None
 
-  parsed = urlparse(pattern)
+  # Filter patterns escape regex metacharacters (e.g. dots in hostnames).
+  unescaped = pattern.replace('\\.', '.')
+  parsed = urlparse(unescaped)
   if parsed.hostname:
     return parsed.hostname
 
   # Handle URL-like patterns without scheme, e.g. "api.example.com/path"
-  parsed = urlparse(f'//{pattern}')
+  parsed = urlparse(f'//{unescaped}')
   return parsed.hostname
 
 

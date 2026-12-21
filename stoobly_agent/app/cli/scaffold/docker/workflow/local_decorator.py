@@ -14,13 +14,18 @@ class LocalDecorator():
     return self.workflow_builder.service_builder
 
   def decorate(self):
-    proxy_name = self.workflow_builder.proxy
     services = self.workflow_builder.services
+    proxy_names = getattr(self.workflow_builder, 'proxy_services', None)
+    if not proxy_names:
+      proxy_names = [self.workflow_builder.proxy]
 
-    if not proxy_name in services:
-      services[proxy_name] = {}
+    host_mapping = 'host.docker.internal:host-gateway'
+    for proxy_name in proxy_names:
+      if proxy_name not in services:
+        services[proxy_name] = {}
 
-    if 'extra_hosts' not in services[proxy_name]:
-      services[proxy_name]['extra_hosts'] = []
+      if 'extra_hosts' not in services[proxy_name]:
+        services[proxy_name]['extra_hosts'] = []
 
-    services[proxy_name]['extra_hosts'].append('host.docker.internal:host-gateway')
+      if host_mapping not in services[proxy_name]['extra_hosts']:
+        services[proxy_name]['extra_hosts'].append(host_mapping)
