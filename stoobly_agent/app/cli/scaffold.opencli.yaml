@@ -144,7 +144,8 @@ command:
               arguments:
                 - name: path
             - name: detached
-              description: Use isolated and non-persistent context directory.
+              hidden: true
+              description: Use isolated and non-persistent context directory. (deprecated)
             - name: env-name
               description: Specify an environment variable name. May be specified multiple times.
               arguments:
@@ -282,7 +283,8 @@ command:
               arguments:
                 - name: path
             - name: detached
-              description: Use isolated and non-persistent context directory.
+              hidden: true
+              description: Use isolated and non-persistent context directory. (deprecated)
               arguments:
                 - name: value
                   acceptedValues: ["true", "false"]
