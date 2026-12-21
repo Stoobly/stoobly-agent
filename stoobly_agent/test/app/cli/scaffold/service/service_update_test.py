@@ -72,6 +72,31 @@ class TestScaffoldServiceUpdate:
         assert 'Path to a Stoobly context directory.' in result.output
         assert 'May be' in result.output and 'specified multiple times.' in result.output
 
+    class TestDetachedOptionSoftDeprecated:
+        """--detached remains accepted for backwards compat but is hidden from help."""
+
+        def test_detached_absent_from_help(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'update', '--help'])
+            assert result.exit_code == 0
+            assert '--detached' not in result.output
+
+        def test_detached_still_persists(self, runner: CliRunner, app_dir_path: str):
+            service_name = 'detached-update-service'
+            LocalScaffoldCliInvoker.cli_service_create(
+                runner, app_dir_path, 'detached-update.example.com', service_name, True
+            )
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--detached', 'true',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.detached is True
+
     class TestUpdateHostname:
 
         @pytest.fixture(scope='class')

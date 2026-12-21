@@ -290,7 +290,12 @@ def create(**kwargs):
   type=click.Path(exists=True, file_okay=False, dir_okay=True),
   help='Path to a Stoobly context directory. May be specified multiple times.',
 )
-@click.option('--detached', is_flag=True, help='Use isolated and non-persistent context directory.')
+@click.option(
+  '--detached',
+  is_flag=True,
+  hidden=True,
+  help='Use isolated and non-persistent context directory. (deprecated)',
+)
 @click.option('--env-name', multiple=True, help='Specify an environment variable name. May be specified multiple times.')
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', is_flag=True, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
@@ -422,7 +427,13 @@ def delete(**kwargs):
   type=click.Path(exists=True, file_okay=False, dir_okay=True),
   help='Path to a Stoobly context directory. May be specified multiple times.',
 )
-@click.option('--detached', type=bool, default=None, help='Use isolated and non-persistent context directory.')
+@click.option(
+  '--detached',
+  type=bool,
+  default=None,
+  hidden=True,
+  help='Use isolated and non-persistent context directory. (deprecated)',
+)
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', type=bool, default=None, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
 @click.option('--name', callback=validate_service_name, type=click.STRING, help='New name of the service to update to.')

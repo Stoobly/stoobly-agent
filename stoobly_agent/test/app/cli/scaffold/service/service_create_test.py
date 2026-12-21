@@ -498,6 +498,29 @@ class TestScaffoldServiceCreate:
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             assert service_config.aliases == list(aliases)
 
+    class TestDetachedOptionSoftDeprecated:
+        """--detached remains accepted for backwards compat but is hidden from help."""
+
+        def test_detached_absent_from_help(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'create', '--help'])
+            assert result.exit_code == 0
+            assert '--detached' not in result.output
+
+        def test_detached_still_persists(self, runner: CliRunner, app_dir_path: str):
+            service_name = 'detached-create-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--detached',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.detached is True
+
     class TestCreateInvalidCases:
 
         def test_invalid_port_fails(self, runner: CliRunner, app_dir_path: str):
