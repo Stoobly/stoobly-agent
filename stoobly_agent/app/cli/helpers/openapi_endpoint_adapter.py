@@ -218,6 +218,7 @@ class _SchemaParamWalker():
     schema = self._dereference(schema)
     schema_key = id(_read_value(schema))
     if schema_key in self._active_schemas:
+      self.__visit_recursive_reference(name, parent_id, query_prefix, override_required)
       return
 
     self._active_schemas.add(schema_key)
@@ -225,6 +226,20 @@ class _SchemaParamWalker():
       self.__walk(name, schema, parent_id, query_prefix, override_required)
     finally:
       self._active_schemas.discard(schema_key)
+
+  # A schema already being walked on this path is recursive. Claim the param for
+  # this property so strict contract tests still see the key, add an open wildcard
+  # below it so any keys under the recursive value match, and stop descending.
+  def __visit_recursive_reference(self, name, parent_id, query_prefix, override_required):
+    if name == _ANONYMOUS:
+      return
+
+    query = _build_query(query_prefix, name)
+    node_id = self.__claim_id()
+    self.params.append(_make_param(name, 'value', {}, override_required, query, node_id, parent_id))
+    wildcard_id = self.__claim_id()
+    wildcard_query = f"{query}.*"
+    self.params.append(_make_param('AdditionalProperty', 'value', None, False, wildcard_query, wildcard_id, node_id))
 
   def __walk(self, name: str, schema, parent_id=None, query_prefix='', override_required=False):
     anonymous = name == _ANONYMOUS

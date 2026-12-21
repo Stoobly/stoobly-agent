@@ -348,6 +348,22 @@ class TestDictMatchesAdditionalProperties():
     assert not matches
     assert 'type did not match' in log
 
+  def test_matches_nested_recursive_body_with_open_wildcard(self):
+    # Shape: { name: string, children: Node[] }, where Node is recursive.
+    facade = _facade([
+      _param(1, 'name', 'name', 'String', required=True),
+      _param(2, 'children', 'children', 'Array', required=True),
+      _param(3, 'childrenElement', 'children[*]', 'Hash', 2),
+      _param(4, 'AdditionalProperty', 'children[*].*', None, 3),
+    ])
+
+    matches, log = dict_matches(
+      _context(facade),
+      {'name': 'a', 'children': [{'name': 'b', 'children': []}, {'name': 'c', 'children': [{'name': 'd', 'children': []}]}]},
+      strict=True,
+    )
+    assert matches, log
+
   def test_closed_object_under_additional_properties(self):
     # Shape: { [k: string]: { name: string } } with each value object closed
     # Dynamic keys whose values reject unknown fields.
