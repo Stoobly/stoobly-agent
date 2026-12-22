@@ -150,8 +150,6 @@ command:
           description: Watch and apply changes in the settings.yml file.
         - name: ssl-insecure
           description: Do not verify upstream server SSL/TLS certificates.
-        - name: keep-host-header
-          description: Reverse proxy keep the client Host header instead of rewriting it to the reverse target.
         - name: ui-host
           description: Address to bind UI to. Default 0.0.0.0.
           arguments:
