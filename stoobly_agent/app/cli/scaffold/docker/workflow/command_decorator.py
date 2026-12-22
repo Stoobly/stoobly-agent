@@ -1,3 +1,4 @@
+import ipaddress
 import os
 
 from ...constants import (
@@ -52,7 +53,20 @@ class CommandDecorator():
       )
 
     scheme = config.scheme or config.upstream_scheme or 'http'
-    return f"reverse:{scheme}://{hostname}:{dest_port}"
+    host = self._bracket_ipv6_hostname(hostname)
+    return f"reverse:{scheme}://{host}:{dest_port}"
+
+  @staticmethod
+  def _bracket_ipv6_hostname(hostname: str) -> str:
+    """Return ``hostname`` with brackets when it is an unbracketed IPv6 literal."""
+    if not hostname or hostname.startswith('['):
+      return hostname
+    try:
+      if ipaddress.ip_address(hostname).version == 6:
+        return f"[{hostname}]"
+    except ValueError:
+      pass
+    return hostname
 
   def proxy_regular_upstream_args(
     self,

@@ -177,6 +177,28 @@ class TestReverseProxyDecorator:
       alias_cmd[alias_cmd.index('--proxy-mode') + 1]
     )
 
+  def test_ipv6_extra_host_reverse_spec_is_bracketed(self):
+    """mitmproxy rejects reverse:https://::1:port; bracket the host."""
+    alias_name = 'myservice.1.proxy'
+    services = _decorate(
+      {
+        'upstream_hostname': 'api.example.com',
+        'hostname': 'api.example.com',
+        'scheme': 'http',
+        'port': 80,
+        'upstream_scheme': 'http',
+        'upstream_port': 80,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('::1', 8080, 'abc', '1', False)],
+    )
+
+    alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      'reverse:http://[::1]:8080'
+    )
+
   def test_inherited_alias_port_tracks_service_port_env(self):
     """Aliases without :port should use ${SERVICE_PORT} for update refresh."""
     alias_name = 'myservice.google_com.proxy'
