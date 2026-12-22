@@ -21,11 +21,10 @@ class CommandDecorator():
     config = self.workflow_builder.config
 
     if config.upstream_hostname == 'host.docker.internal':
-      # --local: always the configured service upstream (same for primary
-      # and aliases), not the public listen port.
+      # --local: keep the public listen port (not SERVICE_UPSTREAM_PORT).
       return (
         f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
-        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
       )
 
     if config.hostname != config.upstream_hostname or config.scheme != config.upstream_scheme or config.port != config.upstream_port:
@@ -33,20 +32,23 @@ class CommandDecorator():
 
     return 'regular'
 
-  def alias_proxy_mode(self) -> str:
+  def alias_proxy_mode(self, port, port_inherited: bool = False) -> str:
     """Proxy mode for alias listeners.
 
     Alias hostnames are never the configured upstream, so always reverse (or
-    upstream for host.docker.internal) rather than inheriting primary
-    ``regular``. Outbound SPEC is always the service upstream
-    (``SERVICE_UPSTREAM_*``), matching the primary.
+    upstream for host.docker.internal) rather than inheriting primary ``regular``.
+
+    For ``--local`` (``host.docker.internal``), the SPEC keeps the alias listen
+    port so ``--alias host:port`` is not collapsed to ``SERVICE_UPSTREAM_PORT``.
+    Non-local aliases still target ``SERVICE_UPSTREAM_PORT``.
     """
     config = self.workflow_builder.config
 
     if config.upstream_hostname == 'host.docker.internal':
+      dest_port = SERVICE_PORT if port_inherited else str(port)
       return (
         f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
-        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
       )
 
     return (
@@ -59,14 +61,16 @@ class CommandDecorator():
     hostname: str,
     port,
     left_side: str = None,
+    destination_port=None,
   ) -> list:
     """Return ``--proxy-regular-upstream`` args when public host differs from upstream.
 
-    Destination always uses ``${SERVICE_UPSTREAM_*}`` so primary and aliases
-    share one outbound upstream, and ``workflow up`` .env refresh (including
-    ``host.docker.internal`` for ``--local``) applies without rebuilding
-    compose. ``left_side`` overrides the ``host:port`` match key when the
-    primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
+    Destination host/scheme use ``${SERVICE_UPSTREAM_*}`` so ``workflow up``
+    .env refresh (including ``host.docker.internal`` for ``--local``) applies
+    without rebuilding compose. ``destination_port`` defaults to
+    ``SERVICE_UPSTREAM_PORT`` for non-local; ``--local`` passes the listen port
+    so that port is maintained. ``left_side`` overrides the ``host:port`` match
+    key when the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
     """
     config = self.workflow_builder.config
     if not hostname or port is None:
@@ -91,12 +95,14 @@ class CommandDecorator():
       return []
 
     match_key = left_side or f"{hostname}:{public_port}"
+    dest_port = (
+      SERVICE_UPSTREAM_PORT if destination_port is None else destination_port
+    )
     return [
       '--proxy-regular-upstream',
       (
         f"{match_key}="
-        f"{SERVICE_UPSTREAM_SCHEME}://"
-        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+        f"{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
       ),
     ]
 
@@ -112,11 +118,17 @@ class CommandDecorator():
     proxy_service = services.get(primary) or {}
     primary_command = list(command)
     config = self.workflow_builder.config
+    destination_port = (
+      SERVICE_PORT
+      if config.upstream_hostname == 'host.docker.internal'
+      else None
+    )
     primary_command.extend(
       self.proxy_regular_upstream_args(
         config.hostname,
         config.port,
         left_side=f"{SERVICE_HOSTNAME}:{SERVICE_PORT}",
+        destination_port=destination_port,
       )
     )
     services[primary] = {
@@ -192,7 +204,10 @@ class CommandDecorator():
     while i < len(command):
       arg = command[i]
       if arg == '--proxy-mode' and i + 1 < len(command):
-        result.extend(['--proxy-mode', self.alias_proxy_mode()])
+        result.extend([
+          '--proxy-mode',
+          self.alias_proxy_mode(port, port_inherited=port_inherited),
+        ])
         i += 2
         continue
       if arg == '--proxy-port' and i + 1 < len(command):
@@ -208,13 +223,20 @@ class CommandDecorator():
         continue
       result.append(arg)
       i += 1
-    # Match key uses the alias listen port; destination is always the
-    # configured service upstream (same as primary). Traefik already demuxes
-    # to this alias container by Host, so no Host-preservation flag is needed.
+    # Match key always uses the alias listen port. For --local, the destination
+    # port is that same alias port; otherwise keep SERVICE_UPSTREAM_PORT.
+    # Traefik already demuxes to this alias container by Host.
+    config = self.workflow_builder.config
+    destination_port = (
+      proxy_port
+      if config.upstream_hostname == 'host.docker.internal'
+      else None
+    )
     result.extend(self.proxy_regular_upstream_args(
       hostname,
       port,
       left_side=f"{hostname}:{proxy_port}",
+      destination_port=destination_port,
     ))
     return result
 

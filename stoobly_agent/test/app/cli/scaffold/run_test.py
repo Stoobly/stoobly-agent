@@ -297,11 +297,10 @@ class TestIterCommands:
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
         proxy_upstreams = received_args[2]
-        upstream_spec = 'http://host.docker.internal:80'
-        assert f'local.stoobly.com:80={upstream_spec}' in proxy_upstreams
-        assert f'local.stoobly.com:81={upstream_spec}' in proxy_upstreams
-        # Destination is always upstream_port, never the public listen port.
-        assert f'local.stoobly.com:81=http://host.docker.internal:81' not in proxy_upstreams
+        # Destination port matches the public listen port, not upstream_port.
+        assert 'local.stoobly.com:80=http://host.docker.internal:80' in proxy_upstreams
+        assert 'local.stoobly.com:81=http://host.docker.internal:81' in proxy_upstreams
+        assert 'local.stoobly.com:81=http://host.docker.internal:80' not in proxy_upstreams
 
     @patch('os.path.exists')
     def test_iter_commands_containerized_path_normalization(self, mock_exists, mock_app, tmp_path):
