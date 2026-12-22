@@ -275,15 +275,12 @@ def create(**kwargs):
 )
 @click.option(
   '--extra-host',
-  '--alias',
-  'extra_host',
   multiple=True,
   callback=validate_alias,
   help=(
     'Additional public host (host[:port]) for this service. '
     'Inherits the primary scheme. Does not replace the primary '
-    '--hostname/--port. May be specified multiple times. '
-    '(--alias is a deprecated synonym.)'
+    '--hostname/--port. May be specified multiple times.'
   ),
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
@@ -414,15 +411,13 @@ def delete(**kwargs):
 )
 @click.option(
   '--extra-host',
-  '--alias',
-  'extra_host',
   multiple=True,
   callback=validate_alias,
   help=(
     'Additional public host (host[:port]) for this service. '
     'Inherits the primary scheme. When provided, replaces the full '
     'extra-host list. Does not replace the primary --hostname/--port. '
-    'May be specified multiple times. (--alias is a deprecated synonym.)'
+    'May be specified multiple times.'
   ),
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')

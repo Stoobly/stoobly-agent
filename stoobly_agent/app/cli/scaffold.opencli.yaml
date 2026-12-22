@@ -132,7 +132,7 @@ command:
               description: Service name.
           options:
             - name: extra-host
-              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. Does not replace the primary --hostname/--port. May be specified multiple times. (--alias is a deprecated synonym.)
+              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. Does not replace the primary --hostname/--port. May be specified multiple times.
               arguments:
                 - name: host
             - name: app-dir-path
@@ -271,7 +271,7 @@ command:
               description: Service name.
           options:
             - name: extra-host
-              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. When provided, replaces the full extra-host list. Does not replace the primary --hostname/--port. May be specified multiple times. (--alias is a deprecated synonym.)
+              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. When provided, replaces the full extra-host list. Does not replace the primary --hostname/--port. May be specified multiple times.
               arguments:
                 - name: host
             - name: app-dir-path
