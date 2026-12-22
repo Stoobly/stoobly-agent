@@ -25,12 +25,19 @@ def iter_commands(
     commands: List of command objects to process
     handle_before_entrypoint: Optional callback invoked once before the entrypoint
                               (on the second-to-last command). Receives
-                              (proxy_regular_upstreams, public_directory_paths, response_fixtures_paths, openapi_specification_paths, lifecycle_hooks_paths).
+                              (lifecycle_hooks_paths, openapi_specification_paths,
+                              proxy_regular_upstreams, public_directory_paths,
+                              response_fixtures_paths). ``proxy_regular_upstreams``
+                              is populated only for ``--local`` services.
     handle_command: Optional callback invoked for each command. Receives (command).
     containerized: Whether to compute relative paths for containerized runs.
   """
   lifecycle_hooks_paths = []
   openapi_specification_paths = []
+  # Forward emits --proxy-regular-upstream only for --local, so public hosts
+  # reach host.docker.internal/localhost on the same listen port (e.g.
+  # local.stoobly.com:81 -> host.docker.internal:81). Non-local forward keeps
+  # the client request host (aliases share intercept bindings only).
   proxy_regular_upstreams = []
   public_directory_paths = []
   response_fixtures_paths = []
@@ -40,28 +47,21 @@ def iter_commands(
     service_config = command.service_config
     origins = _service_origins(service_config, url)
 
-    # Map each public host:port that differs from upstream so alias origins
-    # reach the configured upstream. For --local (host.docker.internal /
-    # localhost), keep the public listen port on the destination so
-    # host:81 is not collapsed to SERVICE_UPSTREAM_PORT.
-    upstream_hostname = service_config.upstream_hostname
-    upstream_port = service_config.upstream_port
-    upstream_scheme = service_config.upstream_scheme
-    local_upstream = upstream_hostname in (
-      'host.docker.internal', 'localhost'
-    )
-    host_port_pairs = _service_host_port_pairs(service_config)
-    for hostname, port, scheme in host_port_pairs:
-      if (
-        hostname != upstream_hostname or
-        port != upstream_port or
-        scheme != upstream_scheme
-      ):
-        dest_port = port if local_upstream else upstream_port
-        proxy_regular_upstreams.append('--proxy-regular-upstream')
-        proxy_regular_upstreams.append(
-          f"{hostname}:{port}={upstream_scheme}://{upstream_hostname}:{dest_port}"
-        )
+    if _is_local_upstream(service_config):
+      upstream_hostname = service_config.upstream_hostname
+      upstream_port = service_config.upstream_port
+      upstream_scheme = service_config.upstream_scheme
+      for hostname, port, scheme in _service_host_port_pairs(service_config):
+        if (
+          hostname != upstream_hostname or
+          port != upstream_port or
+          scheme != upstream_scheme
+        ):
+          # Keep the public listen port; do not collapse :81 to upstream_port.
+          proxy_regular_upstreams.append('--proxy-regular-upstream')
+          proxy_regular_upstreams.append(
+            f"{hostname}:{port}={upstream_scheme}://{upstream_hostname}:{port}"
+          )
 
     if origins:
       if os.path.exists(command.public_dir_path):
@@ -148,6 +148,13 @@ def _service_origins(service_config, url: str) -> List[str]:
   if isinstance(origins, (list, tuple)):
     return [origin for origin in origins if origin]
   return [url] if url else []
+
+def _is_local_upstream(service_config) -> bool:
+  """True when the service uses --local upstream (host.docker.internal/localhost)."""
+  if getattr(service_config, 'local', None) is True:
+    return True
+  upstream = getattr(service_config, 'upstream_hostname', None) or ''
+  return upstream in ('host.docker.internal', 'localhost')
 
 def _service_host_port_pairs(service_config) -> List[tuple]:
   """(hostname, port, scheme) for primary and aliases; tolerate mocks."""

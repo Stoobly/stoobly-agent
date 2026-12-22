@@ -13,7 +13,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
   PROXY_MODE_FORWARD,
   PROXY_MODE_REVERSE,
   RUNTIME_DOCKER,
-  SERVICE_ALIASES_ENV,
+  SERVICE_EXTRA_HOSTS_ENV,
   SERVICE_HOSTNAME_ENV,
   SERVICE_LOCAL_ENV,
   SERVICE_NAME_ENV,
@@ -245,7 +245,7 @@ class TestGatewayBaseTraefikConfig():
           SERVICE_PORT_ENV: 443,
           SERVICE_SCHEME_ENV: 'https',
           SERVICE_NAME_ENV: 'myservice',
-          SERVICE_ALIASES_ENV: ['google.com'],
+          SERVICE_EXTRA_HOSTS_ENV: ['google.com'],
         },
         f,
       )

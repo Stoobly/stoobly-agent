@@ -12,7 +12,7 @@ from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.constants import (
     OPENAPI_SPECIFICATION_FILE_NAME,
-    SERVICE_ALIASES_ENV,
+    SERVICE_EXTRA_HOSTS_ENV,
     WORKFLOW_DEVELOP_TYPE,
     WORKFLOW_MOCK_TYPE,
     WORKFLOW_RECORD_TYPE,
@@ -335,8 +335,8 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', hostname,
                 '--scheme', 'https',
-                '--alias', aliases[0],
-                '--alias', aliases[1],
+                '--extra-host', aliases[0],
+                '--extra-host', aliases[1],
                 '--quiet',
                 service_name,
             ])
@@ -346,7 +346,7 @@ class TestScaffoldServiceCreate:
             result = runner.invoke(scaffold, ['service', 'create', '--help'])
             assert result.exit_code == 0
             help_text = ' '.join(result.output.split())
-            assert '--alias' in help_text
+            assert '--extra-host' in help_text
             assert 'host[:port]' in help_text
             assert 'May be specified multiple times.' in help_text
             assert 'primary' in help_text.lower()
@@ -360,14 +360,14 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', hostname,
                 '--scheme', 'https',
-                '--alias', aliases[0],
-                '--alias', aliases[1],
+                '--extra-host', aliases[0],
+                '--extra-host', aliases[1],
                 declare_name,
             ])
             assert result.exit_code == 0, result.output
 
             options = _service_create_options(_read_scaffold_yml(app_dir_path), declare_name)
-            assert options.get('alias') == list(aliases)
+            assert options.get('extra_host') == list(aliases)
 
         def test_apply_persists_aliases_in_config(
             self, app_dir_path: str, service_name: str, aliases
@@ -389,7 +389,7 @@ class TestScaffoldServiceCreate:
 
             with open(os.path.join(service.dir_path, '.config.yml'), 'r') as fp:
                 raw = yaml.safe_load(fp)
-            assert raw[SERVICE_ALIASES_ENV] == list(aliases)
+            assert raw[SERVICE_EXTRA_HOSTS_ENV] == list(aliases)
 
         def test_list_and_show_json_include_aliases(
             self, runner: CliRunner, app_dir_path: str, service_name: str, aliases
@@ -425,7 +425,7 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', hostname,
                 '--scheme', 'https',
-                '--alias', alias,
+                '--extra-host', alias,
                 '--quiet',
                 service_name,
             ])
@@ -437,11 +437,11 @@ class TestScaffoldServiceCreate:
             result = runner.invoke(scaffold, [
                 'service', 'create',
                 '--app-dir-path', app_dir_path,
-                '--alias', 'api.staging.example.com',
+                '--extra-host', 'api.staging.example.com',
                 'alias-no-hostname',
             ])
             assert result.exit_code == 1
-            assert '--alias requires a primary --hostname' in result.output
+            assert '--extra-host requires a primary --hostname' in result.output
 
         def test_alias_equal_to_primary_fails(self, runner: CliRunner, app_dir_path: str):
             result = runner.invoke(scaffold, [
@@ -449,7 +449,7 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', 'api.example.com',
                 '--scheme', 'https',
-                '--alias', 'api.example.com',
+                '--extra-host', 'api.example.com',
                 'alias-equals-primary',
             ])
             assert result.exit_code == 1
@@ -463,8 +463,8 @@ class TestScaffoldServiceCreate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', 'api.example.com',
                 '--scheme', 'https',
-                '--alias', '[::1]',
-                '--alias', '127.0.0.1',
+                '--extra-host', '[::1]',
+                '--extra-host', '127.0.0.1',
                 'alias-https-ip-conflict',
             ])
             assert result.exit_code == 1
@@ -475,7 +475,7 @@ class TestScaffoldServiceCreate:
                 'service', 'create',
                 '--app-dir-path', app_dir_path,
                 '--hostname', 'api.example.com',
-                '--alias', 'https://api.example.com',
+                '--extra-host', 'https://api.example.com',
                 'alias-with-scheme',
             ])
             assert result.exit_code == 1

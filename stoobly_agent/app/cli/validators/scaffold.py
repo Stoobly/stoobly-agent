@@ -10,11 +10,11 @@ _HOSTNAME_REGEX = re.compile(r'^[a-zA-Z0-9.-]+$')
 
 
 def normalize_alias_host(value: str) -> str:
-  """Normalize an ``--alias`` value to ``host`` or ``host:port``.
+  """Normalize an ``--extra-host`` value to ``host`` or ``host:port``.
 
   Lowercases the hostname, brackets IPv6 hosts when a port is present, and
-  keeps an explicit port when provided. Scheme is not accepted; aliases inherit
-  the primary service scheme.
+  keeps an explicit port when provided. Scheme is not accepted; extra-hosts
+  inherit the primary service scheme.
 
   Args:
     value: Candidate host or host:port string.
@@ -26,32 +26,32 @@ def normalize_alias_host(value: str) -> str:
     ValueError: If ``value`` is not a valid host[:port].
   """
   if not value or not str(value).strip():
-    raise ValueError('alias must be host[:port]')
+    raise ValueError('extra-host must be host[:port]')
 
   raw = str(value).strip()
   if '://' in raw:
     raise ValueError(
-      f"alias '{value}' is invalid. Expected host[:port], not a URL origin."
+      f"extra-host '{value}' is invalid. Expected host[:port], not a URL origin."
     )
 
   if '/' in raw:
     raise ValueError(
-      f"alias '{value}' is invalid. Path is not allowed."
+      f"extra-host '{value}' is invalid. Path is not allowed."
     )
 
   if '?' in raw:
     raise ValueError(
-      f"alias '{value}' is invalid. Query is not allowed."
+      f"extra-host '{value}' is invalid. Query is not allowed."
     )
 
   if '#' in raw:
     raise ValueError(
-      f"alias '{value}' is invalid. Fragment is not allowed."
+      f"extra-host '{value}' is invalid. Fragment is not allowed."
     )
 
   if '@' in raw:
     raise ValueError(
-      f"alias '{value}' is invalid. Userinfo is not allowed."
+      f"extra-host '{value}' is invalid. Userinfo is not allowed."
     )
 
   # urlparse needs a netloc; treat the value as //host[:port].
@@ -59,7 +59,7 @@ def normalize_alias_host(value: str) -> str:
   host = parsed.hostname
   if not host:
     raise ValueError(
-      f"alias '{value}' is invalid. Hostname is required."
+      f"extra-host '{value}' is invalid. Hostname is required."
     )
 
   try:
@@ -68,11 +68,11 @@ def normalize_alias_host(value: str) -> str:
   except ValueError:
     is_ipv6 = False
     if not _HOSTNAME_REGEX.search(host):
-      raise ValueError(f"alias '{value}' is invalid. Hostname is invalid.")
+      raise ValueError(f"extra-host '{value}' is invalid. Hostname is invalid.")
 
   port = parsed.port
   if port is not None and (port < 1 or port > 65535):
-    raise ValueError(f"alias '{value}' is invalid. Port is out of range.")
+    raise ValueError(f"extra-host '{value}' is invalid. Port is out of range.")
 
   host = host.lower()
   if is_ipv6:
@@ -84,9 +84,9 @@ def normalize_alias_host(value: str) -> str:
 
 
 def format_primary_host_port(hostname: str, port: Optional[int], scheme: str) -> str:
-  """Format the primary service as ``host`` or ``host:port`` for alias compare.
+  """Format the primary service as ``host`` or ``host:port`` for extra-host compare.
 
-  Omits default ports (``http`` → 80, ``https`` → 443) so they match aliases
+  Omits default ports (``http`` → 80, ``https`` → 443) so they match extra-hosts
   that omit the port.
 
   Args:
@@ -121,18 +121,18 @@ def validate_alias(
   param,
   aliases: Optional[Union[str, Sequence[str]]],
 ) -> Optional[Union[str, Tuple[str, ...]]]:
-  """Click callback for repeatable ``--alias`` host[:port] values.
+  """Click callback for repeatable ``--extra-host`` host[:port] values.
 
   Validates and normalizes each value. Rejects duplicates after normalization.
-  Empty / omitted values are returned unchanged so update can leave aliases alone.
+  Empty / omitted values are returned unchanged so update can leave hosts alone.
 
   Args:
     ctx: Click context.
     param: Click parameter.
-    aliases: One alias, a sequence of aliases, or empty/None.
+    aliases: One host, a sequence of hosts, or empty/None.
 
   Returns:
-    Normalized alias string, tuple of normalized aliases, or the empty input.
+    Normalized host string, tuple of normalized hosts, or the empty input.
   """
   if not aliases:
     return aliases
@@ -154,7 +154,7 @@ def validate_alias(
 
     if host in seen:
       print(
-        f"Error: duplicate alias '{host}' after normalization.",
+        f"Error: duplicate extra-host '{host}' after normalization.",
         file=sys.stderr,
       )
       sys.exit(1)

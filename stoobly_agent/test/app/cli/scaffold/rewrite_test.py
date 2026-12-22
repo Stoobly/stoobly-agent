@@ -117,7 +117,31 @@ def test_apply_upstream_url_rewrite_skips_when_upstream_matches_service(monkeypa
   assert called == []
 
 
-def test_apply_upstream_url_rewrite_covers_aliases(monkeypatch):
+def test_apply_upstream_url_rewrite_skips_aliases(monkeypatch):
+  """Aliases keep their request origin; no develop rewrite is written for them."""
+  called = []
+  monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
+  monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))
+
+  # Primary matches upstream so no primary rewrite; alias must not get one either
+  # (would turn https://google.com:8080 into https://www.google.com).
+  service_config = _service_config(
+    url="https://www.google.com",
+    hostname="www.google.com",
+    port=443,
+    scheme="https",
+    upstream_hostname="www.google.com",
+    upstream_port=443,
+    upstream_scheme="https",
+    aliases=["google.com:8080"],
+  )
+  apply_upstream_url_rewrite(service_config)
+
+  assert called == []
+
+
+def test_apply_upstream_url_rewrite_primary_only_when_upstream_differs(monkeypatch):
+  """When upstream differs, only the primary origin gets a develop URL rewrite."""
   called = []
   monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
   monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))
@@ -128,10 +152,8 @@ def test_apply_upstream_url_rewrite_covers_aliases(monkeypatch):
   apply_upstream_url_rewrite(service_config)
 
   patterns = [kwargs["pattern"] for _args, kwargs in called]
-  assert patterns == [
-    _origin_pattern("https://api.example.test"),
-    _origin_pattern("https://api.staging.example.test"),
-  ]
+  assert patterns == [_origin_pattern("https://api.example.test")]
+  assert _origin_pattern("https://api.staging.example.test") not in patterns
 
 
 def test_apply_upstream_url_rewrite_compares_hostnames_case_insensitively(monkeypatch):

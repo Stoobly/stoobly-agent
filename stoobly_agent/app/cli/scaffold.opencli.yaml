@@ -131,8 +131,8 @@ command:
               required: true
               description: Service name.
           options:
-            - name: alias
-              description: Alternative service host (host[:port]). Inherits the primary scheme. Does not replace the primary --hostname/--port. May be specified multiple times.
+            - name: extra-host
+              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. Does not replace the primary --hostname/--port. May be specified multiple times.
               arguments:
                 - name: host
             - name: app-dir-path
@@ -197,7 +197,7 @@ command:
           examples:
             - stoobly-agent scaffold service create api --hostname api.example.com --port 443 --scheme https
             - stoobly-agent scaffold service create api --workflow record --workflow mock
-            - stoobly-agent scaffold service create api --hostname api.example.com --scheme https --alias api.staging.example.com --alias api.local:8080
+            - stoobly-agent scaffold service create api --hostname api.example.com --scheme https --extra-host api.staging.example.com --extra-host api.local:8080
 
         - name: list
           description: List services
@@ -270,8 +270,8 @@ command:
               required: true
               description: Service name.
           options:
-            - name: alias
-              description: Alternative service host (host[:port]). Inherits the primary scheme. When provided, replaces the full alias list. Does not replace the primary --hostname/--port. May be specified multiple times.
+            - name: extra-host
+              description: Additional public host (host[:port]) for this service. Inherits the primary scheme. When provided, replaces the full extra-host list. Does not replace the primary --hostname/--port. May be specified multiple times.
               arguments:
                 - name: host
             - name: app-dir-path
@@ -333,7 +333,7 @@ command:
                 - name: scheme
                   acceptedValues: [http, https]
           examples:
-            - stoobly-agent scaffold service update api --alias api.staging.example.com --alias api.local:8080
+            - stoobly-agent scaffold service update api --extra-host api.staging.example.com --extra-host api.local:8080
 
     - name: workflow
       description: Manage workflow scaffold

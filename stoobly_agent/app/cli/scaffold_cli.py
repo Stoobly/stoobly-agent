@@ -274,13 +274,13 @@ def create(**kwargs):
   help="Scaffold a service",
 )
 @click.option(
-  '--alias',
+  '--extra-host',
   multiple=True,
   callback=validate_alias,
   help=(
-    'Alternative service host (host[:port]). Inherits the primary scheme. '
-    'Does not replace the primary --hostname/--port. '
-    'May be specified multiple times.'
+    'Additional public host (host[:port]) for this service. '
+    'Inherits the primary scheme. Does not replace the primary '
+    '--hostname/--port. May be specified multiple times.'
   ),
 )
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
@@ -311,7 +311,7 @@ def create(**kwargs):
 @click.option('--workflow', multiple=True, type=click.Choice([WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE]), help='Include pre-defined workflows.')
 @click.argument('service_name', callback=validate_service_name)
 def create(**kwargs):
-  __validate_service_aliases(kwargs)
+  __validate_service_extra_hosts(kwargs)
 
   if kwargs.get('apply'):
     app = App(kwargs['app_dir_path'])
@@ -410,13 +410,13 @@ def delete(**kwargs):
   help="Update a service config"
 )
 @click.option(
-  '--alias',
+  '--extra-host',
   multiple=True,
   callback=validate_alias,
   help=(
-    'Alternative service host (host[:port]). Inherits the primary scheme. '
-    'When provided, replaces the full alias list. '
-    'Does not replace the primary --hostname/--port. '
+    'Additional public host (host[:port]) for this service. '
+    'Inherits the primary scheme. When provided, replaces the full '
+    'extra-host list. Does not replace the primary --hostname/--port. '
     'May be specified multiple times.'
   ),
 )
@@ -510,16 +510,17 @@ def update(**kwargs):
     print(f"Successfully renamed service to: {new_service_name}")
 
   # Apply after rename: rename reloads ServiceConfig from disk and would discard
-  # an earlier in-memory aliases assignment. Omitting --alias leaves aliases unchanged.
-  if kwargs.get('alias'):
-    service_config.aliases = list(kwargs['alias'])
+  # an earlier in-memory extra-hosts assignment. Omitting --extra-host leaves
+  # them unchanged.
+  if kwargs.get('extra_host'):
+    service_config.aliases = list(kwargs['extra_host'])
 
   # Re-check after primary field mutations too: --port/--scheme/--hostname can
-  # collide inherited HTTPS IP aliases onto the same listen port.
+  # collide inherited HTTPS IP extra-hosts onto the same listen port.
   if service_config.aliases:
-    __validate_service_aliases(
+    __validate_service_extra_hosts(
       {
-        'alias': tuple(service_config.aliases),
+        'extra_host': tuple(service_config.aliases),
         'hostname': service_config.hostname,
         'scheme': service_config.scheme,
         'port': service_config.port,
@@ -1616,15 +1617,16 @@ def __services_filter(app: App, services, workflow_name: str):
   settings.proxy.filter.set_filter_rules(project_id, filter_rules)
   settings.commit()
 
-def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
-  """Require a primary hostname and reject aliases equal to the primary host.
+def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None):
+  """Require a primary hostname and reject extra-hosts equal to the primary host.
 
   Args:
-    kwargs: Click command kwargs (uses ``alias``, ``hostname``, ``scheme``, ``port``).
+    kwargs: Click command kwargs (uses ``extra_host``, ``hostname``, ``scheme``,
+      ``port``).
     service_config: When updating, the service config after primary field mutations.
   """
-  aliases = kwargs.get('alias') or ()
-  if not aliases:
+  extra_hosts = kwargs.get('extra_host') or ()
+  if not extra_hosts:
     return
 
   hostname = kwargs.get('hostname')
@@ -1633,7 +1635,7 @@ def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
 
   if not hostname:
     print(
-      "Error: --alias requires a primary --hostname.",
+      "Error: --extra-host requires a primary --hostname.",
       file=sys.stderr,
     )
     sys.exit(1)
@@ -1648,15 +1650,15 @@ def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
 
   primary_host = format_primary_host_port(hostname, port, scheme)
 
-  for alias in aliases:
-    if alias == primary_host:
+  for extra_host in extra_hosts:
+    if extra_host == primary_host:
       print(
-        f"Error: alias '{alias}' matches the primary service host.",
+        f"Error: extra-host '{extra_host}' matches the primary service host.",
         file=sys.stderr,
       )
       sys.exit(1)
 
-  # HTTPS IP aliases share one Traefik HostSNI(`*`) catch-all per listen port
+  # HTTPS IP extra-hosts share one Traefik HostSNI(`*`) catch-all per listen port
   # (TLS to an IP typically sends no SNI). Reject extras on the same port.
   if (scheme or '').lower() == 'https':
     import ipaddress
@@ -1684,22 +1686,22 @@ def __validate_service_aliases(kwargs, service_config: ServiceConfig = None):
     if _is_ip_host(hostname):
       occupied[_listen_port(primary_host, primary_port)] = primary_host
 
-    for alias in aliases:
-      alias_host = _urlparse(f'//{alias}').hostname or ''
-      if not _is_ip_host(alias_host):
+    for extra_host in extra_hosts:
+      host = _urlparse(f'//{extra_host}').hostname or ''
+      if not _is_ip_host(host):
         continue
-      listen_port = _listen_port(alias, primary_port)
+      listen_port = _listen_port(extra_host, primary_port)
       prior = occupied.get(listen_port)
       if prior is not None:
         print(
           (
-            f"Error: HTTPS IP aliases '{prior}' and '{alias}' cannot share "
-            f"listen port {listen_port} (TLS has no SNI to demux them)."
+            f"Error: HTTPS IP extra-hosts '{prior}' and '{extra_host}' cannot "
+            f"share listen port {listen_port} (TLS has no SNI to demux them)."
           ),
           file=sys.stderr,
         )
         sys.exit(1)
-      occupied[listen_port] = alias
+      occupied[listen_port] = extra_host
 
 def __validate_service_dir(service_dir_path):
   if not os.path.exists(service_dir_path):

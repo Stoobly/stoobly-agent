@@ -1,3 +1,4 @@
+import ipaddress
 import os
 
 from ...constants import (
@@ -32,29 +33,40 @@ class CommandDecorator():
 
     return 'regular'
 
-  def alias_proxy_mode(self, port, port_inherited: bool = False) -> str:
+  def alias_proxy_mode(
+    self, hostname: str, port, port_inherited: bool = False
+  ) -> str:
     """Proxy mode for alias listeners.
 
-    Alias hostnames are never the configured upstream, so always reverse (or
-    upstream for host.docker.internal) rather than inheriting primary ``regular``.
-
-    For ``--local`` (``host.docker.internal``), the SPEC keeps the alias listen
-    port so ``--alias host:port`` is not collapsed to ``SERVICE_UPSTREAM_PORT``.
-    Non-local aliases still target ``SERVICE_UPSTREAM_PORT``.
+    Alias containers always use reverse/upstream rather than inheriting primary
+    ``regular``. Non-local aliases reverse to the **alias** origin itself (not
+    the service upstream). For ``--local``, outbound is
+    ``host.docker.internal`` on the alias listen port.
     """
     config = self.workflow_builder.config
+    dest_port = SERVICE_PORT if port_inherited else str(port)
 
     if config.upstream_hostname == 'host.docker.internal':
-      dest_port = SERVICE_PORT if port_inherited else str(port)
       return (
         f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
         f"{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
       )
 
-    return (
-      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
-    )
+    scheme = config.scheme or config.upstream_scheme or 'http'
+    host = self._bracket_ipv6_hostname(hostname)
+    return f"reverse:{scheme}://{host}:{dest_port}"
+
+  @staticmethod
+  def _bracket_ipv6_hostname(hostname: str) -> str:
+    """Return ``hostname`` with brackets when it is an unbracketed IPv6 literal."""
+    if not hostname or hostname.startswith('['):
+      return hostname
+    try:
+      if ipaddress.ip_address(hostname).version == 6:
+        return f"[{hostname}]"
+    except ValueError:
+      pass
+    return hostname
 
   def proxy_regular_upstream_args(
     self,
@@ -68,7 +80,7 @@ class CommandDecorator():
     Destination host/scheme use ``${SERVICE_UPSTREAM_*}`` so ``workflow up``
     .env refresh (including ``host.docker.internal`` for ``--local``) applies
     without rebuilding compose. ``destination_port`` defaults to
-    ``SERVICE_UPSTREAM_PORT`` for the primary; aliases pass their listen port
+    ``SERVICE_UPSTREAM_PORT`` for non-local; ``--local`` passes the listen port
     so that port is maintained. ``left_side`` overrides the ``host:port`` match
     key when the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
     """
@@ -206,7 +218,9 @@ class CommandDecorator():
       if arg == '--proxy-mode' and i + 1 < len(command):
         result.extend([
           '--proxy-mode',
-          self.alias_proxy_mode(port, port_inherited=port_inherited),
+          self.alias_proxy_mode(
+            hostname, port, port_inherited=port_inherited
+          ),
         ])
         i += 2
         continue
@@ -221,22 +235,22 @@ class CommandDecorator():
         ])
         i += 2
         continue
+      # Drop primary --proxy-regular-upstream; alias adds its own when needed.
+      if arg == '--proxy-regular-upstream' and i + 1 < len(command):
+        i += 2
+        continue
       result.append(arg)
       i += 1
-    # Match key always uses the alias listen port. For --local, the destination
-    # port is that same alias port; otherwise keep SERVICE_UPSTREAM_PORT.
+    # --local only: remap public alias host to host.docker.internal:listen_port.
+    # Non-local aliases already reverse to the alias origin via proxy-mode.
     config = self.workflow_builder.config
-    destination_port = (
-      proxy_port
-      if config.upstream_hostname == 'host.docker.internal'
-      else None
-    )
-    result.extend(self.proxy_regular_upstream_args(
-      hostname,
-      port,
-      left_side=f"{hostname}:{proxy_port}",
-      destination_port=destination_port,
-    ))
+    if config.upstream_hostname == 'host.docker.internal':
+      result.extend(self.proxy_regular_upstream_args(
+        hostname,
+        port,
+        left_side=f"{hostname}:{proxy_port}",
+        destination_port=proxy_port,
+      ))
     return result
 
   def https_certs_for_proxy(self):

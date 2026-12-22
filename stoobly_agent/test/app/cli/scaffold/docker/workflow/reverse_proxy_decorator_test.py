@@ -137,10 +137,7 @@ class TestReverseProxyDecorator:
     assert os.path.join(STOOBLY_CERTS_DIR, f'{SERVICE_HOSTNAME}-joined.pem') in primary
 
     alias_cmd = services[alias_name]['command']
-    expected_mode = (
-      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
-    )
+    expected_mode = 'reverse:https://alias.example.com:8443'
     assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
     assert os.path.join(
@@ -148,6 +145,58 @@ class TestReverseProxyDecorator:
     ) in alias_cmd
     assert SERVICE_HOSTNAME not in ' '.join(
       a for a in alias_cmd if isinstance(a, str) and 'joined.pem' in a
+    )
+    assert '--proxy-regular-upstream' not in alias_cmd
+
+  def test_google_style_alias_reverses_to_alias_not_service(self):
+    """Alias google.com:8080 reverse-proxies to itself; Traefik demuxes Host."""
+    alias_name = 'google.google_com.proxy'
+    services = _decorate(
+      {
+        'upstream_hostname': 'www.google.com',
+        'hostname': 'www.google.com',
+        'scheme': 'https',
+        'port': 443,
+        'upstream_scheme': 'https',
+        'upstream_port': 443,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[
+        ('google.com', 8080, 'abc', 'google_com', False),
+      ],
+    )
+
+    alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      'reverse:https://google.com:8080'
+    )
+    assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8080'
+    assert '--proxy-regular-upstream' not in alias_cmd
+    assert f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}" not in (
+      alias_cmd[alias_cmd.index('--proxy-mode') + 1]
+    )
+
+  def test_ipv6_extra_host_reverse_spec_is_bracketed(self):
+    """mitmproxy rejects reverse:https://::1:port; bracket the host."""
+    alias_name = 'myservice.1.proxy'
+    services = _decorate(
+      {
+        'upstream_hostname': 'api.example.com',
+        'hostname': 'api.example.com',
+        'scheme': 'http',
+        'port': 80,
+        'upstream_scheme': 'http',
+        'upstream_port': 80,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[('::1', 8080, 'abc', '1', False)],
+    )
+
+    alias_cmd = services[alias_name]['command']
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      'reverse:http://[::1]:8080'
     )
 
   def test_inherited_alias_port_tracks_service_port_env(self):
@@ -168,6 +217,9 @@ class TestReverseProxyDecorator:
     )
     alias_cmd = services[alias_name]['command']
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      f"reverse:https://google.com:{SERVICE_PORT}"
+    )
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
     """--local reverse proxies remap host:port and keep the public listen port."""
@@ -208,7 +260,7 @@ class TestReverseProxyDecorator:
     assert f"stoobly.com:{SERVICE_PORT}={local_spec}" in alias_cmd
 
   def test_local_explicit_alias_port_is_maintained(self):
-    """Explicit --alias host:port keeps that port in mode and remap SPEC."""
+    """Explicit --extra-host host:port keeps that port in mode and remap SPEC."""
     alias_name = 'web.stoobly_com_8443.proxy'
     alias_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
