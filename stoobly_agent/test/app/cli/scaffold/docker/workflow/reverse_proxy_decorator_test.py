@@ -137,10 +137,7 @@ class TestReverseProxyDecorator:
     assert os.path.join(STOOBLY_CERTS_DIR, f'{SERVICE_HOSTNAME}-joined.pem') in primary
 
     alias_cmd = services[alias_name]['command']
-    expected_mode = (
-      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
-    )
+    expected_mode = 'reverse:https://alias.example.com:8443'
     assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
     assert os.path.join(
@@ -149,9 +146,10 @@ class TestReverseProxyDecorator:
     assert SERVICE_HOSTNAME not in ' '.join(
       a for a in alias_cmd if isinstance(a, str) and 'joined.pem' in a
     )
+    assert '--proxy-regular-upstream' not in alias_cmd
 
-  def test_google_style_alias_shares_upstream_not_primary_rewrite(self):
-    """Alias google.com:8080 reverse-proxies to upstream; Traefik demuxes Host."""
+  def test_google_style_alias_reverses_to_alias_not_service(self):
+    """Alias google.com:8080 reverse-proxies to itself; Traefik demuxes Host."""
     alias_name = 'google.google_com.proxy'
     services = _decorate(
       {
@@ -170,14 +168,13 @@ class TestReverseProxyDecorator:
     )
 
     alias_cmd = services[alias_name]['command']
-    expected_mode = (
-      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      'reverse:https://google.com:8080'
     )
-    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8080'
-    assert f"google.com:8080=" in ' '.join(
-      a for a in alias_cmd if isinstance(a, str)
+    assert '--proxy-regular-upstream' not in alias_cmd
+    assert f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}" not in (
+      alias_cmd[alias_cmd.index('--proxy-mode') + 1]
     )
 
   def test_inherited_alias_port_tracks_service_port_env(self):
@@ -198,6 +195,9 @@ class TestReverseProxyDecorator:
     )
     alias_cmd = services[alias_name]['command']
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
+      f"reverse:https://google.com:{SERVICE_PORT}"
+    )
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
     """--local reverse proxies remap host:port and keep the public listen port."""

@@ -15,8 +15,9 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
   ``https://google.com:8080`` when the primary is ``https://www.google.com``)
   must keep that alias URL. Non-local forward does not remap aliases; ``--local``
   forward remaps public hosts to ``host.docker.internal``/``localhost`` on the
-  same listen port via ``--proxy-regular-upstream``. Reverse non-local aliases
-  target the shared ``SERVICE_UPSTREAM_*``; ``--local`` keeps the listen port.
+  same listen port via ``--proxy-regular-upstream``. Reverse non-local alias
+  containers reverse to the alias origin itself; ``--local`` uses
+  ``host.docker.internal`` on the alias listen port.
   """
   origin = getattr(service_config, 'url', None) or ''
   if not origin:
