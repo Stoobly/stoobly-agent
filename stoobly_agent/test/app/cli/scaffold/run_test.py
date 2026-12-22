@@ -158,8 +158,10 @@ class TestIterCommands:
         assert '--response-fixtures-path' in fixtures
 
     @patch('os.path.exists')
-    def test_iter_commands_never_emits_proxy_regular_upstream(self, mock_exists, mock_app):
-        """Forward mode never emits --proxy-regular-upstream, even with aliases."""
+    def test_iter_commands_non_local_never_emits_proxy_regular_upstream(
+        self, mock_exists, mock_app
+    ):
+        """Non-local forward never emits --proxy-regular-upstream, even with aliases."""
         mock_exists.return_value = False
 
         received_args = []
@@ -170,6 +172,7 @@ class TestIterCommands:
         mock_command = Mock()
         mock_command.app = mock_app
         mock_command.service_config = Mock()
+        mock_command.service_config.local = False
         mock_command.service_config.hostname = 'www.google.com'
         mock_command.service_config.port = 443
         mock_command.service_config.scheme = 'https'
@@ -193,9 +196,11 @@ class TestIterCommands:
         mock_command2 = Mock()
         mock_command2.app = mock_app
         mock_command2.service_config = Mock()
+        mock_command2.service_config.local = False
         mock_command2.service_config.url = None
         mock_command2.service_config.origins = []
         mock_command2.service_config.hostname = None
+        mock_command2.service_config.upstream_hostname = None
 
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
@@ -204,10 +209,10 @@ class TestIterCommands:
         assert '--proxy-regular-upstream' not in proxy_upstreams
 
     @patch('os.path.exists')
-    def test_iter_commands_never_emits_proxy_regular_upstream_on_upstream_mismatch(
+    def test_iter_commands_non_local_skips_even_when_upstream_differs(
         self, mock_exists, mock_app
     ):
-        """Even primary hostname≠upstream does not bake --proxy-regular-upstream."""
+        """Non-local forward does not bake --proxy-regular-upstream for hostname≠upstream."""
         mock_exists.return_value = False
         received_args = []
 
@@ -217,6 +222,7 @@ class TestIterCommands:
         mock_command = Mock()
         mock_command.app = mock_app
         mock_command.service_config = Mock()
+        mock_command.service_config.local = False
         mock_command.service_config.hostname = 'frontend'
         mock_command.service_config.port = 3000
         mock_command.service_config.scheme = 'http'
@@ -233,13 +239,69 @@ class TestIterCommands:
         mock_command2 = Mock()
         mock_command2.app = mock_app
         mock_command2.service_config = Mock()
+        mock_command2.service_config.local = False
         mock_command2.service_config.url = None
         mock_command2.service_config.origins = []
         mock_command2.service_config.hostname = None
+        mock_command2.service_config.upstream_hostname = None
 
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
         assert received_args[2] == []
+
+    @patch('os.path.exists')
+    def test_iter_commands_local_emits_proxy_regular_upstream_to_host_docker_internal(
+        self, mock_exists, mock_app
+    ):
+        """--local remaps public host:ports to the same host.docker.internal upstream."""
+        mock_exists.return_value = False
+        received_args = []
+
+        def handle_before_entrypoint(*args):
+            received_args.extend(args)
+
+        mock_command = Mock()
+        mock_command.app = mock_app
+        mock_command.service_config = Mock()
+        mock_command.service_config.local = True
+        mock_command.service_config.url = 'http://local.stoobly.com:81'
+        mock_command.service_config.origins = [
+            'http://local.stoobly.com:81',
+            'http://local.stoobly.com:80',
+        ]
+        mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
+            ('local.stoobly.com', 81, 'http'),
+            ('local.stoobly.com', 80, 'http'),
+        ])
+        mock_command.service_config.hostname = 'local.stoobly.com'
+        mock_command.service_config.port = 81
+        mock_command.service_config.scheme = 'http'
+        mock_command.service_config.upstream_hostname = 'host.docker.internal'
+        mock_command.service_config.upstream_port = 80
+        mock_command.service_config.upstream_scheme = 'http'
+        mock_command.public_dir_path = '/nonexistent'
+        mock_command.response_fixtures_path = '/nonexistent'
+        mock_command.openapi_specification_path = None
+        mock_command.lifecycle_hooks_path = '/nonexistent'
+
+        mock_command2 = Mock()
+        mock_command2.app = mock_app
+        mock_command2.service_config = Mock()
+        mock_command2.service_config.local = False
+        mock_command2.service_config.url = None
+        mock_command2.service_config.origins = []
+        mock_command2.service_config.origin_host_port_pairs = Mock(return_value=[])
+        mock_command2.service_config.hostname = None
+        mock_command2.service_config.upstream_hostname = None
+
+        iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
+
+        proxy_upstreams = received_args[2]
+        upstream_spec = 'http://host.docker.internal:80'
+        assert f'local.stoobly.com:80={upstream_spec}' in proxy_upstreams
+        assert f'local.stoobly.com:81={upstream_spec}' in proxy_upstreams
+        # Destination is always upstream_port, never the public listen port.
+        assert f'local.stoobly.com:81=http://host.docker.internal:81' not in proxy_upstreams
 
     @patch('os.path.exists')
     def test_iter_commands_containerized_path_normalization(self, mock_exists, mock_app, tmp_path):
