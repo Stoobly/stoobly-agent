@@ -170,12 +170,11 @@ class TestReverseProxyDecorator:
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == SERVICE_PORT
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
-    """--local reverse proxies remap host:port and keep the public listen port."""
+    """--local reverse proxies remap every public host to the same upstream."""
     alias_name = 'web.stoobly_com.proxy'
-    # Destination uses SERVICE_PORT (listen), not SERVICE_UPSTREAM_PORT.
     local_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
     )
     services = _decorate(
       {
@@ -207,12 +206,12 @@ class TestReverseProxyDecorator:
     assert '--proxy-regular-upstream' in alias_cmd
     assert f"stoobly.com:{SERVICE_PORT}={local_spec}" in alias_cmd
 
-  def test_local_explicit_alias_port_is_maintained(self):
-    """Explicit --alias host:port keeps that port in mode and remap SPEC."""
+  def test_local_explicit_alias_port_shares_service_upstream(self):
+    """Explicit --alias host:port listens on that port but upstreams to SERVICE_UPSTREAM_PORT."""
     alias_name = 'web.stoobly_com_8443.proxy'
-    alias_spec = (
+    upstream_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:8443"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
     )
     services = _decorate(
       {
@@ -231,9 +230,12 @@ class TestReverseProxyDecorator:
     alias_cmd = services[alias_name]['command']
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
     assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == (
-      f"upstream:{alias_spec}"
+      f"upstream:{upstream_spec}"
     )
-    assert f"stoobly.com:8443={alias_spec}" in alias_cmd
+    assert f"stoobly.com:8443={upstream_spec}" in alias_cmd
+    assert 'host.docker.internal:8443' not in ' '.join(
+      a for a in alias_cmd if isinstance(a, str)
+    )
 
   def test_matching_primary_upstream_skips_regular_upstream_flag(self):
     """When primary host:port equals upstream, regular mode needs no remap."""

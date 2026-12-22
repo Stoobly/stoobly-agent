@@ -193,8 +193,8 @@ class TestIterCommands:
         assert 'frontend:3000=http://backend:8080' in proxy_upstreams
 
     @patch('os.path.exists')
-    def test_iter_commands_local_keeps_public_listen_port(self, mock_exists, mock_app):
-        """--local remaps keep the public listen port, not SERVICE_UPSTREAM_PORT."""
+    def test_iter_commands_local_maps_all_hosts_to_same_upstream(self, mock_exists, mock_app):
+        """--local remaps primary and aliases to the same service upstream."""
         mock_exists.return_value = False
         received_args = []
 
@@ -207,11 +207,11 @@ class TestIterCommands:
         mock_command.service_config.url = 'http://local.stoobly.com:81'
         mock_command.service_config.origins = [
             'http://local.stoobly.com:81',
-            'http://local.stoobly.com:80',
+            'http://alias.stoobly.com:80',
         ]
         mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
             ('local.stoobly.com', 81, 'http'),
-            ('local.stoobly.com', 80, 'http'),
+            ('alias.stoobly.com', 80, 'http'),
         ])
         mock_command.service_config.hostname = 'local.stoobly.com'
         mock_command.service_config.port = 81
@@ -235,15 +235,11 @@ class TestIterCommands:
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
         proxy_upstreams = received_args[2]
-        assert (
-            'local.stoobly.com:81=http://host.docker.internal:81'
-        ) in proxy_upstreams
-        assert (
-            'local.stoobly.com:80=http://host.docker.internal:80'
-        ) in proxy_upstreams
-        assert (
-            'local.stoobly.com:81=http://host.docker.internal:80'
-        ) not in proxy_upstreams
+        upstream_spec = 'http://host.docker.internal:80'
+        assert f'local.stoobly.com:81={upstream_spec}' in proxy_upstreams
+        # alias listen port matches upstream_port, so only hostname differs
+        assert f'alias.stoobly.com:80={upstream_spec}' in proxy_upstreams
+        assert f'local.stoobly.com:81=http://host.docker.internal:81' not in proxy_upstreams
 
     @patch('os.path.exists')
     def test_iter_commands_containerized_path_normalization(self, mock_exists, mock_app, tmp_path):
