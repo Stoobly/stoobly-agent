@@ -8,16 +8,16 @@ from stoobly_agent.lib.api.keys.project_key import ProjectKey
 
 def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
   """
-  If effective upstream hostname, port, or scheme differs from a service public
-  origin (primary or alias), persist a develop-mode URL rewrite rule mapping
-  that origin to upstream.
+  If effective upstream differs from the **primary** public origin, persist a
+  develop-mode URL rewrite rule mapping that primary origin to upstream.
+
+  Alias origins are not rewritten here. A request to an alias (e.g.
+  ``https://google.com:8080`` when the primary is ``https://www.google.com``)
+  must keep that alias URL for matching/record; outbound to the shared service
+  upstream uses ``--proxy-regular-upstream`` (ephemeral remap + restore) instead.
   """
-  origins = getattr(service_config, 'origins', None)
-  if not isinstance(origins, (list, tuple)):
-    url = getattr(service_config, 'url', None)
-    origins = [url] if url else []
-  origins = [origin for origin in origins if origin]
-  if not origins:
+  origin = getattr(service_config, 'url', None) or ''
+  if not origin:
     return
 
   upstream_hostname = (service_config.upstream_hostname or '').lower()
@@ -32,29 +32,28 @@ def apply_upstream_url_rewrite(service_config: ServiceConfig) -> None:
   modes = [mode.DEVELOP]
   from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
 
-  for origin in origins:
-    parsed = urlparse(origin)
-    origin_hostname = (parsed.hostname or '').lower()
-    origin_scheme = (parsed.scheme or '').lower()
-    if parsed.port is not None:
-      origin_port = parsed.port
-    elif origin_scheme == 'https':
-      origin_port = 443
-    else:
-      origin_port = 80
+  parsed = urlparse(origin)
+  origin_hostname = (parsed.hostname or '').lower()
+  origin_scheme = (parsed.scheme or '').lower()
+  if parsed.port is not None:
+    origin_port = parsed.port
+  elif origin_scheme == 'https':
+    origin_port = 443
+  else:
+    origin_port = 80
 
-    if (
-      upstream_hostname != origin_hostname
-      or upstream_port != origin_port
-      or upstream_scheme != origin_scheme
-    ):
-      set_rewrite_rule(
-        project_key.id,
-        # Match mitmproxy request.url (unbracketed IPv6) and bracketed origins.
-        pattern=url_match_pattern(origin),
-        method=methods,
-        mode=modes,
-        hostname=service_config.upstream_hostname,
-        port=upstream_port,
-        scheme=service_config.upstream_scheme,
-      )
+  if (
+    upstream_hostname != origin_hostname
+    or upstream_port != origin_port
+    or upstream_scheme != origin_scheme
+  ):
+    set_rewrite_rule(
+      project_key.id,
+      # Match mitmproxy request.url (unbracketed IPv6) and bracketed origins.
+      pattern=url_match_pattern(origin),
+      method=methods,
+      mode=modes,
+      hostname=service_config.upstream_hostname,
+      port=upstream_port,
+      scheme=service_config.upstream_scheme,
+    )

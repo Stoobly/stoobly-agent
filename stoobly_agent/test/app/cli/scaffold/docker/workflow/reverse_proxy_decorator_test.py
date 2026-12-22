@@ -135,6 +135,7 @@ class TestReverseProxyDecorator:
     assert primary[primary.index('--proxy-mode') + 1] == 'regular'
     assert f"{SERVICE_PORT}" in primary
     assert os.path.join(STOOBLY_CERTS_DIR, f'{SERVICE_HOSTNAME}-joined.pem') in primary
+    assert '--keep-host-header' not in primary
 
     alias_cmd = services[alias_name]['command']
     expected_mode = (
@@ -143,11 +144,42 @@ class TestReverseProxyDecorator:
     )
     assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
     assert alias_cmd[alias_cmd.index('--proxy-port') + 1] == '8443'
+    assert '--keep-host-header' in alias_cmd
     assert os.path.join(
       STOOBLY_CERTS_DIR, 'alias.example.com-joined.pem'
     ) in alias_cmd
     assert SERVICE_HOSTNAME not in ' '.join(
       a for a in alias_cmd if isinstance(a, str) and 'joined.pem' in a
+    )
+
+  def test_google_style_alias_keeps_request_host(self):
+    """Alias google.com:8080 must not rewrite request identity to www.google.com."""
+    alias_name = 'google.google_com.proxy'
+    services = _decorate(
+      {
+        'upstream_hostname': 'www.google.com',
+        'hostname': 'www.google.com',
+        'scheme': 'https',
+        'port': 443,
+        'upstream_scheme': 'https',
+        'upstream_port': 443,
+      },
+      proxy_services=['myservice.proxy', alias_name],
+      proxy_aliases=[alias_name],
+      alias_targets=[
+        ('google.com', 8080, 'abc', 'google_com', False),
+      ],
+    )
+
+    alias_cmd = services[alias_name]['command']
+    expected_mode = (
+      f"reverse:{SERVICE_UPSTREAM_SCHEME}://"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
+    )
+    assert alias_cmd[alias_cmd.index('--proxy-mode') + 1] == expected_mode
+    assert '--keep-host-header' in alias_cmd
+    assert f"google.com:8080=" in ' '.join(
+      a for a in alias_cmd if isinstance(a, str)
     )
 
   def test_inherited_alias_port_tracks_service_port_env(self):

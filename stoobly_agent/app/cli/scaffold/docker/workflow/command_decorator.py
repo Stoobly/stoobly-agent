@@ -187,12 +187,13 @@ class CommandDecorator():
         from ``.env`` apply without rebuilding compose.
     """
     proxy_port = SERVICE_PORT if port_inherited else str(port)
+    alias_mode = self.alias_proxy_mode()
     result = []
     i = 0
     while i < len(command):
       arg = command[i]
       if arg == '--proxy-mode' and i + 1 < len(command):
-        result.extend(['--proxy-mode', self.alias_proxy_mode()])
+        result.extend(['--proxy-mode', alias_mode])
         i += 2
         continue
       if arg == '--proxy-port' and i + 1 < len(command):
@@ -208,6 +209,11 @@ class CommandDecorator():
         continue
       result.append(arg)
       i += 1
+    # Reverse mode would rewrite Host to the upstream target (e.g. alias
+    # google.com:8080 → www.google.com). Keep the client Host so the request
+    # origin stays the alias; connection still uses the reverse SPEC.
+    if alias_mode.startswith('reverse:') and '--keep-host-header' not in result:
+      result.append('--keep-host-header')
     # Match key uses the alias listen port; destination is always the
     # configured service upstream (same as primary).
     result.extend(self.proxy_regular_upstream_args(

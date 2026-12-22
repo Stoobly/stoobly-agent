@@ -132,6 +132,12 @@ def describe(**kwargs):
 @click.option('--settings-commit', is_flag=True, default=False, help='Commit options to the settings.yml file.')
 @click.option('--settings-watch', is_flag=True, default=False, help='Watch and apply changes in the settings.yml file.')
 @click.option('--ssl-insecure', is_flag=True, default=False, help='Do not verify upstream server SSL/TLS certificates.')
+@click.option(
+  '--keep-host-header',
+  is_flag=True,
+  default=False,
+  help='Reverse proxy: keep the client Host header instead of rewriting it to the reverse target.',
+)
 @click.option('--ui-host', default='0.0.0.0', help='Address to bind UI to.')
 @click.option('--ui-port', default=4200, type=click.IntRange(1, 65535), help='UI service port.')
 @click.option('--upstream-auth', help='Add HTTP Basic authentication to upstream proxy and reverse proxy requests. Format: username:password')
