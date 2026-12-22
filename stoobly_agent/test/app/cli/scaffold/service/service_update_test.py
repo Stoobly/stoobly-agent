@@ -458,8 +458,8 @@ class TestScaffoldServiceUpdate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', hostname,
                 '--scheme', 'https',
-                '--alias', initial_aliases[0],
-                '--alias', initial_aliases[1],
+                '--extra-host', initial_aliases[0],
+                '--extra-host', initial_aliases[1],
                 '--quiet',
                 service_name,
             ])
@@ -471,8 +471,8 @@ class TestScaffoldServiceUpdate:
                 '--app-dir-path', app_dir_path,
                 '--hostname', hostname,
                 '--scheme', 'https',
-                '--alias', initial_aliases[0],
-                '--alias', initial_aliases[1],
+                '--extra-host', initial_aliases[0],
+                '--extra-host', initial_aliases[1],
                 service_name,
             ])
             assert result.exit_code == 0, result.output
@@ -481,8 +481,8 @@ class TestScaffoldServiceUpdate:
             result = runner.invoke(scaffold, ['service', 'update', '--help'])
             assert result.exit_code == 0
             help_text = ' '.join(result.output.split())
-            assert '--alias' in help_text
-            assert 'replaces the full alias list' in help_text
+            assert '--extra-host' in help_text
+            assert 'replaces the full extra-host list' in help_text
             assert 'May be specified multiple times.' in help_text
 
         def test_omit_leaves_aliases_unchanged(
@@ -506,7 +506,7 @@ class TestScaffoldServiceUpdate:
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
-                '--alias', replaced_aliases[0],
+                '--extra-host', replaced_aliases[0],
                 service_name,
             ])
             assert result.exit_code == 0, result.output
@@ -521,7 +521,7 @@ class TestScaffoldServiceUpdate:
                 and step.get('action') == 'create'
                 and (step.get('options') or {}).get('service_name') == service_name
             )
-            assert create_step['options']['alias'] == list(replaced_aliases)
+            assert create_step['options']['extra_host'] == list(replaced_aliases)
 
         def test_invalid_alias_fails(
             self, runner: CliRunner, app_dir_path: str, service_name: str
@@ -530,7 +530,7 @@ class TestScaffoldServiceUpdate:
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
-                '--alias', 'https://bad.example.com',
+                '--extra-host', 'https://bad.example.com',
                 service_name,
             ])
             assert result.exit_code == 1
@@ -554,7 +554,7 @@ class TestScaffoldServiceUpdate:
             result = runner.invoke(scaffold, [
                 'service', 'update',
                 '--app-dir-path', app_dir_path,
-                '--alias', primary_host,
+                '--extra-host', primary_host,
                 service_name,
             ])
             assert result.exit_code == 1
@@ -566,7 +566,7 @@ class TestScaffoldServiceUpdate:
         def test_port_update_rejects_https_ip_alias_collision(
             self, runner: CliRunner, app_dir_path: str
         ):
-            """Inherited IP aliases collide when primary port changes without --alias."""
+            """Inherited IP aliases collide when primary port changes without --extra-host."""
             service_name = 'alias-https-ip-port-collide'
             result = runner.invoke(scaffold, [
                 'service', 'create',
@@ -575,8 +575,8 @@ class TestScaffoldServiceUpdate:
                 '--hostname', 'api.example.com',
                 '--scheme', 'https',
                 '--port', '443',
-                '--alias', '127.0.0.1',
-                '--alias', '127.0.0.1:8443',
+                '--extra-host', '127.0.0.1',
+                '--extra-host', '127.0.0.1:8443',
                 '--quiet',
                 service_name,
             ])

@@ -12,6 +12,7 @@ from .config import Config
 from .constants import (
   OPENAPI_SPECIFICATION_FILE_NAME,
   SERVICE_ALIASES_ENV,
+  SERVICE_EXTRA_HOSTS_ENV,
   SERVICE_DETACHED_ENV,
   SERVICE_HOSTNAME_ENV,
   SERVICE_ID,
@@ -48,12 +49,17 @@ class ServiceConfig(Config):
 
     self.load()
 
-    # Click always passes alias=() when --alias is omitted. Do not overwrite
-    # aliases loaded from disk with an empty tuple (create --apply refresh).
-    if kwargs.get('alias'):
+    # Click always passes extra_host=() when --extra-host is omitted. Do not
+    # overwrite hosts loaded from disk with an empty tuple (create --apply).
+    # ``alias`` / ``aliases`` remain accepted for older scaffold.yml / callers.
+    if kwargs.get('extra_host'):
+      self.aliases = kwargs.get('extra_host')
+    elif kwargs.get('alias'):
       self.aliases = kwargs.get('alias')
     elif 'aliases' in kwargs and kwargs.get('aliases') is not None:
       self.aliases = kwargs.get('aliases')
+    elif 'extra_hosts' in kwargs and kwargs.get('extra_hosts') is not None:
+      self.aliases = kwargs.get('extra_hosts')
 
     if 'detached' in kwargs:
       self.__detached = bool(kwargs.get('detached'))
@@ -480,7 +486,11 @@ class ServiceConfig(Config):
   def load(self, config = None):
     config = config or self.read()
 
-    self.aliases = config.get(SERVICE_ALIASES_ENV) or []
+    self.aliases = (
+      config.get(SERVICE_EXTRA_HOSTS_ENV)
+      or config.get(SERVICE_ALIASES_ENV)
+      or []
+    )
     self.detached = config.get(SERVICE_DETACHED_ENV)
     self.hostname = config.get(SERVICE_HOSTNAME_ENV)
     self.local = config.get(SERVICE_LOCAL_ENV)
@@ -512,7 +522,7 @@ class ServiceConfig(Config):
     config = {}
 
     if self.aliases:
-      config[SERVICE_ALIASES_ENV] = self.aliases
+      config[SERVICE_EXTRA_HOSTS_ENV] = self.aliases
 
     if self.hostname:
       config[SERVICE_HOSTNAME_ENV] = self.hostname

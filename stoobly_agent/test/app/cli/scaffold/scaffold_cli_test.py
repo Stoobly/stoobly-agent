@@ -247,7 +247,7 @@ class TestScaffoldAppCreateEnv:
   def test_write_env_serializes_aliases_as_comma_separated(
     self, runner: CliRunner, tmp_path
   ):
-    """SERVICE_ALIASES must be bash-sourcable for workflow .init mkcert."""
+    """SERVICE_EXTRA_HOSTS must be bash-sourcable for workflow .init mkcert."""
     app_dir_path = tmp_path / 'app'
     app_dir_path.mkdir()
     _prepare_app_dir(app_dir_path)
@@ -271,8 +271,8 @@ class TestScaffoldAppCreateEnv:
       '--hostname', 'www.google.com',
       '--scheme', 'https',
       '--port', '443',
-      '--alias', 'google.com',
-      '--alias', 'google.com:8443',
+      '--extra-host', 'google.com',
+      '--extra-host', 'google.com:8443',
       '--quiet',
       'my-service',
     ])
@@ -283,9 +283,9 @@ class TestScaffoldAppCreateEnv:
     )
     env_vars = command.write_env()
 
-    assert env_vars['SERVICE_ALIASES'] == 'google.com,google.com:8443'
-    assert isinstance(env_vars['SERVICE_ALIASES'], str)
-    assert Env(command.workflow_dotenv_path).read()['SERVICE_ALIASES'] == (
+    assert env_vars['SERVICE_EXTRA_HOSTS'] == 'google.com,google.com:8443'
+    assert isinstance(env_vars['SERVICE_EXTRA_HOSTS'], str)
+    assert Env(command.workflow_dotenv_path).read()['SERVICE_EXTRA_HOSTS'] == (
       'google.com,google.com:8443'
     )
 
@@ -320,7 +320,7 @@ class TestScaffoldAppCreateEnv:
       '--hostname', 'www.google.com',
       '--scheme', 'https',
       '--port', '443',
-      '--alias', 'google.com',
+      '--extra-host', 'google.com',
       '--quiet',
       'my-service',
     ])

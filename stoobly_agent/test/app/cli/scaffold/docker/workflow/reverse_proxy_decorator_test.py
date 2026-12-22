@@ -238,7 +238,7 @@ class TestReverseProxyDecorator:
     assert f"stoobly.com:{SERVICE_PORT}={local_spec}" in alias_cmd
 
   def test_local_explicit_alias_port_is_maintained(self):
-    """Explicit --alias host:port keeps that port in mode and remap SPEC."""
+    """Explicit --extra-host host:port keeps that port in mode and remap SPEC."""
     alias_name = 'web.stoobly_com_8443.proxy'
     alias_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
