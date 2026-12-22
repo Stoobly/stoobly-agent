@@ -192,23 +192,11 @@ def _command_has_apply_option(action_spec: Dict[str, Any]) -> bool:
   )
 
 
-def _migrate_deprecated_service_options(options: Dict[str, Any]) -> None:
-  """Rename deprecated ``alias`` to ``extra_host`` for service create/update."""
-  if 'alias' not in options:
-    return
-  if 'extra_host' not in options or options.get('extra_host') in (None, (), []):
-    options['extra_host'] = options.pop('alias')
-  else:
-    options.pop('alias', None)
-
-
 def validate_command_step(step: Dict[str, Any], index: int, opencli_commands: Dict[str, Dict[str, Any]]) -> None:
   prefix = f"commands[{index}]"
   resource = step['resource']
   action = step['action']
   options = step['options']
-  if resource == 'service' and action in ('create', 'update'):
-    _migrate_deprecated_service_options(options)
 
   action_spec = _resolve_opencli_action(str(resource), str(action), opencli_commands)
 
@@ -528,8 +516,6 @@ def apply_config(
     resource = step['resource']
     action = step['action']
     options = expand_options(step.get('options') or {}, config_dir)
-    if resource == 'service' and action in ('create', 'update'):
-      _migrate_deprecated_service_options(options)
     try:
       command = resolve_command(scaffold_group, str(resource), str(action))
       # Validated steps must support --apply; force it on replay so creates mutate

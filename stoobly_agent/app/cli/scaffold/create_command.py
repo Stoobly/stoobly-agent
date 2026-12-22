@@ -207,28 +207,15 @@ def _build_update_option_patch(kwargs: dict) -> Dict[str, Any]:
   return patch
 
 
-def _migrate_extra_host_option(options: dict) -> Dict[str, Any]:
-  """Rename deprecated ``alias`` option key to ``extra_host`` in place."""
-  migrated = dict(options)
-  if 'alias' in migrated:
-    if 'extra_host' not in migrated or migrated.get('extra_host') in (None, (), []):
-      migrated['extra_host'] = migrated.pop('alias')
-    else:
-      migrated.pop('alias', None)
-  return migrated
-
-
 def _merge_options_into_create(existing_options: dict, patch: dict) -> Dict[str, Any]:
   """Merge update patch into create options. False bools remove create flags."""
-  merged = _migrate_extra_host_option(existing_options)
+  merged = dict(existing_options)
   for key, value in patch.items():
     if isinstance(value, bool) and not value:
       merged.pop(key, None)
     else:
       merged[key] = value
-  if 'extra_host' in patch:
-    merged.pop('alias', None)
-  return _migrate_extra_host_option(merged)
+  return merged
 
 
 def _option_frozenset(options: dict, key: str) -> Optional[frozenset]:

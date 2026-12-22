@@ -13,8 +13,7 @@ if [ "$APP_PROXY_MODE" = "reverse" ]; then
       stoobly-agent ca-cert mkcert "$SERVICE_HOSTNAME"
     fi
     # SERVICE_EXTRA_HOSTS is comma-separated host[:port] (IPv6 as [addr] or [addr]:port).
-    # Fall back to deprecated SERVICE_ALIASES for older service configs.
-    _extra_hosts="${SERVICE_EXTRA_HOSTS:-$SERVICE_ALIASES}"
+    _extra_hosts="$SERVICE_EXTRA_HOSTS"
     _old_ifs=$IFS
     IFS=','
     for extra_host in $_extra_hosts; do

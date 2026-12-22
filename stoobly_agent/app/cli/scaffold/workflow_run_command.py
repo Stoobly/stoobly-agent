@@ -12,7 +12,7 @@ from stoobly_agent.app.cli.scaffold.docker.constants import APP_DIR_MOUNT_PATH, 
 from .app import App
 from .constants import (
   APP_DIR_ENV, APP_DIR_MOUNT_ENV, APP_NETWORK_ENV, APP_PROXY_HOSTNAME_ENV, CA_CERTS_DIR_ENV, CERTS_DIR_ENV, CONTEXT_DIR_ENV, CONTEXT_DIR_MOUNT_ENV, DOTENV_FILE, PROXY_MODE_FORWARD, RUNTIME_APP_DIR_ENV,
-  SERVICE_ALIASES_ENV, SERVICE_DNS_ENV, SERVICE_EXTRA_HOSTS_ENV, SERVICE_ID, SERVICE_ID_ENV, SERVICE_NAME_ENV, SERVICE_SCRIPTS_DIR,  SERVICE_SCRIPTS_ENV, USER_ID_ENV, WORKFLOW_ACCESS_COUNT_ENV,
+  SERVICE_DNS_ENV, SERVICE_EXTRA_HOSTS_ENV, SERVICE_ID, SERVICE_ID_ENV, SERVICE_NAME_ENV, SERVICE_SCRIPTS_DIR,  SERVICE_SCRIPTS_ENV, USER_ID_ENV, WORKFLOW_ACCESS_COUNT_ENV,
   WORKFLOW_NAME_ENV, WORKFLOW_NAMESPACE_ENV, WORKFLOW_SCRIPTS_DIR, WORKFLOW_SCRIPTS_ENV, WORKFLOW_TEMPLATE_ENV
 )
 
@@ -193,18 +193,10 @@ class WorkflowRunCommand(WorkflowCommand):
 
     # .env is sourced by bash (.init); serialize list extra-hosts as
     # comma-separated host[:port] (no spaces) so reverse HTTPS init can mkcert
-    # each hostname. Prefer SERVICE_EXTRA_HOSTS; fall back to deprecated
-    # SERVICE_ALIASES from older service configs.
+    # each hostname.
     extra_hosts = env_vars.get(SERVICE_EXTRA_HOSTS_ENV)
-    if extra_hosts is None:
-      extra_hosts = env_vars.get(SERVICE_ALIASES_ENV)
     if isinstance(extra_hosts, list):
-      joined = ','.join(str(host) for host in extra_hosts)
-      env_vars[SERVICE_EXTRA_HOSTS_ENV] = joined
-      env_vars.pop(SERVICE_ALIASES_ENV, None)
-    elif isinstance(extra_hosts, str) and SERVICE_EXTRA_HOSTS_ENV not in env_vars:
-      env_vars[SERVICE_EXTRA_HOSTS_ENV] = extra_hosts
-      env_vars.pop(SERVICE_ALIASES_ENV, None)
+      env_vars[SERVICE_EXTRA_HOSTS_ENV] = ','.join(str(host) for host in extra_hosts)
 
     # Merge services/.env from app create --env (overrides generated config; namespace .env still wins)
     app_dotenv_path = os.path.join(
