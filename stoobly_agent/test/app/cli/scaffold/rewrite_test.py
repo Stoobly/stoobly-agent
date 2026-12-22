@@ -118,7 +118,7 @@ def test_apply_upstream_url_rewrite_skips_when_upstream_matches_service(monkeypa
 
 
 def test_apply_upstream_url_rewrite_skips_aliases(monkeypatch):
-  """Aliases keep their request origin; outbound uses --proxy-regular-upstream."""
+  """Aliases keep their request origin; no develop rewrite is written for them."""
   called = []
   monkeypatch.setattr(rewrite_module.Settings, "instance", lambda: _settings_with_project_id())
   monkeypatch.setattr(rewrite_module, "set_rewrite_rule", lambda *args, **kwargs: called.append((args, kwargs)))

@@ -25,12 +25,18 @@ def iter_commands(
     commands: List of command objects to process
     handle_before_entrypoint: Optional callback invoked once before the entrypoint
                               (on the second-to-last command). Receives
-                              (proxy_regular_upstreams, public_directory_paths, response_fixtures_paths, openapi_specification_paths, lifecycle_hooks_paths).
+                              (lifecycle_hooks_paths, openapi_specification_paths,
+                              proxy_regular_upstreams, public_directory_paths,
+                              response_fixtures_paths). ``proxy_regular_upstreams``
+                              is always empty in forward mode.
     handle_command: Optional callback invoked for each command. Receives (command).
     containerized: Whether to compute relative paths for containerized runs.
   """
   lifecycle_hooks_paths = []
   openapi_specification_paths = []
+  # Forward proxy never emits --proxy-regular-upstream. Outbound host is the
+  # client request URL; aliases only share intercept bindings (fixtures/hooks).
+  # Reverse mode maps aliases to the shared upstream via per-alias containers.
   proxy_regular_upstreams = []
   public_directory_paths = []
   response_fixtures_paths = []
@@ -39,22 +45,6 @@ def iter_commands(
     url = command.service_config.url
     service_config = command.service_config
     origins = _service_origins(service_config, url)
-
-    # Map each public host:port that differs from upstream so primary and
-    # alias origins all reach the same configured service upstream.
-    upstream_hostname = service_config.upstream_hostname
-    upstream_port = service_config.upstream_port
-    upstream_scheme = service_config.upstream_scheme
-    upstream_spec = f"{upstream_scheme}://{upstream_hostname}:{upstream_port}"
-    host_port_pairs = _service_host_port_pairs(service_config)
-    for hostname, port, scheme in host_port_pairs:
-      if (
-        hostname != upstream_hostname or
-        port != upstream_port or
-        scheme != upstream_scheme
-      ):
-        proxy_regular_upstreams.append('--proxy-regular-upstream')
-        proxy_regular_upstreams.append(f"{hostname}:{port}={upstream_spec}")
 
     if origins:
       if os.path.exists(command.public_dir_path):
@@ -141,23 +131,6 @@ def _service_origins(service_config, url: str) -> List[str]:
   if isinstance(origins, (list, tuple)):
     return [origin for origin in origins if origin]
   return [url] if url else []
-
-def _service_host_port_pairs(service_config) -> List[tuple]:
-  """(hostname, port, scheme) for primary and aliases; tolerate mocks."""
-  pairs_fn = getattr(service_config, 'origin_host_port_pairs', None)
-  if callable(pairs_fn):
-    pairs = pairs_fn()
-    if isinstance(pairs, list):
-      return pairs
-
-  hostname = getattr(service_config, 'hostname', None)
-  if not hostname:
-    return []
-  return [(
-    hostname,
-    getattr(service_config, 'port', None),
-    getattr(service_config, 'scheme', None),
-  )]
 
 def run_options(app_config: AppConfig, **extra_options):
   """

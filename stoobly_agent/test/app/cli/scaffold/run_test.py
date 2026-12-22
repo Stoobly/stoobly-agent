@@ -158,10 +158,57 @@ class TestIterCommands:
         assert '--response-fixtures-path' in fixtures
 
     @patch('os.path.exists')
-    def test_iter_commands_proxy_regular_upstream_added_on_hostname_mismatch(self, mock_exists, mock_app):
-        """Test proxy_regular_upstream is added when hostnames differ"""
-        mock_exists.return_value = False  # All paths don't exist
+    def test_iter_commands_never_emits_proxy_regular_upstream(self, mock_exists, mock_app):
+        """Forward mode never emits --proxy-regular-upstream, even with aliases."""
+        mock_exists.return_value = False
 
+        received_args = []
+
+        def handle_before_entrypoint(*args):
+            received_args.extend(args)
+
+        mock_command = Mock()
+        mock_command.app = mock_app
+        mock_command.service_config = Mock()
+        mock_command.service_config.hostname = 'www.google.com'
+        mock_command.service_config.port = 443
+        mock_command.service_config.scheme = 'https'
+        mock_command.service_config.upstream_hostname = 'www.google.com'
+        mock_command.service_config.upstream_port = 443
+        mock_command.service_config.upstream_scheme = 'https'
+        mock_command.service_config.url = 'https://www.google.com'
+        mock_command.service_config.origins = [
+            'https://www.google.com',
+            'https://www.facebook.com',
+        ]
+        mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
+            ('www.google.com', 443, 'https'),
+            ('www.facebook.com', 443, 'https'),
+        ])
+        mock_command.public_dir_path = '/nonexistent'
+        mock_command.response_fixtures_path = '/nonexistent'
+        mock_command.openapi_specification_path = None
+        mock_command.lifecycle_hooks_path = '/nonexistent'
+
+        mock_command2 = Mock()
+        mock_command2.app = mock_app
+        mock_command2.service_config = Mock()
+        mock_command2.service_config.url = None
+        mock_command2.service_config.origins = []
+        mock_command2.service_config.hostname = None
+
+        iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
+
+        proxy_upstreams = received_args[2]
+        assert proxy_upstreams == []
+        assert '--proxy-regular-upstream' not in proxy_upstreams
+
+    @patch('os.path.exists')
+    def test_iter_commands_never_emits_proxy_regular_upstream_on_upstream_mismatch(
+        self, mock_exists, mock_app
+    ):
+        """Even primary hostname≠upstream does not bake --proxy-regular-upstream."""
+        mock_exists.return_value = False
         received_args = []
 
         def handle_before_entrypoint(*args):
@@ -176,49 +223,8 @@ class TestIterCommands:
         mock_command.service_config.upstream_hostname = 'backend'
         mock_command.service_config.upstream_port = 8080
         mock_command.service_config.upstream_scheme = 'http'
-        mock_command.service_config.url = 'http://localhost:3000'
-        mock_command.public_dir_path = '/nonexistent'
-        mock_command.response_fixtures_path = '/nonexistent'
-        mock_command.openapi_specification_path = None
-        mock_command.lifecycle_hooks_path = '/nonexistent'
-
-        mock_command2 = Mock()
-        mock_command2.app = mock_app
-        mock_command2.service_config = Mock()
-
-        iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
-
-        proxy_upstreams = received_args[2]
-        assert '--proxy-regular-upstream' in proxy_upstreams
-        assert 'frontend:3000=http://backend:8080' in proxy_upstreams
-
-    @patch('os.path.exists')
-    def test_iter_commands_local_maps_all_hosts_to_same_upstream(self, mock_exists, mock_app):
-        """--local remaps primary and aliases to the same service upstream."""
-        mock_exists.return_value = False
-        received_args = []
-
-        def handle_before_entrypoint(*args):
-            received_args.extend(args)
-
-        mock_command = Mock()
-        mock_command.app = mock_app
-        mock_command.service_config = Mock()
-        mock_command.service_config.url = 'http://local.stoobly.com:81'
-        mock_command.service_config.origins = [
-            'http://local.stoobly.com:81',
-            'http://alias.stoobly.com:80',
-        ]
-        mock_command.service_config.origin_host_port_pairs = Mock(return_value=[
-            ('local.stoobly.com', 81, 'http'),
-            ('alias.stoobly.com', 80, 'http'),
-        ])
-        mock_command.service_config.hostname = 'local.stoobly.com'
-        mock_command.service_config.port = 81
-        mock_command.service_config.scheme = 'http'
-        mock_command.service_config.upstream_hostname = 'host.docker.internal'
-        mock_command.service_config.upstream_port = 80
-        mock_command.service_config.upstream_scheme = 'http'
+        mock_command.service_config.url = 'http://frontend:3000'
+        mock_command.service_config.origins = ['http://frontend:3000']
         mock_command.public_dir_path = '/nonexistent'
         mock_command.response_fixtures_path = '/nonexistent'
         mock_command.openapi_specification_path = None
@@ -229,17 +235,11 @@ class TestIterCommands:
         mock_command2.service_config = Mock()
         mock_command2.service_config.url = None
         mock_command2.service_config.origins = []
-        mock_command2.service_config.origin_host_port_pairs = Mock(return_value=[])
         mock_command2.service_config.hostname = None
 
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
-        proxy_upstreams = received_args[2]
-        upstream_spec = 'http://host.docker.internal:80'
-        assert f'local.stoobly.com:81={upstream_spec}' in proxy_upstreams
-        # alias listen port matches upstream_port, so only hostname differs
-        assert f'alias.stoobly.com:80={upstream_spec}' in proxy_upstreams
-        assert f'local.stoobly.com:81=http://host.docker.internal:81' not in proxy_upstreams
+        assert received_args[2] == []
 
     @patch('os.path.exists')
     def test_iter_commands_containerized_path_normalization(self, mock_exists, mock_app, tmp_path):
@@ -381,7 +381,8 @@ class TestIterCommands:
 
         assert public_dirs.count('--public-dir-path') == 2
         assert fixtures.count('--response-fixtures-path') == 2
-        assert 'api.staging.example.com:443=https://api.example.com:443' in proxy_upstreams
+        # Forward mode never remaps aliases via --proxy-regular-upstream.
+        assert proxy_upstreams == []
 
     def test_iter_commands_escapes_ipv6_origin_bindings(self, mock_app, tmp_path):
         """IPv6 origins are escaped so origin_matches treats brackets as literals."""
