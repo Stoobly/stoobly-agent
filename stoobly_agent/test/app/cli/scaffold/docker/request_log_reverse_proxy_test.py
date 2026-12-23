@@ -522,10 +522,17 @@ class TestDockerDevelopRequestLogE2e():
     def app_dir_path(cls, temp_dir):
         yield temp_dir
 
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def api_server(cls):
+        """JSON upstream on the host, so develop mode never depends on an external site."""
+        with JsonApiServer(host='0.0.0.0', port=LOCAL_JSON_API_PORT) as server:
+            yield server
+
     @pytest.fixture(scope='class')
     @classmethod
     def hostname(cls):
-        yield "http.badssl.com"
+        yield LOCAL_JSON_API_HOSTNAME
 
     class TestReverseProxyDevelopRequestLog():
 
@@ -546,13 +553,22 @@ class TestDockerDevelopRequestLogE2e():
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name):
+        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name, api_server):
             ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-            ScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, False)
+            ScaffoldCliInvoker.cli_service_create(
+                runner,
+                app_dir_path,
+                hostname,
+                service_name,
+                False,
+                port=80,
+                local=True,
+                upstream_port=LOCAL_JSON_API_PORT,
+            )
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
+        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name, api_server):
             ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
             assert wait_for_port('localhost', 80), "Reverse proxy did not become ready on port 80"
             assert wait_for_reverse_proxy_ready(hostname), "stoobly proxy behind Traefik did not become ready"
