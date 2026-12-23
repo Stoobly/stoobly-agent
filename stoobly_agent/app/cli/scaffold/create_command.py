@@ -10,6 +10,7 @@ from ruamel.yaml.util import load_yaml_guess_indent
 from stoobly_agent import COMMAND
 from stoobly_agent.app.cli.scaffold.constants import CORE_WORKFLOWS
 from stoobly_agent.app.cli.scaffold.path_options import (
+  expand_options,
   relativize_absolute_options,
   relativize_absolute_options_inplace,
   relativize_options,
@@ -164,10 +165,10 @@ def create_scaffold_yml(path: str = None, app_name: str = None) -> str:
 
 
 # Options that belong to the scaffold CLI only and should not be persisted.
-EXCLUDED_SAVE_KWARGS = frozenset({'apply', 'save', 'service_path'})
+EXCLUDED_SAVE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path'})
 
 # Update-only kwargs that must not be written into a create step.
-EXCLUDED_UPDATE_KWARGS = frozenset({'apply', 'save', 'service_path', 'name'})
+EXCLUDED_UPDATE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path', 'name'})
 
 
 def build_scaffold_command_step(resource: str, action: str, kwargs: dict) -> Dict[str, Any]:
@@ -389,6 +390,24 @@ def save_scaffold_command(path: str, resource: str, action: str, kwargs: dict) -
   data = _load_scaffold_data(path)
   _upsert_scaffold_command(data['commands'], step)
   return _write_scaffold_data(path, data)
+
+
+def saved_create_options(path: str, resource: str, name: str) -> Dict[str, Any]:
+  """Return the options of the matching create step in scaffold.yml, or {}.
+
+  Path options are expanded to absolute paths so they can be used like CLI input.
+  """
+  if not os.path.exists(path):
+    return {}
+
+  identity = (resource, 'create', name)
+  for step in _load_scaffold_data(path)['commands']:
+    if scaffold_command_identity(step) != identity:
+      continue
+    options = step.get('options')
+    if isinstance(options, dict):
+      return expand_options(options, _config_dir_for_scaffold_path(path))
+  return {}
 
 
 def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> str:
