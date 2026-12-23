@@ -1,12 +1,12 @@
 ARG GOLANG_IMAGE
 ARG PLAYWRIGHT_IMAGE
 
-FROM ${GOLANG_IMAGE:-golang:1.25.8-alpine} AS gosu-builder
+FROM ${GOLANG_IMAGE:-golang:1.27.5-alpine} AS gosu-builder
 
 ARG GOSU_VERSION
 WORKDIR /go/src/github.com/tianon
 RUN apk add --no-cache git
-RUN git clone https://github.com/tianon/gosu.git --branch ${GOSU_VERSION:-1.19}
+RUN git clone https://github.com/tianon/gosu.git --branch ${GOSU_VERSION:-1.20}
 WORKDIR /go/src/github.com/tianon/gosu
 RUN go mod download
 RUN go build

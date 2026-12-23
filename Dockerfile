@@ -2,8 +2,8 @@
 # This stage is discarded after the build — Golang does NOT appear in the final image.
 # Building from source lets us control the Go version and avoid CVEs
 # in the pre-compiled release binaries. https://github.com/tianon/gosu
-FROM golang:1.25.13-alpine AS gosu-builder
-ENV GOSU_VERSION=1.19
+FROM golang:1.27.5-alpine AS gosu-builder
+ENV GOSU_VERSION=1.20
 WORKDIR /go/src/github.com/tianon
 RUN apk add --no-cache git
 RUN git clone https://github.com/tianon/gosu.git --branch $GOSU_VERSION
@@ -13,7 +13,7 @@ RUN go build
 
 # Stage 2 (final image): Python runtime only
 # Only the compiled gosu binary is copied from Stage 1 — no Go toolchain included.
-FROM python:3.15.2-slim
+FROM python:3.15.3-slim
 
 RUN useradd -mU stoobly
 
