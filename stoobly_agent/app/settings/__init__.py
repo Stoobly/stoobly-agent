@@ -217,11 +217,14 @@ class Settings:
         if not contents:
             return
 
+        # Serialized up front to keep the time the file is empty or partial short
+        serialized_contents = yaml.dump(contents, allow_unicode=True)
+
         with self.__file_lock():
             os.makedirs(os.path.dirname(self.__settings_file_path), exist_ok=True)
 
             with open(self.__settings_file_path, 'w') as fp:
-                yaml.dump(contents, fp, allow_unicode=True)
+                fp.write(serialized_contents)
 
     ### Helpers
 
@@ -324,10 +327,14 @@ class Settings:
 
             self.__load_lock = True
 
-            Logger.instance(LOG_ID).debug('Reloading settings')
-            self.__load_written_settings()
+            try:
+                Logger.instance(LOG_ID).debug('Reloading settings')
+                self.__load_written_settings()
 
-            if self.__ui_settings.active:
-                publish_settings_modified(self.__settings)
-
-        self.__load_lock = False
+                if self.__ui_settings.active:
+                    publish_settings_modified(self.__settings)
+            except Exception as e:
+                # An uncaught error would end the watcher thread and stop all later reloads
+                Logger.instance(LOG_ID).error(f"Failed to reload settings: {e}")
+            finally:
+                self.__load_lock = False

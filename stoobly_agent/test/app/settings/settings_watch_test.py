@@ -79,3 +79,26 @@ class TestSettingsLoadWhileFileIsBeingWritten:
         while not settings.proxy.intercept.active and time.monotonic() < deadline:
             time.sleep(0.01)
         assert settings.proxy.intercept.active is True
+
+    def test_watch_continues_after_invalid_contents(self, tmp_path):
+        settings = Settings.instance(os.path.join(str(tmp_path), 'invalid-context'))
+        settings.proxy.intercept.active = True
+        settings.commit()
+        with open(settings.path, 'r') as fp:
+            contents = fp.read()
+        settings.proxy.intercept.active = False
+        settings.watch()
+
+        # Written without the lock, like an editor would
+        with open(settings.path, 'w') as fp:
+            fp.write('proxy: data')
+        time.sleep(0.3)
+        assert settings.proxy.intercept.active is False
+
+        with open(settings.path, 'w') as fp:
+            fp.write(contents)
+
+        deadline = time.monotonic() + 5
+        while not settings.proxy.intercept.active and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert settings.proxy.intercept.active is True
