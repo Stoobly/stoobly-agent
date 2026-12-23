@@ -75,17 +75,19 @@ class RequestSynchronizeHandler():
       return True
 
     potential_values = request_component_name.get('values') or [None]
+    key = context.current_key
+    new_value = potential_values[0]
 
-    if len(potential_values) > 0:
-      key = context.current_key
-      new_value = potential_values[0]
+    # JSON bodies can hold null, but query strings and forms would save it as the text 'None'
+    if new_value is None and not isinstance(value, dict):
+      new_value = ''
 
-      event = SynchronizeCreateEvent(self.__component_type, copy.deepcopy(value), key, new_value)
-      handle_before_param_create = self.__lifecycle_hooks.get(BEFORE_REQUEST_COMPONENT_CREATE)
+    event = SynchronizeCreateEvent(self.__component_type, copy.deepcopy(value), key, new_value)
+    handle_before_param_create = self.__lifecycle_hooks.get(BEFORE_REQUEST_COMPONENT_CREATE)
 
-      if not handle_before_param_create or not handle_before_param_create(event):
-        value[key] = new_value
-        self.event_log.append(event)
+    if not handle_before_param_create or not handle_before_param_create(event):
+      value[key] = new_value
+      self.event_log.append(event)
 
     return True
 

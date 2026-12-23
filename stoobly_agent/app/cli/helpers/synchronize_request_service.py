@@ -1,4 +1,3 @@
-import copy
 import pdb
 
 from dataclasses import dataclass
@@ -55,7 +54,6 @@ class SynchronizeRequestService():
     result = self.synchronize_component(query_params, query_param_names_facade, handler)
     success = result[0]
     if success:
-      self.__remove_bad_params(query_params)
       updated_url = self.__encode_query_params(request.url, request.path, query_params)
       params: RequestShowResponse = {}
       params['url'] = updated_url
@@ -165,13 +163,6 @@ class SynchronizeRequestService():
 
   def __is_www_form_urlencoded(self, content_type) -> bool:
     return bool(content_type) and normalize_header(content_type) == WWW_FORM_URLENCODED
-
-  def __remove_bad_params(self, query_params) -> None:
-    query_params_clone = copy.deepcopy(query_params)
-    for key in query_params_clone:
-      for value in query_params_clone.get_all(key):
-        if value == 'None':
-          del query_params[key]
 
   def __find_required_params(self, endpoint: EndpointShowResponse, param_name: str) -> List:
     result = []
