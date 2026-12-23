@@ -276,8 +276,8 @@ class TestScaffoldWorkflowUpStartup:
     scaffold_file_path = App(str(local_app_dir)).app_data_dir.scaffold_file_path
     assert not os.path.exists(scaffold_file_path)
     assert (
-      f"run `stoobly-agent scaffold app create --app-dir-path {local_app_dir} --proxy-port <port> --ui-port <port> test-app`"
-      f" and then `stoobly-agent scaffold apply {scaffold_file_path}`"
+      f"run `cd {local_app_dir} && stoobly-agent scaffold app create --proxy-port <port> --ui-port <port> test-app"
+      " && stoobly-agent scaffold apply`"
     ) in result.output
     assert '.config.yml' not in result.output
     assert 'Started record' not in result.output
@@ -308,7 +308,7 @@ class TestScaffoldWorkflowUpStartup:
 
     assert result.exit_code == 1, result.output
     assert f"UI port {ui_port} is already in use" in result.output
-    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply {scaffold_file_path}`" in result.output
+    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `cd {local_app_dir} && stoobly-agent scaffold apply`" in result.output
     assert '.config.yml' not in result.output
     assert run_commands['runs'] == []
 
