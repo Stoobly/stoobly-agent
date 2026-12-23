@@ -58,6 +58,7 @@ class WorkflowUpOptions(TypedDict, total=False):
 class WorkflowLogsOptions(TypedDict, total=False):
   print_service_header: Optional[Callable[[str], None]]
   follow: bool
+  tail: Optional[int]
   namespace: Optional[str]
   # CLI-specific options that get passed through
   containerized: bool

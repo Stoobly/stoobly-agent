@@ -852,6 +852,7 @@ def down(ctx, **kwargs):
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace.')
 @click.option('--script-path', help='Path to intermediate script path.')
 @click.option('--service', multiple=True, help='Select which services to log. Defaults to all.')
+@click.option('--tail', type=click.IntRange(min=0), help='Number of lines to show from the end of each log.')
 @click.argument('workflow_name')
 @click.pass_context
 def tail(ctx, **kwargs):

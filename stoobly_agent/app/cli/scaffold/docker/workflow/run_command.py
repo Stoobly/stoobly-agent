@@ -273,14 +273,15 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
         command, 
         containers=containers_to_log, 
         follow=follow, 
-        namespace=options.get('namespace')
+        namespace=options.get('namespace'),
+        tail=options.get('tail')
       )
       
       for shell_command in shell_commands:
         if self.script or self.dry_run:
           self.exec(shell_command)
 
-  def _build_log_commands(self, command, containers=None, follow=False, namespace=None):
+  def _build_log_commands(self, command, containers=None, follow=False, namespace=None, tail=None):
     """Build Docker log commands for a service."""
     from ...constants import WORKFLOW_CONTAINER_TEMPLATE
     
@@ -317,11 +318,13 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
       container_name = self._container_name(container, namespace or command.workflow_name)
       log_commands.append(f"echo \"=== Logging {container_name}\"")
       
+      docker_command = ['docker', 'logs']
       if follow and index == len(matched) - 1:
-        docker_command = ['docker', 'logs', '--follow', container_name]
-      else:
-        docker_command = ['docker', 'logs', container_name]
-      
+        docker_command.append('--follow')
+      if tail is not None:
+        docker_command.extend(['--tail', str(tail)])
+      docker_command.append(container_name)
+
       log_commands.append(' '.join(docker_command))
 
     return log_commands
