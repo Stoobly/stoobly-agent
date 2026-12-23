@@ -6,7 +6,6 @@ from typing import Union
 from stoobly_agent.app.proxy.test.matchers.context import MatchContext
 from stoobly_agent.app.settings.constants import request_component
 from stoobly_agent.config.constants.lifecycle_hooks import BEFORE_REQUEST_COMPONENT_CREATE, BEFORE_REQUEST_COMPONENT_DELETE
-from stoobly_agent.lib.utils.python_to_ruby_type import convert_reverse
 
 class SynchronizeEvent():
 
@@ -80,11 +79,9 @@ class RequestSynchronizeHandler():
 
     if potential_values:
       new_value = potential_values[0]
-    elif isinstance(value, dict):
-      # JSON values are type checked afterwards, so the placeholder has to match the param's type
-      new_value = copy.deepcopy(convert_reverse(request_component_name.get('inferred_type')))
     else:
-      new_value = ''
+      # JSON bodies can hold null, but query strings and forms would save it as the text 'None'
+      new_value = None if isinstance(value, dict) else ''
 
     event = SynchronizeCreateEvent(self.__component_type, copy.deepcopy(value), key, new_value)
     handle_before_param_create = self.__lifecycle_hooks.get(BEFORE_REQUEST_COMPONENT_CREATE)
