@@ -3,6 +3,7 @@ import logging
 import os
 import sys
 
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -14,7 +15,9 @@ from stoobly_agent.app.cli.helpers.opencli_resolve import resolve_path
 from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.path_options import expand_options
 from stoobly_agent.app.cli.scaffold.settings_init_manager import clear_init_sections
+from stoobly_agent.config.app_data_dir import AppDataDir
 from stoobly_agent.config.constants.env_vars import LOG_LEVEL
+from stoobly_agent.config.data_dir import DATA_DIR_NAME, DataDir
 from stoobly_agent.lib.logger import DEBUG, ERROR, INFO, Logger, WARNING
 
 LOG_ID = 'Scaffold'
@@ -486,6 +489,54 @@ def sort_init_section_commands(commands: List[Dict[str, Any]]) -> List[Dict[str,
   return result
 
 
+def _default_app_dir_paths(
+  scaffold_group: click.Group, commands: List[Dict[str, Any]], config_dir: str
+) -> str:
+  """Point steps without app_dir_path at the app which owns the config file, return that app's path."""
+  project_dir = os.path.dirname(config_dir)
+  app_dir = project_dir
+
+  app_creates = [step for step in commands if step['resource'] == 'app' and step['action'] == 'create']
+  if app_creates:
+    # The app create step may scaffold a different folder than the config file's
+    for step in app_creates:
+      explicit = step['options'].get('app_dir_path')
+      if explicit:
+        app_dir = expand_options({'app_dir_path': explicit}, config_dir)['app_dir_path']
+        break
+  else:
+    # Without an app create step, the project may be a folder nested under its app
+    data_dir = AppDataDir.find_data_dir(project_dir)
+    if data_dir:
+      app_dir = os.path.dirname(data_dir)
+
+  for step in commands:
+    command = resolve_command(scaffold_group, str(step['resource']), str(step['action']))
+    accepts_app_dir = any(param.name == 'app_dir_path' for param in command.params)
+    if accepts_app_dir and not step['options'].get('app_dir_path'):
+      step['options']['app_dir_path'] = app_dir
+
+  return app_dir
+
+
+@contextmanager
+def _run_from_project(project_dir: Optional[str], app_dir: Optional[str]):
+  """Steps resolve their context from the current directory, so when outside the app, run from its project."""
+  cwd = os.getcwd()
+  # Trailing separators so that /a/app-2 is not treated as inside /a/app
+  if not project_dir or os.path.join(os.path.realpath(cwd), '').startswith(os.path.join(os.path.realpath(app_dir), '')):
+    yield
+    return
+
+  os.chdir(project_dir)
+  DataDir.handle_chdir()
+  try:
+    yield
+  finally:
+    os.chdir(cwd)
+    DataDir.handle_chdir()
+
+
 def apply_config(
   ctx: click.Context,
   scaffold_group: click.Group,
@@ -512,43 +563,54 @@ def apply_config(
   config_dir = os.path.dirname(os.path.abspath(path))
   overwrite_init_section = True
 
-  for index, step in enumerate(commands):
-    resource = step['resource']
-    action = step['action']
-    options = expand_options(step.get('options') or {}, config_dir)
+  # A config file at <project>/.stoobly/ belongs to that project, wherever apply is run from
+  project_dir = os.path.dirname(config_dir) if os.path.basename(config_dir) == DATA_DIR_NAME else None
+  app_dir = None
+  if project_dir:
     try:
-      command = resolve_command(scaffold_group, str(resource), str(action))
-      # Validated steps must support --apply; force it on replay so creates mutate
-      # and recorded steps do not re-save.
-      options['apply'] = True
-      option_argv, positionals = options_to_argv(command, options)
+      app_dir = _default_app_dir_paths(scaffold_group, commands, config_dir)
     except ApplyConfigError as e:
-      logger.error(f"commands[{index}]: {e}")
+      logger.error(f"{e}")
       sys.exit(1)
 
-    prefix = 'would apply' if dry_run else 'applying'
-    applying = f"{prefix} {resource} {action}"
-    if positionals:
-      applying = f"{applying} {' '.join(positionals)}"
-    logger.info(applying)
+  with _run_from_project(project_dir, app_dir):
+    for index, step in enumerate(commands):
+      resource = step['resource']
+      action = step['action']
+      options = expand_options(step.get('options') or {}, config_dir)
+      try:
+        command = resolve_command(scaffold_group, str(resource), str(action))
+        # Validated steps must support --apply; force it on replay so creates mutate
+        # and recorded steps do not re-save.
+        options['apply'] = True
+        option_argv, positionals = options_to_argv(command, options)
+      except ApplyConfigError as e:
+        logger.error(f"commands[{index}]: {e}")
+        sys.exit(1)
 
-    if dry_run:
-      continue
+      prefix = 'would apply' if dry_run else 'applying'
+      applying = f"{prefix} {resource} {action}"
+      if positionals:
+        applying = f"{applying} {' '.join(positionals)}"
+      logger.info(applying)
 
-    if _is_init_section_step(step) and overwrite_init_section:
-      _clear_init_sections_for_commands(commands, config_dir)
-      overwrite_init_section = False
+      if dry_run:
+        continue
 
-    try:
-      invoke_step(
-        ctx,
-        scaffold_group,
-        str(resource),
-        str(action),
-        option_argv + positionals,
-      )
-    except SystemExit as e:
-      code = e.code if isinstance(e.code, int) else (1 if e.code else 0)
-      if code != 0:
-        logger.error(f"commands[{index}] failed with exit code {code}")
-        sys.exit(code)
+      if _is_init_section_step(step) and overwrite_init_section:
+        _clear_init_sections_for_commands(commands, config_dir)
+        overwrite_init_section = False
+
+      try:
+        invoke_step(
+          ctx,
+          scaffold_group,
+          str(resource),
+          str(action),
+          option_argv + positionals,
+        )
+      except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else (1 if e.code else 0)
+        if code != 0:
+          logger.error(f"commands[{index}] failed with exit code {code}")
+          sys.exit(code)

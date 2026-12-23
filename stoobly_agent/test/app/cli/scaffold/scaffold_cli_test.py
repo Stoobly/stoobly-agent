@@ -308,7 +308,7 @@ class TestScaffoldWorkflowUpStartup:
 
     assert result.exit_code == 1, result.output
     assert f"UI port {ui_port} is already in use" in result.output
-    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `cd {local_app_dir} && stoobly-agent scaffold apply`" in result.output
+    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply {scaffold_file_path}`" in result.output
     assert '.config.yml' not in result.output
     assert run_commands['runs'] == []
 

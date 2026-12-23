@@ -479,16 +479,14 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     sys.exit(1)
 
   def __change_ports_hint(self) -> str:
-    # Run from the app dir: `scaffold apply` resolves steps without app_dir_path from the current directory
-    cd_prefix = ''
-    if os.getcwd() != self.app.dir_path:
-      cd_prefix = f"cd {shlex.quote(self.app.dir_path)} && "
-
+    elsewhere = os.getcwd() != self.app.dir_path
     scaffold_file_path = self.app.app_data_dir.scaffold_file_path
     if os.path.exists(scaffold_file_path):
-      return f"change proxy_port/ui_port in {scaffold_file_path} and run `{cd_prefix}stoobly-agent scaffold apply`"
+      path_arg = f" {shlex.quote(scaffold_file_path)}" if elsewhere else ''
+      return f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply{path_arg}`"
 
     # Apps created with --apply or before scaffold.yml existed have none: app create writes it
+    cd_prefix = f"cd {shlex.quote(self.app.dir_path)} && " if elsewhere else ''
     app_name = shlex.quote(self.app_config.name or '<app-name>')
     return (
       f"run `{cd_prefix}stoobly-agent scaffold app create --proxy-port <port> --ui-port <port> {app_name}"
