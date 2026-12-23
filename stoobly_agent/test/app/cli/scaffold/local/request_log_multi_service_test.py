@@ -531,7 +531,6 @@ class TestConcurrentHighTrafficLogging:
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_MOCK_TYPE)
         time.sleep(1)
 
-    @pytest.mark.xfail(strict=False)
     def test_concurrent_requests_do_not_drop_log_entries(self, app_dir_path, runner):
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
@@ -787,7 +786,7 @@ class TestScenarioChangeMidBurst:
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_MOCK_TYPE)
         time.sleep(1)
 
-    @pytest.mark.xfail(strict=False)
+    @pytest.mark.xfail(strict=False, reason="flaky: https://github.com/Stoobly/stoobly-agent/issues/1039")
     def test_scenario_change_mid_burst_produces_delimiter(self, settings, app_dir_path, runner, scenario_a_key, scenario_b_key):
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
