@@ -473,12 +473,25 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     for workflow_name, namespace, pid in active:
       logger.error(f"Workflow {workflow_name} (namespace {namespace}) is running with PID {pid} and may be using it")
 
-    logger.error(
-      f"Stop the process using the port, or change proxy_port/ui_port in {self.app.app_data_dir.scaffold_file_path} and run `stoobly-agent scaffold apply`"
-    )
+    logger.error(f"Stop the process using the port, or {self.__change_ports_hint()}")
 
     self.__release()
     sys.exit(1)
+
+  def __change_ports_hint(self) -> str:
+    scaffold_file_path = self.app.app_data_dir.scaffold_file_path
+    if os.path.exists(scaffold_file_path):
+      return f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply`"
+
+    # Apps created before scaffold.yml existed: app create writes it
+    app_dir_option = ''
+    if os.getcwd() != self.app.dir_path:
+      app_dir_option = f" --app-dir-path {shlex.quote(self.app.dir_path)}"
+    app_name = shlex.quote(self.app_config.name or '<app-name>')
+    return (
+      f"run `stoobly-agent scaffold app create{app_dir_option} --proxy-port <port> --ui-port <port> {app_name}`"
+      " and then `stoobly-agent scaffold apply`"
+    )
 
   def __wait_for_startup(self, pid: int) -> bool:
     """

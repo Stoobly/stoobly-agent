@@ -272,12 +272,44 @@ class TestScaffoldWorkflowUpStartup:
 
     assert result.exit_code == 1, result.output
     assert f"Proxy port {proxy_port} is already in use" in result.output
-    scaffold_file_path = App(str(local_app_dir)).app_data_dir.scaffold_file_path
-    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply`" in result.output
+    # The fixture app is created with --apply, so it has no scaffold.yml
+    assert not os.path.exists(App(str(local_app_dir)).app_data_dir.scaffold_file_path)
+    assert (
+      f"run `stoobly-agent scaffold app create --app-dir-path {local_app_dir} --proxy-port <port> --ui-port <port> test-app`"
+      " and then `stoobly-agent scaffold apply`"
+    ) in result.output
     assert '.config.yml' not in result.output
     assert 'Started record' not in result.output
     assert run_commands['runs'] == []
     assert not os.path.exists(self._pid_file_path(local_app_dir, 'alt'))
+
+  def test_port_in_use_hint_points_to_scaffold_file(self, runner: CliRunner, local_app_dir, ports, run_commands):
+    proxy_port, ui_port = ports
+
+    # Without --apply, app create writes the app's scaffold.yml
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--app-dir-path', str(local_app_dir),
+      '--proxy-port', str(proxy_port),
+      '--ui-port', str(ui_port),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+    scaffold_file_path = App(str(local_app_dir)).app_data_dir.scaffold_file_path
+    assert os.path.exists(scaffold_file_path)
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as other:
+      other.bind(('127.0.0.1', ui_port))
+      other.listen()
+
+      result = self._up(runner, local_app_dir, '--namespace', 'alt')
+
+    assert result.exit_code == 1, result.output
+    assert f"UI port {ui_port} is already in use" in result.output
+    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply`" in result.output
+    assert '.config.yml' not in result.output
+    assert run_commands['runs'] == []
 
   def test_fails_when_process_exits_during_startup(self, runner: CliRunner, local_app_dir, run_commands, monkeypatch):
     # Like `stoobly-agent run --detached`, orphan the process so it is reaped when it exits.
