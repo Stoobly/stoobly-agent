@@ -19,7 +19,7 @@ from stoobly_agent.app.cli.scaffold.settings_init_manager import (
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_BUILD_SERVICE_NAME, CUSTOM_INIT
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.config.app_data_dir import SERVICES_CONFIG_FILE_PATH, AppDataDir
-from stoobly_agent.config.constants.env_vars import LOG_LEVEL
+from stoobly_agent.config.constants.env_vars import APP_DIR, CONTEXT_DIR, LOG_LEVEL
 from stoobly_agent.config.data_dir import DATA_DIR_NAME, DataDir
 from stoobly_agent.lib.logger import Logger
 from stoobly_agent.test.test_helper import reset
@@ -146,6 +146,91 @@ class TestScaffoldApply:
       assert 'would apply app create nested-context-app' in combined
     finally:
       os.chdir(original_cwd)
+
+  def test_from_outside_app_uses_config_file_app(
+    self, runner: CliRunner, temp_dir: str, monkeypatch
+  ):
+    """Steps without app_dir_path apply to the scaffold.yml's app, not the current directory."""
+    app_dir = os.path.join(temp_dir, 'app')
+    # Shares a prefix with app_dir but is not inside of it
+    outside_dir = os.path.join(temp_dir, 'app-2')
+    os.makedirs(os.path.join(app_dir, DATA_DIR_NAME))
+    os.makedirs(outside_dir)
+
+    config_path = os.path.join(app_dir, DATA_DIR_NAME, 'scaffold.yml')
+    self._write_yaml(config_path, {
+      'version': 1,
+      'commands': [
+        {
+          'resource': 'app',
+          'action': 'create',
+          'options': {'app_name': 'my-app', 'quiet': True},
+        },
+        {
+          'resource': 'service',
+          'action': 'create',
+          'options': {'service_name': 'api', 'quiet': True},
+        },
+        {
+          'resource': 'workflow',
+          'action': 'create',
+          'options': {'workflow_name': 'custom', 'template': 'mock', 'service': ['api'], 'quiet': True},
+        },
+        {
+          'resource': 'intercept',
+          'action': 'enable',
+        },
+      ],
+    })
+
+    # Resolve data dirs from the current directory like the CLI does, not from the test suite's one
+    monkeypatch.setattr(DataDir, '_instances', {})
+    monkeypatch.setenv('HOME', os.path.join(temp_dir, 'home'))
+    for name in (APP_DIR, CONTEXT_DIR):
+      monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(outside_dir)
+    result = runner.invoke(scaffold, ['apply', config_path])
+    assert result.exit_code == 0, result.output
+
+    service = Service('api', App(app_dir))
+    assert os.path.exists(service.workflow_dir_path('custom'))
+    assert not os.path.exists(os.path.join(outside_dir, DATA_DIR_NAME))
+    assert os.path.realpath(os.getcwd()) == os.path.realpath(outside_dir)
+
+  def test_from_outside_app_with_nested_config_file_uses_parent_app(
+    self, runner: CliRunner, temp_dir: str, monkeypatch
+  ):
+    """A scaffold.yml without app create in a folder under an app applies to that app."""
+    app_dir = os.path.join(temp_dir, 'app')
+    context_dir = os.path.join(app_dir, 'apps', 'ctx-1')
+    outside_dir = os.path.join(temp_dir, 'outside')
+    services_dir = os.path.join(app_dir, DATA_DIR_NAME, SERVICES_NAMESPACE)
+    os.makedirs(services_dir)
+    os.makedirs(os.path.join(context_dir, DATA_DIR_NAME))
+    os.makedirs(outside_dir)
+    self._write_yaml(os.path.join(app_dir, DATA_DIR_NAME, SERVICES_CONFIG_FILE_PATH), {})
+
+    config_path = os.path.join(context_dir, DATA_DIR_NAME, 'scaffold.yml')
+    self._write_yaml(config_path, {
+      'version': 1,
+      'commands': [
+        {
+          'resource': 'service',
+          'action': 'create',
+          'options': {'service_name': 'api', 'quiet': True},
+        },
+      ],
+    })
+
+    # Resolve data dirs from the current directory like the CLI does, not from the test suite's one
+    monkeypatch.setattr(DataDir, '_instances', {})
+    monkeypatch.setenv('HOME', os.path.join(temp_dir, 'home'))
+    for name in (APP_DIR, CONTEXT_DIR):
+      monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(outside_dir)
+    result = runner.invoke(scaffold, ['apply', config_path])
+    assert result.exit_code == 0, result.output
+    assert os.path.exists(Service('api', App(app_dir)).dir_path)
 
   def test_happy_path_app_and_service_create(self, runner: CliRunner, temp_dir: str):
     app_dir_path = os.path.join(temp_dir, 'my-app')
