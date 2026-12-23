@@ -367,6 +367,9 @@ class TestDockerRecordRequestLogE2e():
 
         def test_log_truncate_clears_entries(self, runner, app_dir_path, hostname, target_workflow_name, proxy_url):
             """Verify that deleting logs clears all entries."""
+            # Start empty so the poll below waits for this request, not an earlier test's entry
+            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
+
             requests.get(
                 f'http://{hostname}{DEFAULT_PATH}',
                 proxies={'http': proxy_url, 'https': proxy_url},
@@ -491,6 +494,9 @@ class TestDockerDevelopRequestLogE2e():
 
         def test_log_truncate_clears_entries(self, runner, app_dir_path, hostname, target_workflow_name, proxy_url):
             """Verify that deleting logs clears all entries."""
+            # Start empty so the poll below waits for this request, not an earlier test's entry
+            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
+
             requests.get(
                 f'http://{hostname}{DEFAULT_PATH}',
                 proxies={'http': proxy_url, 'https': proxy_url},
