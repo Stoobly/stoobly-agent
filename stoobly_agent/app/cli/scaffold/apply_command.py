@@ -490,13 +490,22 @@ def sort_init_section_commands(commands: List[Dict[str, Any]]) -> List[Dict[str,
 
 
 def _default_app_dir_paths(
-  scaffold_group: click.Group, commands: List[Dict[str, Any]], project_dir: str
+  scaffold_group: click.Group, commands: List[Dict[str, Any]], config_dir: str
 ) -> str:
   """Point steps without app_dir_path at the app which owns the config file, return that app's path."""
+  project_dir = os.path.dirname(config_dir)
   app_dir = project_dir
 
-  # Without an app create step, the project may be a folder nested under its app
-  if not any(step['resource'] == 'app' and step['action'] == 'create' for step in commands):
+  app_creates = [step for step in commands if step['resource'] == 'app' and step['action'] == 'create']
+  if app_creates:
+    # The app create step may scaffold a different folder than the config file's
+    for step in app_creates:
+      explicit = step['options'].get('app_dir_path')
+      if explicit:
+        app_dir = expand_options({'app_dir_path': explicit}, config_dir)['app_dir_path']
+        break
+  else:
+    # Without an app create step, the project may be a folder nested under its app
     data_dir = AppDataDir.find_data_dir(project_dir)
     if data_dir:
       app_dir = os.path.dirname(data_dir)
@@ -559,7 +568,7 @@ def apply_config(
   app_dir = None
   if project_dir:
     try:
-      app_dir = _default_app_dir_paths(scaffold_group, commands, project_dir)
+      app_dir = _default_app_dir_paths(scaffold_group, commands, config_dir)
     except ApplyConfigError as e:
       logger.error(f"{e}")
       sys.exit(1)

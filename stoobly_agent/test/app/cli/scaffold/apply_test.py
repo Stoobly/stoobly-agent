@@ -232,6 +232,43 @@ class TestScaffoldApply:
     assert result.exit_code == 0, result.output
     assert os.path.exists(Service('api', App(app_dir)).dir_path)
 
+  @pytest.mark.parametrize('cwd', ['config_project', 'app'])
+  def test_app_create_app_dir_path_applies_to_later_steps(
+    self, runner: CliRunner, temp_dir: str, monkeypatch, cwd: str
+  ):
+    """Steps without app_dir_path follow the app create step's explicit one."""
+    dirs = {name: os.path.join(temp_dir, name) for name in ('config_project', 'app')}
+    os.makedirs(os.path.join(dirs['config_project'], DATA_DIR_NAME))
+    os.makedirs(dirs['app'])
+    # The CLI creates ~/.stoobly on startup, context falls back to it
+    os.makedirs(os.path.join(temp_dir, 'home', DATA_DIR_NAME))
+
+    config_path = os.path.join(dirs['config_project'], DATA_DIR_NAME, 'scaffold.yml')
+    self._write_yaml(config_path, {
+      'version': 1,
+      'commands': [
+        {
+          'resource': 'app',
+          'action': 'create',
+          'options': {'app_name': 'my-app', 'app_dir_path': '../../app', 'quiet': True},
+        },
+        {
+          'resource': 'service',
+          'action': 'create',
+          'options': {'service_name': 'api', 'quiet': True},
+        },
+      ],
+    })
+
+    monkeypatch.setattr(DataDir, '_instances', {})
+    monkeypatch.setenv('HOME', os.path.join(temp_dir, 'home'))
+    for name in (APP_DIR, CONTEXT_DIR):
+      monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(dirs[cwd])
+    result = runner.invoke(scaffold, ['apply', config_path])
+    assert result.exit_code == 0, result.output
+    assert os.path.exists(Service('api', App(dirs['app'])).dir_path)
+
   def test_happy_path_app_and_service_create(self, runner: CliRunner, temp_dir: str):
     app_dir_path = os.path.join(temp_dir, 'my-app')
     os.makedirs(app_dir_path, exist_ok=True)
