@@ -21,15 +21,18 @@ from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliIn
 from stoobly_agent.test.app.cli.scaffold.docker.json_api_container import REMOTE_JSON_API_HOSTNAME, container_json_api
 
 
-def find_log_entry(output: str, message: str, method: str = None) -> Optional[dict]:
+def find_log_entry(output: str, message: str, method: str = None, path: str = None) -> Optional[dict]:
     for line in output.strip().split('\n'):
         if not line.strip():
             continue
         try:
             entry = json.loads(line)
             if entry.get('message') == message:
-                if method is None or entry.get('method') == method:
-                    return entry
+                if method is not None and entry.get('method') != method:
+                    continue
+                if path is not None and not entry.get('url', '').endswith(path):
+                    continue
+                return entry
         except json.JSONDecodeError:
             continue
     return None
@@ -133,9 +136,10 @@ def wait_for_develop_active_forward(proxy_url: str, hostname: str, runner, workf
     return False
 
 
-def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries=120, interval=0.25):
-    """Poll scaffold request log list until a matching entry appears.
+def poll_for_log_entry(runner, workflow_name, app_dir_path, message, path, max_retries=120, interval=0.25):
+    """Poll scaffold request log list until an entry for ``path`` appears.
 
+    Matching on path skips late entries from readiness probes and earlier tests.
     Default wait is ~30s so async record uploads (executor + log queue) can finish in CI.
     """
     for _ in range(max_retries):
@@ -145,7 +149,7 @@ def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries
             '--app-dir-path', app_dir_path
         ])
         if result.exit_code == 0 and result.output.strip():
-            entry = find_log_entry(result.output, message)
+            entry = find_log_entry(result.output, message, path=path)
             if entry is not None:
                 return entry
     return None
@@ -232,7 +236,7 @@ class TestDockerRequestLogE2e():
                 verify=False
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/')
             assert entry is not None, "Expected 'Mock failure' log entry but none appeared"
             assert entry['level'] == 'ERROR'
             assert entry['method'] == 'GET'
@@ -249,7 +253,7 @@ class TestDockerRequestLogE2e():
                 verify=False
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/another-unrecorded')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -356,7 +360,7 @@ class TestDockerRecordRequestLogE2e():
             )
             assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text}"
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', DEFAULT_PATH)
 
             assert entry is not None, "Expected 'Record success' log entry but none appeared"
             assert entry['level'] == 'INFO'
@@ -367,16 +371,13 @@ class TestDockerRecordRequestLogE2e():
 
         def test_log_truncate_clears_entries(self, runner, app_dir_path, hostname, target_workflow_name, proxy_url):
             """Verify that deleting logs clears all entries."""
-            # Start empty so the poll below waits for this request, not an earlier test's entry
-            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
-
             requests.get(
-                f'http://{hostname}{DEFAULT_PATH}',
+                f'http://{hostname}/another-path',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -483,7 +484,7 @@ class TestDockerDevelopRequestLogE2e():
             )
             assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text}"
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Develop success' log entry but none appeared"
 
             assert entry['level'] == 'INFO'
@@ -494,16 +495,13 @@ class TestDockerDevelopRequestLogE2e():
 
         def test_log_truncate_clears_entries(self, runner, app_dir_path, hostname, target_workflow_name, proxy_url):
             """Verify that deleting logs clears all entries."""
-            # Start empty so the poll below waits for this request, not an earlier test's entry
-            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
-
             requests.get(
-                f'http://{hostname}{DEFAULT_PATH}',
+                f'http://{hostname}/another-path',
                 proxies={'http': proxy_url, 'https': proxy_url},
                 verify=False
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [

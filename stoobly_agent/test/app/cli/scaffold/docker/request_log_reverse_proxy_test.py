@@ -28,15 +28,18 @@ LOCAL_JSON_API_HOSTNAME = 'json-api.test'
 LOCAL_JSON_API_PORT = 18767
 
 
-def find_log_entry(output: str, message: str, method: str = None) -> Optional[dict]:
+def find_log_entry(output: str, message: str, method: str = None, path: str = None) -> Optional[dict]:
     for line in output.strip().split('\n'):
         if not line.strip():
             continue
         try:
             entry = json.loads(line)
             if entry.get('message') == message:
-                if method is None or entry.get('method') == method:
-                    return entry
+                if method is not None and entry.get('method') != method:
+                    continue
+                if path is not None and not entry.get('url', '').endswith(path):
+                    continue
+                return entry
         except json.JSONDecodeError:
             continue
     return None
@@ -142,9 +145,10 @@ def wait_for_reverse_proxy_record_active(hostname: str, runner, workflow_name: s
     return False
 
 
-def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries=120, interval=0.25):
-    """Poll scaffold request log list until a matching entry appears.
+def poll_for_log_entry(runner, workflow_name, app_dir_path, message, path, max_retries=120, interval=0.25):
+    """Poll scaffold request log list until an entry for ``path`` appears.
 
+    Matching on path skips late entries from readiness probes and earlier tests.
     Default wait is ~30s so async record uploads (executor + log queue) can finish in CI.
     """
     for _ in range(max_retries):
@@ -154,7 +158,7 @@ def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries
             '--app-dir-path', app_dir_path
         ])
         if result.exit_code == 0 and result.output.strip():
-            entry = find_log_entry(result.output, message)
+            entry = find_log_entry(result.output, message, path=path)
             if entry is not None:
                 return entry
     return None
@@ -291,7 +295,7 @@ class TestDockerRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/')
             assert entry is not None, "Expected 'Mock failure' log entry but none appeared"
 
             assert entry['level'] == 'ERROR'
@@ -308,7 +312,7 @@ class TestDockerRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/another-unrecorded')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -465,7 +469,7 @@ class TestDockerRecordRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Record success' log entry but none appeared"
 
             assert entry['level'] == 'INFO'
@@ -481,7 +485,7 @@ class TestDockerRecordRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -584,7 +588,7 @@ class TestDockerDevelopRequestLogE2e():
             )
             assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text}"
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Develop success' log entry but none appeared"
 
             assert entry['level'] == 'INFO'
@@ -600,7 +604,7 @@ class TestDockerDevelopRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
