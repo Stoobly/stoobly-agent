@@ -119,15 +119,6 @@ def init_app_context_config(app_dir_path: str, context_dir_paths) -> None:
   config.write(merged)
 
 
-def get_app_context_dir_paths(app_dir_path: str) -> list:
-  """Return the context dirs recorded by ``init_app_context_config``, as absolute paths."""
-  _, _, existing_scaffold = _read_scaffold_config(os.path.abspath(app_dir_path))
-  return [
-    os.path.normpath(os.path.join(app_dir_path, path))
-    for path in existing_scaffold.get(CONTEXT_DIR_PATHS_CONFIG_KEY) or []
-  ]
-
-
 def add_context_service(context_dir_path: str, app_dir_path: str, service_name: str) -> None:
   """Add a service to ``scaffold.services`` in a context dir ``.stoobly/.config.yml``.
 

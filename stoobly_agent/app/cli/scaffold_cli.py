@@ -27,7 +27,6 @@ from stoobly_agent.app.cli.scaffold.app_create_command import AppCreateCommand
 from stoobly_agent.app.cli.scaffold.config import Config
 from stoobly_agent.app.cli.scaffold.context_config import (
   add_context_service,
-  get_app_context_dir_paths,
   get_context_services,
   init_app_context_config,
   init_context_dir,
@@ -232,6 +231,8 @@ def create(**kwargs):
   # Validate that reverse proxy mode is only used with docker runtime
   if kwargs.get('runtime') == RUNTIME_LOCAL and kwargs.get('proxy_mode') == PROXY_MODE_REVERSE:
     error_message = f"Error: {PROXY_MODE_REVERSE.capitalize()} proxy mode is only supported for {RUNTIME_DOCKER} runtime."
+    if 'proxy_mode' in saved_keys:
+      error_message += f" {PROXY_MODE_REVERSE.capitalize()} was saved in {saved_source}, pass --proxy-mode {PROXY_MODE_FORWARD} to change it."
     click.echo(error_message, err=True)
     sys.exit(1)
 
@@ -1308,7 +1309,6 @@ def __applied_app_create_options(app: App, ctx: click.Context) -> dict:
   plugins = app_config.get(APP_PLUGINS_ENV)
   socket_path = app_config.get(APP_DOCKER_SOCKET_PATH_ENV)
   values = {
-    'context_dir_path': [path for path in get_app_context_dir_paths(app.app_dir_path) if os.path.isdir(path)],
     'docker_socket_path': os.path.join(app.app_dir_path, socket_path) if socket_path else None,
     'plugin': plugins.split(APP_PLUGINS_DELMITTER) if plugins else None,
     'proxy_mode': app_config.get(APP_PROXY_MODE_ENV),
