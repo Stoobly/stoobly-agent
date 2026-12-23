@@ -190,6 +190,45 @@ class TestScaffoldSaveCli:
     options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
     assert options['runtime'] == 'docker'
 
+  def test_app_create_without_scaffold_yml_keeps_applied_options(
+    self, runner: CliRunner, app_dir: str, tmp_path
+  ):
+    """Apps with no scaffold.yml must keep their applied options on re-run (#1027)."""
+    context_dir = tmp_path / 'context'
+    context_dir.mkdir()
+    _create_app(
+      runner, app_dir,
+      '--apply',
+      '--context-dir-path', str(context_dir),
+      '--plugin', 'playwright',
+      '--proxy-mode', 'reverse',
+      '--runtime', 'docker',
+    )
+    assert not os.path.exists(_scaffold_path(app_dir))
+
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', app_dir, '--proxy-port', '7070', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 0, result.output
+
+    options = _read_scaffold(_scaffold_path(app_dir))['commands'][0]['options']
+    assert options['context_dir_path'] == ['../../context']
+    assert options['docker_socket_path'] == '../docker.sock'
+    assert options['plugin'] == ['playwright']
+    assert options['proxy_mode'] == 'reverse'
+    assert options['proxy_port'] == 7070
+    assert options['runtime'] == 'docker'
+    assert options['ui_port'] == 4200
+
+  def test_app_create_missing_applied_socket_says_to_pass_option(self, runner: CliRunner, app_dir: str):
+    _create_app(runner, app_dir, '--apply', '--runtime', 'docker')
+    os.remove(os.path.join(app_dir, 'docker.sock'))
+    result = runner.invoke(scaffold, [
+      'app', 'create', '--app-dir-path', app_dir, '--proxy-port', '7070', '--quiet', 'test-app',
+    ])
+    assert result.exit_code == 1
+    assert "saved in the app's current config, pass --docker-socket-path" in result.output
+
   def test_app_create_saved_socket_outside_project_works_in_deeper_clone(self, runner: CliRunner, tmp_path):
     """A host socket path must not be saved relative to scaffold.yml (#1006)."""
     import shutil

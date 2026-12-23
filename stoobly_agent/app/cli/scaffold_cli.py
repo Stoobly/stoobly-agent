@@ -27,12 +27,14 @@ from stoobly_agent.app.cli.scaffold.app_create_command import AppCreateCommand
 from stoobly_agent.app.cli.scaffold.config import Config
 from stoobly_agent.app.cli.scaffold.context_config import (
   add_context_service,
+  get_app_context_dir_paths,
   get_context_services,
   init_app_context_config,
   init_context_dir,
   resolve_app_dir_path,
 )
 from stoobly_agent.app.cli.scaffold.constants import (
+  APP_DOCKER_SOCKET_PATH_ENV, APP_PLUGINS_DELMITTER, APP_PLUGINS_ENV, APP_PROXY_MODE_ENV, APP_PROXY_PORT_ENV, APP_RUNTIME_ENV, APP_UI_PORT_ENV,
   CONFIG_FILE,
   PLUGIN_CYPRESS, PLUGIN_PLAYWRIGHT, PROXY_MODE_FORWARD, PROXY_MODE_REVERSE, RUNTIME_DOCKER, RUNTIME_LOCAL, RUNTIME_OPTIONS, SERVICES_NAMESPACE, WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE
 )
@@ -225,7 +227,7 @@ def debug(**kwargs):
 @click.option('--ui-port', default=4200, type=click.IntRange(1, 65535), help='UI service port.')
 @click.argument('app_name', callback=validate_app_name)
 def create(**kwargs):
-  saved_keys = __with_saved_app_create_options(kwargs)
+  saved_keys, saved_source = __with_saved_app_create_options(kwargs)
 
   # Validate that reverse proxy mode is only used with docker runtime
   if kwargs.get('runtime') == RUNTIME_LOCAL and kwargs.get('proxy_mode') == PROXY_MODE_REVERSE:
@@ -244,7 +246,7 @@ def create(**kwargs):
       )
       if 'docker_socket_path' in saved_keys:
         click.echo(
-          "This path was saved in scaffold.yml, pass --docker-socket-path to set the socket on this machine.",
+          f"This path was saved in {saved_source}, pass --docker-socket-path to set the socket on this machine.",
           err=True,
         )
       sys.exit(1)
@@ -1297,20 +1299,56 @@ def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: 
   )
   echo_scaffold_yml_updated(scaffold_path)
 
+def __applied_app_create_options(app: App, ctx: click.Context) -> dict:
+  """Read app create options back from an applied app, skipping values the command rejects."""
+  if not os.path.isdir(app.scaffold_namespace_path):
+    return {}
+
+  app_config = Config(app.scaffold_namespace_path).read() or {}
+  plugins = app_config.get(APP_PLUGINS_ENV)
+  socket_path = app_config.get(APP_DOCKER_SOCKET_PATH_ENV)
+  values = {
+    'context_dir_path': [path for path in get_app_context_dir_paths(app.app_dir_path) if os.path.isdir(path)],
+    'docker_socket_path': os.path.join(app.app_dir_path, socket_path) if socket_path else None,
+    'plugin': plugins.split(APP_PLUGINS_DELMITTER) if plugins else None,
+    'proxy_mode': app_config.get(APP_PROXY_MODE_ENV),
+    'proxy_port': app_config.get(APP_PROXY_PORT_ENV),
+    'runtime': app_config.get(APP_RUNTIME_ENV),
+    'ui_port': app_config.get(APP_UI_PORT_ENV),
+  }
+
+  options = {}
+  for param in ctx.command.params:
+    value = values.get(param.name)
+    if not value:
+      continue
+    try:
+      options[param.name] = param.type_cast_value(ctx, value)
+    except click.BadParameter:
+      continue
+  return options
+
 def __with_saved_app_create_options(kwargs: dict):
-  """Fill options left at their default from the app's saved create step; return the filled keys.
+  """Fill options left at their default from the app's saved create step.
 
   Re-running app create (e.g. to switch --runtime) must not drop or reset what was saved
-  before, and validation must see the options that will be saved (#964).
+  before, and validation must see the options that will be saved (#964). Apps with no saved
+  step are filled from their applied config instead (#1027).
+
+  Returns the filled keys and where their values came from.
   """
   from click.core import ParameterSource
 
   if kwargs.get('apply'):
-    return set()
+    return set(), None
 
   app = App(kwargs['app_dir_path'] or os.getcwd(), skip_find_app_dir=True)
   saved = saved_create_options(app.app_data_dir.scaffold_file_path, 'app', kwargs['app_name'])
   ctx = click.get_current_context()
+  source = 'scaffold.yml'
+  if not saved:
+    saved = __applied_app_create_options(app, ctx)
+    source = "the app's current config"
   filled = set()
   for key, value in saved.items():
     if key not in kwargs:
@@ -1319,7 +1357,7 @@ def __with_saved_app_create_options(kwargs: dict):
       continue
     kwargs[key] = tuple(value) if isinstance(value, list) else value
     filled.add(key)
-  return filled
+  return filled, source
 
 def __apply_context_service_defaults(context_dir_path, kwargs):
   if kwargs.get('service'):
