@@ -5,6 +5,7 @@ import socket
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 
 from click.testing import CliRunner
 from typing import Optional
@@ -18,6 +19,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 from stoobly_agent.config.data_dir import DataDir
+from stoobly_agent.test import api_server
 from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliInvoker, _append_error_to_tmp_log, _dump_docker_state
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entries, find_all_log_entries
@@ -25,6 +27,38 @@ from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entri
 # Host-local JSON API for docker reverse-proxy record E2E under scaffold --policy api.
 LOCAL_JSON_API_HOSTNAME = 'json-api.test'
 LOCAL_JSON_API_PORT = 18767
+# Resolvable only on the proxy's Docker network, where a test container serves it.
+REMOTE_JSON_API_HOSTNAME = 'remote-api.test'
+
+
+@contextmanager
+def _container_json_api(hostname: str, proxy_container: str):
+    """Serve the JSON API on port 80 as ``hostname`` next to ``proxy_container``.
+
+    Joins the proxy's network and reuses its image, so nothing extra is pulled.
+    """
+    image, network = subprocess.run(
+        [
+            'docker', 'inspect', '--format',
+            '{{.Image}} {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}',
+            proxy_container,
+        ],
+        capture_output=True, check=True, text=True, timeout=30,
+    ).stdout.split()[:2]
+    container_id = subprocess.run(
+        [
+            'docker', 'run', '--detach', '--rm',
+            '--network', network, '--network-alias', hostname,
+            '--volume', f'{api_server.__file__}:/tmp/api_server.py:ro',
+            '--entrypoint', 'python', image,
+            '/tmp/api_server.py', '--host', '0.0.0.0', '--port', '80',
+        ],
+        capture_output=True, check=True, text=True, timeout=120,
+    ).stdout.strip()
+    try:
+        yield
+    finally:
+        subprocess.run(['docker', 'rm', '--force', container_id], capture_output=True, timeout=60)
 
 
 def find_log_entry(output: str, message: str, method: str = None) -> Optional[dict]:
@@ -522,17 +556,10 @@ class TestDockerDevelopRequestLogE2e():
     def app_dir_path(cls, temp_dir):
         yield temp_dir
 
-    @pytest.fixture(scope='class', autouse=True)
-    @classmethod
-    def api_server(cls):
-        """JSON upstream on the host, so develop mode never depends on an external site."""
-        with JsonApiServer(host='0.0.0.0', port=LOCAL_JSON_API_PORT) as server:
-            yield server
-
     @pytest.fixture(scope='class')
     @classmethod
     def hostname(cls):
-        yield LOCAL_JSON_API_HOSTNAME
+        yield REMOTE_JSON_API_HOSTNAME
 
     class TestReverseProxyDevelopRequestLog():
 
@@ -553,23 +580,24 @@ class TestDockerDevelopRequestLogE2e():
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name, api_server):
+        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name):
             ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
-            ScaffoldCliInvoker.cli_service_create(
-                runner,
-                app_dir_path,
-                hostname,
-                service_name,
-                False,
-                port=80,
-                local=True,
-                upstream_port=LOCAL_JSON_API_PORT,
-            )
+            # Not --local: the proxy resolves hostname itself, as it would for a remote site
+            ScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, False)
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
-        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name, api_server):
+        def remote_upstream(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
             ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
+            proxy_container = f'{target_workflow_name}-{service_name}.proxy-1'
+            with _container_json_api(hostname, proxy_container):
+                yield
+            # The container is gone by now, so down can remove the network
+            ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def setup_workflow_up(cls, remote_upstream, runner, app_dir_path, target_workflow_name, hostname, service_name):
             assert wait_for_port('localhost', 80), "Reverse proxy did not become ready on port 80"
             assert wait_for_reverse_proxy_ready(hostname), "stoobly proxy behind Traefik did not become ready"
             success = wait_for_develop_active_reverse(hostname, runner, target_workflow_name, app_dir_path, service_name)
@@ -577,20 +605,15 @@ class TestDockerDevelopRequestLogE2e():
                 _dump_docker_state()
             assert success, "Reverse proxy did not enter develop mode"
 
-        @pytest.fixture(scope='class', autouse=True)
-        @classmethod
-        def cleanup_after_all(cls, setup_workflow_up, runner, app_dir_path, target_workflow_name):
-            yield
-            ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
-
         def test_develop_success_logged(self, runner, app_dir_path, hostname, target_workflow_name):
             """Make a request through the reverse proxy develop workflow and verify a Develop success log entry appears."""
             runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
 
-            requests.get(
-                'http://localhost:80/',
+            res = requests.get(
+                f'http://localhost:80{DEFAULT_PATH}',
                 headers={'Host': hostname},
             )
+            assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text}"
 
             entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
             assert entry is not None, "Expected 'Develop success' log entry but none appeared"
