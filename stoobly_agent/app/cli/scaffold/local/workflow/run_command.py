@@ -16,8 +16,17 @@ from stoobly_agent.app.cli.scaffold.run import iter_commands, run_options
 from stoobly_agent.config.constants.env_vars import APP_DIR as STOOBLY_APP_DIR, CONTEXT_DIR as STOOBLY_CONTEXT_DIR
 from stoobly_agent.config.data_dir import DATA_DIR_NAME
 from stoobly_agent.lib.logger import Logger
+from stoobly_agent.lib.utils.port import is_port_listening
 
 LOG_ID = 'LocalWorkflowRunCommand'
+
+# How long to wait for a detached workflow to bind its ports before assuming it is up
+STARTUP_TIMEOUT = 30
+STARTUP_POLL_INTERVAL = 0.25
+
+# How long to wait after SIGTERM, then after SIGKILL, when stopping a workflow process
+STOP_GRACE_PERIOD = 2
+STOP_KILL_WAIT = 1
 
 class LocalWorkflowRunCommand(WorkflowRunCommand):
   """Local workflow run command that executes stoobly-agent run directly."""
@@ -71,6 +80,27 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       return True
     except (OSError, ProcessLookupError):
       return False
+
+  def _stop_process(self, pid: int) -> bool:
+    """Stop a process with SIGTERM, escalating to SIGKILL. Returns True if it stopped."""
+    logger = Logger.instance(LOG_ID)
+
+    # Try graceful shutdown first with SIGTERM
+    logger.info(f"Sending SIGTERM to process {pid} for {self.workflow_name}")
+    self._kill_process(pid, signal.SIGTERM)
+    time.sleep(STOP_GRACE_PERIOD)
+
+    if self._is_process_running(pid):
+      logger.info(f"Process {pid} still running, sending SIGKILL")
+      self._kill_process(pid, signal.SIGKILL)
+      time.sleep(STOP_KILL_WAIT)
+
+      if self._is_process_running(pid):
+        logger.warning(f"Process {pid} may still be running after SIGKILL")
+        return False
+
+    logger.info(f"Successfully stopped process {pid} for {self.workflow_name}")
+    return True
 
   def _is_process_running(self, pid: int) -> bool:
     """Check if a process is still running."""
@@ -197,30 +227,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       self.__dry_run_down(pid, sys.stdout)
     else:
       try:
-        # Try graceful shutdown first with SIGTERM
-        Logger.instance(LOG_ID).info(f"Sending SIGTERM to process {pid} for {self.workflow_name}")
-        self._kill_process(pid, signal.SIGTERM)
- 
-        # Wait a bit for graceful shutdown
-        import time
-        time.sleep(2)
-        
-        # Check if process still exists
-        if self._is_process_running(pid):
-          Logger.instance(LOG_ID).info(f"Process {pid} still running, sending SIGKILL")
-          self._kill_process(pid, signal.SIGKILL)
-          
-          # Wait a bit more for SIGKILL to take effect
-          time.sleep(1)
-          
-          # Final check
-          if self._is_process_running(pid):
-            Logger.instance(LOG_ID).warning(f"Process {pid} may still be running after SIGKILL")
-          else:
-            Logger.instance(LOG_ID).info(f"Successfully stopped process {pid} for {self.workflow_name}")
-        else:
-          Logger.instance(LOG_ID).info(f"Successfully stopped process {pid} for {self.workflow_name}")
-
+        self._stop_process(pid)
         self.__release()  
       except Exception as e:
         Logger.instance(LOG_ID).error(f"Failed to stop {self.workflow_name}: {e}")
@@ -414,6 +421,8 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     if self.dry_run or self.app.containerized:
       print(command_str)
     else:
+      self.__validate_ports_available()
+
       # Execute directly
       try:
         # Run the command within workflow path
@@ -424,16 +433,14 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
           cwd=self.workflow_path,
         )
 
-        # Provide some time for the process to start
-        time.sleep(0.5)
-
         if result.returncode != 0:
           self.__handle_up_error()
 
         # The --detached option prints the PID to stdout
         pid = int(result.stdout.strip())
 
-        if not self._is_process_running(pid):
+        # The detached process can fail after it is spawned, e.g. when a port is taken
+        if not self.__wait_for_startup(pid):
           self.__handle_up_error()
 
         # Write PID to file
@@ -445,6 +452,71 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       except ValueError as e:
         Logger.instance(LOG_ID).error(f"Failed to parse PID from output: {e}")
         self.__handle_up_error()
+
+  def __validate_ports_available(self):
+    ports = [('Proxy', self.app_config.proxy_port), ('UI', self.app_config.ui_port)]
+    in_use = [(label, port) for label, port in ports if is_port_listening(int(port))]
+    if not in_use:
+      return
+
+    logger = Logger.instance(LOG_ID)
+    for label, port in in_use:
+      logger.error(f"{label} port {port} is already in use, cannot start {self.workflow_name}")
+
+    active = []
+    def collect_active(folder: str, pid: int, pid_file_path: str):
+      if pid_file_path != self.pid_file_path:
+        workflow_name = os.path.basename(pid_file_path).split(self.pid_file_extension)[0]
+        active.append((workflow_name, folder, pid))
+    self.__iterate_active_workflows(handle_active=collect_active)
+
+    for workflow_name, namespace, pid in active:
+      logger.error(f"Workflow {workflow_name} (namespace {namespace}) is running with PID {pid} and may be using it")
+
+    logger.error(f"Stop the process using the port, or {self.__change_ports_hint()}")
+
+    self.__release()
+    sys.exit(1)
+
+  def __change_ports_hint(self) -> str:
+    # Run from the app dir: `scaffold apply` resolves steps without app_dir_path from the current directory
+    cd_prefix = ''
+    if os.getcwd() != self.app.dir_path:
+      cd_prefix = f"cd {shlex.quote(self.app.dir_path)} && "
+
+    scaffold_file_path = self.app.app_data_dir.scaffold_file_path
+    if os.path.exists(scaffold_file_path):
+      return f"change proxy_port/ui_port in {scaffold_file_path} and run `{cd_prefix}stoobly-agent scaffold apply`"
+
+    # Apps created with --apply or before scaffold.yml existed have none: app create writes it
+    app_name = shlex.quote(self.app_config.name or '<app-name>')
+    return (
+      f"run `{cd_prefix}stoobly-agent scaffold app create --proxy-port <port> --ui-port <port> {app_name}"
+      " && stoobly-agent scaffold apply`"
+    )
+
+  def __wait_for_startup(self, pid: int) -> bool:
+    """
+    Wait until the process listens on its proxy and UI ports.
+    Returns False if the process exits first, or is stopped after not listening within STARTUP_TIMEOUT.
+    """
+    logger = Logger.instance(LOG_ID)
+    ports = [int(self.app_config.proxy_port), int(self.app_config.ui_port)]
+    deadline = time.monotonic() + STARTUP_TIMEOUT
+    while True:
+      if not self._is_process_running(pid):
+        logger.error(f"Workflow {self.workflow_name} exited during startup (PID: {pid})")
+        return False
+
+      if all(is_port_listening(port) for port in ports):
+        return True
+
+      if time.monotonic() >= deadline:
+        logger.error(f"Workflow {self.workflow_name} (PID: {pid}) did not listen on ports {ports} within {STARTUP_TIMEOUT}s, stopping it")
+        self._stop_process(pid)
+        return False
+
+      time.sleep(STARTUP_POLL_INTERVAL)
 
   def __handle_up_error(self):
     if not self.dry_run:
