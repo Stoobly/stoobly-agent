@@ -9,7 +9,6 @@ import time
 from types import FunctionType
 from typing import Optional, List
 
-from stoobly_agent.app.cli.scaffold.constants import APP_PROXY_PORT_ENV, APP_UI_PORT_ENV
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_BUILD_SERVICE_NAME, CORE_ENTRYPOINT_SERVICE_NAME, CUSTOM_INIT, CUSTOM_RUN, MAINTAINED_INIT, MAINTAINED_RUN
 from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
 from stoobly_agent.app.cli.types.workflow_run_command import WorkflowUpOptions, WorkflowDownOptions, WorkflowLogsOptions
@@ -475,7 +474,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
       logger.error(f"Workflow {workflow_name} (namespace {namespace}) is running with PID {pid} and may be using it")
 
     logger.error(
-      f"Stop the process using the port, or change {APP_PROXY_PORT_ENV}/{APP_UI_PORT_ENV} in {self.app_config.path}"
+      f"Stop the process using the port, or change proxy_port/ui_port in {self.app.app_data_dir.scaffold_file_path} and run `stoobly-agent scaffold apply`"
     )
 
     self.__release()

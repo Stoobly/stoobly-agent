@@ -272,7 +272,9 @@ class TestScaffoldWorkflowUpStartup:
 
     assert result.exit_code == 1, result.output
     assert f"Proxy port {proxy_port} is already in use" in result.output
-    assert 'APP_PROXY_PORT' in result.output
+    scaffold_file_path = App(str(local_app_dir)).app_data_dir.scaffold_file_path
+    assert f"change proxy_port/ui_port in {scaffold_file_path} and run `stoobly-agent scaffold apply`" in result.output
+    assert '.config.yml' not in result.output
     assert 'Started record' not in result.output
     assert run_commands['runs'] == []
     assert not os.path.exists(self._pid_file_path(local_app_dir, 'alt'))
