@@ -399,7 +399,6 @@ class TestDockerMultiNamespaceRequestLogE2e:
     # TestConcurrentCrossNamespaceTraffic
     # ------------------------------------------------------------------
 
-    @pytest.mark.xfail(strict=False, reason="concurrent cross-namespace contamination check — gathering CI signal")
     class TestConcurrentCrossNamespaceTraffic:
         """Concurrent traffic to both namespaces must produce no cross-namespace log contamination."""
 
