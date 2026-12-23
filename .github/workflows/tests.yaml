@@ -336,6 +336,16 @@ jobs:
           sudo echo "127.0.0.1 my-httpbin.com" | sudo tee -a /etc/hosts
           sudo echo "127.0.0.1 assets" | sudo tee -a /etc/hosts
 
+      # Some GitHub runners already listen on 127.0.0.2:443, which blocks Docker from publishing 443 on 0.0.0.0.
+      # See https://github.com/actions/runner-images/issues/15496
+      - name: Publish container ports on 127.0.0.1 only
+        run: |
+          CONFIG=/etc/docker/daemon.json
+          [ -s "$CONFIG" ] || echo '{}' | sudo tee "$CONFIG"
+          jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' "$CONFIG" > /tmp/daemon.json
+          sudo cp /tmp/daemon.json "$CONFIG"
+          sudo systemctl restart docker
+
       - name: Build image
         run: |
           # e.g. stoobly/agent:1.3
