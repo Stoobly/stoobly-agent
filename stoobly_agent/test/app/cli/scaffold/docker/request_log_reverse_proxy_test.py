@@ -45,7 +45,7 @@ def _container_json_api(hostname: str, proxy_container: str):
         ],
         capture_output=True, check=True, text=True, timeout=30,
     ).stdout.split()[:2]
-    container_id = subprocess.run(
+    run = subprocess.run(
         [
             'docker', 'run', '--detach', '--rm',
             '--network', network, '--network-alias', hostname,
@@ -53,8 +53,10 @@ def _container_json_api(hostname: str, proxy_container: str):
             '--entrypoint', 'python', image,
             '/tmp/api_server.py', '--host', '0.0.0.0', '--port', '80',
         ],
-        capture_output=True, check=True, text=True, timeout=120,
-    ).stdout.strip()
+        capture_output=True, text=True, timeout=120,
+    )
+    assert run.returncode == 0, f"Upstream container did not start: {run.stderr}"
+    container_id = run.stdout.strip()
     try:
         yield
     finally:
@@ -590,10 +592,12 @@ class TestDockerDevelopRequestLogE2e():
         def remote_upstream(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
             ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
             proxy_container = f'{target_workflow_name}-{service_name}.proxy-1'
-            with _container_json_api(hostname, proxy_container):
-                yield
-            # The container is gone by now, so down can remove the network
-            ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
+            try:
+                with _container_json_api(hostname, proxy_container):
+                    yield
+            finally:
+                # The container is gone by now, so down can remove the network
+                ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
 
         @pytest.fixture(scope='class', autouse=True)
         @classmethod
