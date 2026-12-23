@@ -3,10 +3,11 @@ import threading
 import time
 
 import pytest
+from filelock import FileLock
 
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.config.constants import env_vars
-from stoobly_agent.config.data_dir import DATA_DIR_NAME
+from stoobly_agent.config.data_dir import DATA_DIR_NAME, DataDir
 
 
 class TestSettingsWatchWhenDataDirIsMissing:
@@ -53,3 +54,27 @@ class TestSettingsLoadWhileFileIsBeingWritten:
 
         assert settings.proxy.intercept.active is True
         assert elapsed < 0.6
+
+    def test_watch_ignores_partial_contents(self, tmp_path):
+        context_dir_path = os.path.join(str(tmp_path), 'partial-context')
+        settings = Settings.instance(context_dir_path)
+        settings.proxy.intercept.active = True
+        settings.commit()
+        with open(settings.path, 'r') as fp:
+            contents = fp.read()
+        settings.proxy.intercept.active = False
+        settings.watch()
+
+        # Same lock file as write()
+        lock_path = os.path.join(DataDir.instance(context_dir_path).tmp_dir_path, '.settings.yml.lock')
+        with FileLock(lock_path), open(settings.path, 'w') as fp:
+            fp.write('proxy: data')
+            fp.flush()
+            time.sleep(0.3)
+            fp.seek(0)
+            fp.write(contents)
+
+        deadline = time.monotonic() + 5
+        while not settings.proxy.intercept.active and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert settings.proxy.intercept.active is True

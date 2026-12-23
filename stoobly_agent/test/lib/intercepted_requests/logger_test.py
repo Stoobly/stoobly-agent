@@ -11,7 +11,7 @@ import pytest
 from stoobly_agent.app.cli.scaffold.constants import APP_DIR_ENV, CONTEXT_DIR_ENV
 from stoobly_agent.config.constants import custom_headers
 from stoobly_agent.config.data_dir import DataDir
-from stoobly_agent.lib.api.keys.project_key import LOCAL_PROJECT_ID
+from stoobly_agent.lib.api.keys.project_key import LOCAL_PROJECT_ID, ProjectKey
 from stoobly_agent.lib.intercepted_requests.logger import InterceptedRequestsLogger
 from stoobly_agent.lib.intercepted_requests.scaffold_logger import ScaffoldInterceptedRequestsLogger
 from stoobly_agent.lib.intercepted_requests.simple_logger import SimpleInterceptedRequestsLogger
@@ -440,6 +440,17 @@ class TestScenarioChange:
 
         scenario_keys = [e['scenario_key'] for e in self.read_entries(log_path) if 'message' in e]
         assert scenario_keys == ['scenario-a', 'scenario-b']
+
+    def test_entry_uses_scenario_of_project_key_header(self, data_rules, log_path, mock_mitmproxy_request):
+        project_key = ProjectKey.encode(123, 1)
+        project_data_rules = InterceptedRequestsLogger._settings.proxy.data.data_rules('123')
+        project_data_rules.scenario_key = 'project-scenario'
+        data_rules.scenario_key = 'scenario-a'
+        mock_mitmproxy_request.headers = {custom_headers.PROJECT_KEY: project_key}
+
+        InterceptedRequestsLogger.info('With project key', request=mock_mitmproxy_request)
+
+        assert self.read_entries(log_path)[-1]['scenario_key'] == 'project-scenario'
 
     def test_concurrent_entries_match_the_preceding_delimiter(self, data_rules, log_path):
         def log(i: int) -> None:

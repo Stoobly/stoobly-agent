@@ -217,19 +217,19 @@ class Settings:
         if not contents:
             return
 
-        from filelock import FileLock
-
-        lock_file = f".{SETTINGS_YML}.lock"
-        lock_file_path = os.path.join(self.__data_dir.tmp_dir_path, lock_file)
-        lock = FileLock(lock_file_path)
-
-        with lock:
+        with self.__file_lock():
             os.makedirs(os.path.dirname(self.__settings_file_path), exist_ok=True)
 
             with open(self.__settings_file_path, 'w') as fp:
                 yaml.dump(contents, fp, allow_unicode=True)
 
     ### Helpers
+
+    def __file_lock(self, timeout: float = -1):
+        from filelock import FileLock
+
+        lock_file = f".{SETTINGS_YML}.lock"
+        return FileLock(os.path.join(self.__data_dir.tmp_dir_path, lock_file), timeout=timeout)
 
     def __create_default_file(self):
         contents = ''
@@ -283,6 +283,25 @@ class Settings:
             except yaml.YAMLError as exc:
                 Logger.instance().error(exc)
 
+    def __load_written_settings(self):
+        """
+        Merge in settings.yml once write() has finished, so a half-written file is not applied.
+
+        Falls back to reading without the lock if it can't be acquired.
+        """
+        lock = None
+        try:
+            lock = self.__file_lock(timeout=EMPTY_READ_TIMEOUT)
+            lock.acquire()
+        except OSError as e: # Includes filelock.Timeout
+            Logger.instance(LOG_ID).debug(f"Reading settings without lock: {e}")
+
+        try:
+            self.__load_settings(preserve_existing=True)
+        finally:
+            if lock:
+                lock.release()
+
     def __reload_settings(self, event):
         """
         Reload settings when the settings file is modified.
@@ -306,7 +325,7 @@ class Settings:
             self.__load_lock = True
 
             Logger.instance(LOG_ID).debug('Reloading settings')
-            self.__load_settings(preserve_existing=True)
+            self.__load_written_settings()
 
             if self.__ui_settings.active:
                 publish_settings_modified(self.__settings)

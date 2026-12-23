@@ -669,8 +669,12 @@ class InterceptedRequestsLogger():
         Must be called with _scenario_key_lock held.
         """
         scenario_key = cls._check_scenario_key_changes()
-        if request is not None and custom_headers.SCENARIO_KEY in request.headers:
-            scenario_key = request.headers[custom_headers.SCENARIO_KEY]
+        # Only look settings up again if the request overrides them, otherwise a reload in
+        # between could give the entry a different scenario than the delimiter.
+        if request is not None and (
+            custom_headers.SCENARIO_KEY in request.headers or custom_headers.PROJECT_KEY in request.headers
+        ):
+            scenario_key = InterceptSettings(InterceptedRequestsLogger._settings, request=request).scenario_key
 
         extra = {
             'row_id': cls._next_row_id(),
