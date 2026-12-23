@@ -252,11 +252,12 @@ class TestSynchronizeRequest():
         call(request.id, url='https://api.example.com/v1/pets?limit=3&sort=name'),
       ]
 
-    def test_required_param_without_values_is_kept(self, settings, synchronize_request_service, local_db_request_adapter):
+    @pytest.mark.parametrize('values', [None, [None]])
+    def test_required_param_without_values_is_kept(self, settings, synchronize_request_service, local_db_request_adapter, values):
       request = _build_request(settings, 'https://api.example.com/v1/pets?limit=3')
       endpoint = _endpoint(query_param_names=[
         _component_name('limit', 'Integer'),
-        _component_name('sort', is_required=True),
+        _component_name('sort', is_required=True, values=values),
       ])
 
       synchronize_request_service.synchronize_request(request, endpoint)
