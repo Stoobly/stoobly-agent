@@ -70,7 +70,8 @@ class TestSettingsLoadWhileFileIsBeingWritten:
         with FileLock(lock_path), open(settings.path, 'w') as fp:
             fp.write('proxy: data')
             fp.flush()
-            time.sleep(0.3)
+            # Longer than EMPTY_READ_TIMEOUT, the watcher should keep waiting for the lock
+            time.sleep(1.3)
             fp.seek(0)
             fp.write(contents)
 

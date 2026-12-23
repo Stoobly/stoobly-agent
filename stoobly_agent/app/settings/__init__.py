@@ -225,11 +225,11 @@ class Settings:
 
     ### Helpers
 
-    def __file_lock(self, timeout: float = -1):
+    def __file_lock(self):
         from filelock import FileLock
 
         lock_file = f".{SETTINGS_YML}.lock"
-        return FileLock(os.path.join(self.__data_dir.tmp_dir_path, lock_file), timeout=timeout)
+        return FileLock(os.path.join(self.__data_dir.tmp_dir_path, lock_file))
 
     def __create_default_file(self):
         contents = ''
@@ -287,13 +287,13 @@ class Settings:
         """
         Merge in settings.yml once write() has finished, so a half-written file is not applied.
 
-        Falls back to reading without the lock if it can't be acquired.
+        Falls back to reading without the lock if the lock file can't be opened.
         """
         lock = None
         try:
-            lock = self.__file_lock(timeout=EMPTY_READ_TIMEOUT)
+            lock = self.__file_lock()
             lock.acquire()
-        except OSError as e: # Includes filelock.Timeout
+        except OSError as e:
             Logger.instance(LOG_ID).debug(f"Reading settings without lock: {e}")
 
         try:
