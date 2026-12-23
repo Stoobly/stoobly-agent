@@ -1,9 +1,6 @@
-import os
 import pdb
 
-from ...constants import (
-  SERVICE_HOSTNAME, SERVICE_PORT, STOOBLY_CERTS_DIR,
-)
+from ...constants import SERVICE_PORT
 from ...local.workflow.builder import WorkflowBuilder
 from .command_decorator import CommandDecorator
 
@@ -17,8 +14,6 @@ class MockDecorator(CommandDecorator):
     return self.workflow_builder.service_builder
 
   def decorate(self):
-    config = self.service_builder.config
-
     command = [
       '--headless',
       '--lifecycle-hooks-path', 'lifecycle_hooks.py',
@@ -30,18 +25,6 @@ class MockDecorator(CommandDecorator):
       '--settings-watch'
     ]
 
-    if config.scheme == 'https':
-      command.append('--certs')
-      command.append(os.path.join(STOOBLY_CERTS_DIR, f"{SERVICE_HOSTNAME}-joined.pem"))
-
+    command.extend(self.https_certs_for_proxy())
     command.append('--request-log-enable')
-
-    services = self.workflow_builder.services
-    proxy_name = self.workflow_builder.proxy
-    proxy_service = services.get(proxy_name)
-
-    if proxy_service:
-      services[proxy_name] = { 
-        **proxy_service,
-        **{ 'command': command },
-      }
+    self.apply_proxy_command(command)

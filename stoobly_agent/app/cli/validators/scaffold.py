@@ -1,8 +1,171 @@
+import ipaddress
 import re
 import sys
-from typing import Optional
+from typing import Iterable, List, Optional, Sequence, Tuple, Union
+from urllib.parse import urlparse
 
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_SERVICES_DOCKER
+
+_HOSTNAME_REGEX = re.compile(r'^[a-zA-Z0-9.-]+$')
+
+
+def normalize_alias_host(value: str) -> str:
+  """Normalize an ``--extra-host`` value to ``host`` or ``host:port``.
+
+  Lowercases the hostname, brackets IPv6 hosts when a port is present, and
+  keeps an explicit port when provided. Scheme is not accepted; extra-hosts
+  inherit the primary service scheme.
+
+  Args:
+    value: Candidate host or host:port string.
+
+  Returns:
+    Normalized ``host`` or ``host:port``.
+
+  Raises:
+    ValueError: If ``value`` is not a valid host[:port].
+  """
+  if not value or not str(value).strip():
+    raise ValueError('extra-host must be host[:port]')
+
+  raw = str(value).strip()
+  if '://' in raw:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Expected host[:port], not a URL origin."
+    )
+
+  if '/' in raw:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Path is not allowed."
+    )
+
+  if '?' in raw:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Query is not allowed."
+    )
+
+  if '#' in raw:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Fragment is not allowed."
+    )
+
+  if '@' in raw:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Userinfo is not allowed."
+    )
+
+  # urlparse needs a netloc; treat the value as //host[:port].
+  parsed = urlparse(f'//{raw}')
+  host = parsed.hostname
+  if not host:
+    raise ValueError(
+      f"extra-host '{value}' is invalid. Hostname is required."
+    )
+
+  try:
+    ip_obj = ipaddress.ip_address(host)
+    is_ipv6 = ip_obj.version == 6
+  except ValueError:
+    is_ipv6 = False
+    if not _HOSTNAME_REGEX.search(host):
+      raise ValueError(f"extra-host '{value}' is invalid. Hostname is invalid.")
+
+  port = parsed.port
+  if port is not None and (port < 1 or port > 65535):
+    raise ValueError(f"extra-host '{value}' is invalid. Port is out of range.")
+
+  host = host.lower()
+  if is_ipv6:
+    host = f"[{host}]"
+
+  if port is not None:
+    return f"{host}:{port}"
+  return host
+
+
+def format_primary_host_port(hostname: str, port: Optional[int], scheme: str) -> str:
+  """Format the primary service as ``host`` or ``host:port`` for extra-host compare.
+
+  Omits default ports (``http`` → 80, ``https`` → 443) so they match extra-hosts
+  that omit the port.
+
+  Args:
+    hostname: Primary hostname.
+    port: Primary port, or None to use the scheme default.
+    scheme: Primary scheme (``http`` or ``https``).
+
+  Returns:
+    Normalized ``host`` or ``host:port``.
+  """
+  scheme = (scheme or 'https').lower()
+  if port is None:
+    port = 443 if scheme == 'https' else 80
+
+  try:
+    ip_obj = ipaddress.ip_address(hostname)
+    is_ipv6 = ip_obj.version == 6
+  except ValueError:
+    is_ipv6 = False
+
+  host = hostname.lower()
+  if is_ipv6:
+    host = f"[{host}]"
+
+  if (scheme == 'http' and port == 80) or (scheme == 'https' and port == 443):
+    return host
+  return f"{host}:{port}"
+
+
+def validate_alias(
+  ctx,
+  param,
+  aliases: Optional[Union[str, Sequence[str]]],
+) -> Optional[Union[str, Tuple[str, ...]]]:
+  """Click callback for repeatable ``--extra-host`` host[:port] values.
+
+  Validates and normalizes each value. Rejects duplicates after normalization.
+  Empty / omitted values are returned unchanged so update can leave hosts alone.
+
+  Args:
+    ctx: Click context.
+    param: Click parameter.
+    aliases: One host, a sequence of hosts, or empty/None.
+
+  Returns:
+    Normalized host string, tuple of normalized hosts, or the empty input.
+  """
+  if not aliases:
+    return aliases
+
+  values: Iterable[str]
+  if isinstance(aliases, (list, tuple)):
+    values = aliases
+  else:
+    values = [aliases]
+
+  normalized: List[str] = []
+  seen = set()
+  for value in values:
+    try:
+      host = normalize_alias_host(value)
+    except ValueError as exc:
+      print(f"Error: {exc}", file=sys.stderr)
+      sys.exit(1)
+
+    if host in seen:
+      print(
+        f"Error: duplicate extra-host '{host}' after normalization.",
+        file=sys.stderr,
+      )
+      sys.exit(1)
+
+    seen.add(host)
+    normalized.append(host)
+
+  if isinstance(aliases, (list, tuple)):
+    return tuple(normalized)
+  return normalized[0]
+
 
 def validate_app_name(ctx, param, app_name: str) -> str:
   app_name_regex = re.compile(r'^[a-zA-Z0-9._-]+$')
@@ -37,8 +200,7 @@ def validate_env_pair(ctx, param, env_pairs):
 def validate_hostname(ctx, param, hostname: str) -> Optional[str]:
   if not hostname:
     return None
-  hostname_regex = re.compile(r'^[a-zA-Z0-9.-]+$')
-  if not re.search(hostname_regex, hostname):
+  if not re.search(_HOSTNAME_REGEX, hostname):
     print(f"Error: hostname {hostname} is invalid.", file=sys.stderr)
     sys.exit(1)
   return hostname

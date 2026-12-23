@@ -1,9 +1,17 @@
 import os
+import re
 
 from typing import List, Callable
 
 from stoobly_agent.app.cli.scaffold.app_config import AppConfig
 from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
+
+
+def _origin_match_pattern(origin: str) -> str:
+  """Escape an origin so origin_matches treats it as a literal under re.fullmatch."""
+  return re.escape(origin)
+
+
 def iter_commands(
   commands: List[WorkflowRunCommand],
   handle_before_entrypoint: Callable = None,
@@ -17,12 +25,19 @@ def iter_commands(
     commands: List of command objects to process
     handle_before_entrypoint: Optional callback invoked once before the entrypoint
                               (on the second-to-last command). Receives
-                              (proxy_regular_upstreams, public_directory_paths, response_fixtures_paths, openapi_specification_paths, lifecycle_hooks_paths).
+                              (lifecycle_hooks_paths, openapi_specification_paths,
+                              proxy_regular_upstreams, public_directory_paths,
+                              response_fixtures_paths). ``proxy_regular_upstreams``
+                              is populated only for ``--local`` services.
     handle_command: Optional callback invoked for each command. Receives (command).
     containerized: Whether to compute relative paths for containerized runs.
   """
   lifecycle_hooks_paths = []
   openapi_specification_paths = []
+  # Forward emits --proxy-regular-upstream only for --local, so public hosts
+  # reach host.docker.internal/localhost on the same listen port (e.g.
+  # local.stoobly.com:81 -> host.docker.internal:81). Non-local forward keeps
+  # the client request host (aliases share intercept bindings only).
   proxy_regular_upstreams = []
   public_directory_paths = []
   response_fixtures_paths = []
@@ -30,21 +45,26 @@ def iter_commands(
   for command in commands:
     url = command.service_config.url
     service_config = command.service_config
-    
-    # Add --proxy-regular-upstream if hostname:port differs from upstream
-    if (service_config.hostname and 
-        (service_config.hostname != service_config.upstream_hostname or 
-         service_config.port != service_config.upstream_port or
-         service_config.scheme != service_config.upstream_scheme)):
-      proxy_regular_upstreams.append('--proxy-regular-upstream')
-      upstream_spec = f"{service_config.upstream_scheme}://{service_config.upstream_hostname}:{service_config.upstream_port}"
-      upstream_mapping = f"{service_config.hostname}:{service_config.port}={upstream_spec}"
-      proxy_regular_upstreams.append(upstream_mapping)
-    
-    if url:
-      if os.path.exists(command.public_dir_path):
-        public_directory_paths.append('--public-dir-path')
+    origins = _service_origins(service_config, url)
 
+    if _is_local_upstream(service_config):
+      upstream_hostname = service_config.upstream_hostname
+      upstream_port = service_config.upstream_port
+      upstream_scheme = service_config.upstream_scheme
+      for hostname, port, scheme in _service_host_port_pairs(service_config):
+        if (
+          hostname != upstream_hostname or
+          port != upstream_port or
+          scheme != upstream_scheme
+        ):
+          # Keep the public listen port; do not collapse :81 to upstream_port.
+          proxy_regular_upstreams.append('--proxy-regular-upstream')
+          proxy_regular_upstreams.append(
+            f"{hostname}:{port}={upstream_scheme}://{upstream_hostname}:{port}"
+          )
+
+    if origins:
+      if os.path.exists(command.public_dir_path):
         if containerized:
           # denormalized paths are mounted as volumes in the container as normalized paths
           # Since this is containerized, use the normalized path 
@@ -55,11 +75,13 @@ def iter_commands(
         else:
           public_dir_path = command.public_dir_path
 
-        public_directory_paths.append(f"{public_dir_path}:{url}")
+        for origin in origins:
+          public_directory_paths.append('--public-dir-path')
+          public_directory_paths.append(
+            f"{public_dir_path}:{_origin_match_pattern(origin)}"
+          )
 
       if os.path.exists(command.response_fixtures_path):
-        response_fixtures_paths.append('--response-fixtures-path')
-
         if containerized:
           response_fixtures_path = os.path.relpath(
             command.normalize_path(command.response_fixtures_path),
@@ -68,25 +90,29 @@ def iter_commands(
         else:
           response_fixtures_path = command.response_fixtures_path
 
-        response_fixtures_paths.append(f"{response_fixtures_path}:{url}")
+        for origin in origins:
+          response_fixtures_paths.append('--response-fixtures-path')
+          response_fixtures_paths.append(
+            f"{response_fixtures_path}:{_origin_match_pattern(origin)}"
+          )
 
       openapi_specification_path = command.openapi_specification_path
       if openapi_specification_path and os.path.exists(openapi_specification_path):
-        openapi_specification_paths.append('--openapi-specification-path')
-
         if containerized:
           openapi_specification_path = os.path.relpath(
             command.normalize_path(openapi_specification_path),
             command.normalize_path(command.app.app_dir_path)
           )
 
-        openapi_specification_paths.append(f"{openapi_specification_path}:{url}")
+        for origin in origins:
+          openapi_specification_paths.append('--openapi-specification-path')
+          openapi_specification_paths.append(
+            f"{openapi_specification_path}:{_origin_match_pattern(origin)}"
+          )
 
       # Resolve lifecycle hooks script path from command property
       lifecycle_hooks_path = command.lifecycle_hooks_path
       if os.path.exists(lifecycle_hooks_path):
-        lifecycle_hooks_paths.append('--lifecycle-hooks-path')
-
         if containerized:
           relative_hooks_path = os.path.relpath(
             command.normalize_path(lifecycle_hooks_path),
@@ -95,7 +121,11 @@ def iter_commands(
         else:
           relative_hooks_path = lifecycle_hooks_path
 
-        lifecycle_hooks_paths.append(f"{relative_hooks_path}:{url}")
+        for origin in origins:
+          lifecycle_hooks_paths.append('--lifecycle-hooks-path')
+          lifecycle_hooks_paths.append(
+            f"{relative_hooks_path}:{_origin_match_pattern(origin)}"
+          )
 
   for command in commands:
     if handle_command:
@@ -111,6 +141,37 @@ def iter_commands(
           public_directory_paths,
           response_fixtures_paths,
         )
+
+def _service_origins(service_config, url: str) -> List[str]:
+  """Primary + alias origins; tolerate mocks without an origins property."""
+  origins = getattr(service_config, 'origins', None)
+  if isinstance(origins, (list, tuple)):
+    return [origin for origin in origins if origin]
+  return [url] if url else []
+
+def _is_local_upstream(service_config) -> bool:
+  """True when the service uses --local upstream (host.docker.internal/localhost)."""
+  if getattr(service_config, 'local', None) is True:
+    return True
+  upstream = getattr(service_config, 'upstream_hostname', None) or ''
+  return upstream in ('host.docker.internal', 'localhost')
+
+def _service_host_port_pairs(service_config) -> List[tuple]:
+  """(hostname, port, scheme) for primary and aliases; tolerate mocks."""
+  pairs_fn = getattr(service_config, 'origin_host_port_pairs', None)
+  if callable(pairs_fn):
+    pairs = pairs_fn()
+    if isinstance(pairs, list):
+      return pairs
+
+  hostname = getattr(service_config, 'hostname', None)
+  if not hostname:
+    return []
+  return [(
+    hostname,
+    getattr(service_config, 'port', None),
+    getattr(service_config, 'scheme', None),
+  )]
 
 def run_options(app_config: AppConfig, **extra_options):
   """

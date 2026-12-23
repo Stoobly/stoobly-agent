@@ -414,6 +414,110 @@ class TestScaffoldAppCreateEnv:
     assert env_vars['APP_NAME'] == 'custom-name'
     assert Env(command.workflow_dotenv_path).read()['FOO'] == 'bar'
 
+  def test_write_env_serializes_aliases_as_comma_separated(
+    self, runner: CliRunner, tmp_path
+  ):
+    """SERVICE_EXTRA_HOSTS must be bash-sourcable for workflow .init mkcert."""
+    app_dir_path = tmp_path / 'app'
+    app_dir_path.mkdir()
+    _prepare_app_dir(app_dir_path)
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--runtime', 'docker',
+      '--proxy-mode', 'reverse',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0
+
+    result = runner.invoke(scaffold, [
+      'service', 'create',
+      '--apply',
+      '--app-dir-path', str(app_dir_path),
+      '--hostname', 'www.google.com',
+      '--scheme', 'https',
+      '--port', '443',
+      '--extra-host', 'google.com',
+      '--extra-host', 'google.com:8443',
+      '--quiet',
+      'my-service',
+    ])
+    assert result.exit_code == 0, result.output
+
+    command = WorkflowRunCommand(
+      App(str(app_dir_path)), service_name='my-service', workflow_name='record'
+    )
+    env_vars = command.write_env()
+
+    assert env_vars['SERVICE_EXTRA_HOSTS'] == 'google.com,google.com:8443'
+    assert isinstance(env_vars['SERVICE_EXTRA_HOSTS'], str)
+    assert Env(command.workflow_dotenv_path).read()['SERVICE_EXTRA_HOSTS'] == (
+      'google.com,google.com:8443'
+    )
+
+  def test_services_mkcert_signs_alias_hostnames(
+    self, runner: CliRunner, tmp_path, monkeypatch
+  ):
+    """Host-side mkcert must create alias joined.pem files for reverse proxies."""
+    from stoobly_agent.app.cli import scaffold_cli as scaffold_cli_module
+    from stoobly_agent.app.cli.scaffold.service import Service
+    from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
+
+    app_dir_path = tmp_path / 'app'
+    app_dir_path.mkdir()
+    _prepare_app_dir(app_dir_path)
+
+    result = runner.invoke(scaffold, [
+      'app', 'create',
+      '--apply',
+      '--runtime', 'docker',
+      '--proxy-mode', 'reverse',
+      '--docker-socket-path', str(app_dir_path / 'docker.sock'),
+      '--app-dir-path', str(app_dir_path),
+      '--quiet',
+      'test-app',
+    ])
+    assert result.exit_code == 0
+
+    result = runner.invoke(scaffold, [
+      'service', 'create',
+      '--apply',
+      '--app-dir-path', str(app_dir_path),
+      '--hostname', 'www.google.com',
+      '--scheme', 'https',
+      '--port', '443',
+      '--extra-host', 'google.com',
+      '--quiet',
+      'my-service',
+    ])
+    assert result.exit_code == 0, result.output
+
+    app = App(str(app_dir_path))
+    service_config = ServiceConfig(Service('my-service', app).dir_path)
+    assert service_config.https_hostnames() == ['www.google.com', 'google.com']
+
+    signed = []
+
+    class FakeCA:
+      def __init__(self, _ca_certs_dir_path):
+        pass
+
+      def signed(self, hostname, _certs_dir):
+        return False
+
+      def sign(self, hostname, _certs_dir):
+        signed.append(hostname)
+        return True
+
+    monkeypatch.setattr(scaffold_cli_module, 'CertificateAuthority', FakeCA)
+    services_mkcert = getattr(scaffold_cli_module, '__services_mkcert')
+    services_mkcert(app, ['my-service'])
+    assert signed == ['www.google.com', 'google.com']
+
 
 class TestScaffoldAppCreateContextDirPaths:
   def test_writes_scaffold_app_dir_path_to_context_config(self, runner: CliRunner, tmp_path):

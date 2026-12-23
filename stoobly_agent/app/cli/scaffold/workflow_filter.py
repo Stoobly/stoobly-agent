@@ -48,7 +48,9 @@ def build_include_filter_rule_for_service_url(
   filter_mode: str,
   methods: List[str] = HTTP_METHODS,
 ) -> FilterRule:
-  pattern = f'{service_url}/?.*?'
+  # Match mitmproxy request.url (unbracketed IPv6) and bracketed config origins.
+  from stoobly_agent.app.proxy.utils.origin_path import url_match_pattern
+  pattern = url_match_pattern(service_url)
   return FilterRule({
     'action': filter_action.INCLUDE,
     'methods': methods,

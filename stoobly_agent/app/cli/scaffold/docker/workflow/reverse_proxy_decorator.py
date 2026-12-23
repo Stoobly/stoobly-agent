@@ -1,9 +1,12 @@
 import os
 import pdb
 
-from ...constants import SERVICE_HOSTNAME, SERVICE_PORT, STOOBLY_CERTS_DIR
+from ...constants import OPENAPI_SPECIFICATION_FILE_NAME, SERVICE_PORT
 from ...local.workflow.builder import WorkflowBuilder
 from .command_decorator import CommandDecorator
+
+# Relative to container working_dir (.../services/${SERVICE_NAME}/${WORKFLOW_NAME}).
+_OPENAPI_CONTAINER_PATH = os.path.join('..', OPENAPI_SPECIFICATION_FILE_NAME)
 
 class ReverseProxyDecorator(CommandDecorator):
 
@@ -30,24 +33,11 @@ class ReverseProxyDecorator(CommandDecorator):
     ]
 
     if config.openapi_specification:
-      openapi_specification_path = config.openapi_specification_path
-      if os.path.exists(openapi_specification_path):
+      # Exists-check uses the host service path; bake a container-relative path
+      # so compose is not tied to the machine that ran service create --apply.
+      if os.path.exists(config.openapi_specification_path):
         command.append('--openapi-specification-path')
-        command.append(openapi_specification_path)
+        command.append(_OPENAPI_CONTAINER_PATH)
 
-    if config.scheme == 'https':
-      command.append('--certs')
-      command.append(os.path.join(STOOBLY_CERTS_DIR, f"{SERVICE_HOSTNAME}-joined.pem"))
-
-    services = self.workflow_builder.services
-    proxy_name = self.workflow_builder.proxy
-    proxy_service = services.get(proxy_name)
-
-    additional_properties = { 'command': command }
-
-    if proxy_service:
-      services[proxy_name] = { 
-        **proxy_service,
-        **additional_properties,
-      }
-
+    command.extend(self.https_certs_for_proxy())
+    self.apply_proxy_command(command)

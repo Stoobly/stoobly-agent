@@ -24,6 +24,21 @@ class HostsFileManager():
     ip_addr_hosts_split = line.split('#')[0].split()
     return ip_addr_hosts_split
 
+  def __line_has_hostname(self, line: str, hostname: str) -> bool:
+    """Return True when ``hostname`` is a whole hosts-file token on ``line``.
+
+    Substring checks are wrong for aliases: ``google.com`` must not match
+    ``www.google.com``.
+    """
+    if not hostname:
+      return False
+
+    tokens = self.__split_hosts_line(line)
+    if len(tokens) < 2:
+      return False
+
+    return hostname in tokens[1:]
+
   def get_hosts_file_path(self) -> str:
     file_path = os.path.abspath(self.hosts_file_path or '/etc/hosts')
 
@@ -114,15 +129,18 @@ class HostsFileManager():
         break
       
       if in_section:
-        # Check if any of the hostnames are in this line
+        ip_addr_hosts_split = self.__split_hosts_line(line)
+        if len(ip_addr_hosts_split) < 2:
+          continue
+
+        ip_address = ip_addr_hosts_split[0]
+        if ip_address not in ('0.0.0.0', '127.0.0.1', '::1'):
+          continue
+
+        line_hostnames = set(ip_addr_hosts_split[1:])
         for hostname in hostnames:
-          if hostname in line:
-            # Verify it's a valid hosts entry (has IP address)
-            ip_addr_hosts_split = self.__split_hosts_line(line)
-            if len(ip_addr_hosts_split) >= 2:
-              ip_address = ip_addr_hosts_split[0]
-              if ip_address == '0.0.0.0' or ip_address == '127.0.0.1' or ip_address == '::1':
-                found_hostnames.add(hostname)
+          if hostname in line_hostnames:
+            found_hostnames.add(hostname)
     
     # Return True if all hostnames were found
     return len(found_hostnames) == len(hostnames)
@@ -168,7 +186,7 @@ class HostsFileManager():
         
       found = False
       for hostname in hostnames:
-        if hostname in line:
+        if self.__line_has_hostname(line, hostname):
           if hostname not in found_hostnames:
             print(f"Removing hostname {hostname}")
 
@@ -224,7 +242,7 @@ class HostsFileManager():
         
       found = False
       for hostname in hostnames:
-        if hostname in line:
+        if self.__line_has_hostname(line, hostname):
           filtered_lines.append(line)
           found_hostnames[hostname] = True
           found = True

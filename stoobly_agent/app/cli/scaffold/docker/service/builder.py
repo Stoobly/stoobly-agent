@@ -1,3 +1,4 @@
+import ipaddress
 import os
 import pdb
 
@@ -66,37 +67,102 @@ class DockerServiceBuilder(ServiceBuilder, Builder):
   def build_extends_proxy_base(self, source_dir: str):
     return self.build_extends(self.proxy_base, source_dir)
 
+  @staticmethod
+  def _is_ip_hostname(hostname: str) -> bool:
+    """Return True when ``hostname`` is an IPv4/IPv6 literal (brackets optional)."""
+    if not hostname or hostname.startswith('${'):
+      return False
+    host = hostname[1:-1] if hostname.startswith('[') and hostname.endswith(']') else hostname
+    try:
+      ipaddress.ip_address(host)
+      return True
+    except ValueError:
+      return False
+
+  @staticmethod
+  def traefik_host_rule_hostname(hostname: str, tls: bool) -> str:
+    """Return hostname for a Traefik ``Host`` / ``HostSNI`` rule.
+
+    - HTTP ``Host()``: bracket IPv6 so rules match ``Host: [::1]``.
+    - TLS ``HostSNI()``: IP literals become ``*`` because TLS clients connecting
+      to an IP typically send no SNI, so ``HostSNI(`::1`)`` never matches.
+    - Leave ``${...}`` tokens and already-bracketed HTTP hosts unchanged.
+    """
+    if not hostname or hostname.startswith('${'):
+      return hostname
+
+    if tls:
+      if DockerServiceBuilder._is_ip_hostname(hostname):
+        return '*'
+      return hostname
+
+    if hostname.startswith('['):
+      return hostname
+
+    try:
+      if ipaddress.ip_address(hostname).version == 6:
+        return f"[{hostname}]"
+    except ValueError:
+      pass
+    return hostname
+
+  def traefik_proxy_labels(
+    self, service_id: str, hostname: str, port, rule_hostname: str = None
+  ) -> list:
+    """Return Traefik router labels for a reverse-proxy listener.
+
+    Compose interpolates ``${VAR}`` from the project ``.env`` at parse time, not
+    from a service ``environment`` block. Callers that need per-alias routers
+    must pass concrete hostname/port values (or ``${SERVICE_PORT}`` /
+    ``${SERVICE_ID}-{slug}`` from ``.env``) rather than relying on container
+    environment overrides.
+
+    Args:
+      service_id: Traefik router/service id.
+      hostname: Public hostname (used when ``rule_hostname`` is omitted).
+      port: Entrypoint / backend port.
+      rule_hostname: Optional explicit ``Host`` / ``HostSNI`` match value
+        (e.g. ``*`` for a TLS IP catch-all). When omitted, derived from
+        ``hostname`` via ``traefik_host_rule_hostname``.
+    """
+    matcher = 'HostSNI' if self.config.tls else 'Host'
+    protocol = 'tcp' if self.config.tls else 'http'
+    if rule_hostname is None:
+      rule_hostname = self.traefik_host_rule_hostname(hostname, self.config.tls)
+    labels = [
+      'traefik.enable=true',
+      f"traefik.{protocol}.routers.{service_id}.entrypoints={port}",
+      f"traefik.{protocol}.routers.{service_id}.rule={matcher}(`{rule_hostname}`)",
+    ]
+    if self.config.tls:
+      labels.append(
+        f"traefik.{protocol}.routers.{service_id}.tls.passthrough=true"
+      )
+    labels.append(
+      f"traefik.{protocol}.services.{service_id}.loadbalancer.server.port={port}"
+    )
+    return labels
+
   def build_proxy_base(self):
     if not self.config.hostname:
       return
 
-    service_id = SERVICE_ID
     environment = { **self.env_dict() }
-    labels = [
-      'traefik.enable=true',
-    ]
     volumes = []
 
     if self.config.detached:
       self.__with_detached_volumes(volumes)
 
-    if self.config.tls:
-      labels.append(f"traefik.tcp.routers.{service_id}.entrypoints={SERVICE_PORT}")
-      labels.append(f"traefik.tcp.routers.{service_id}.rule=HostSNI(`{SERVICE_HOSTNAME}`)")
-      labels.append(f"traefik.tcp.routers.{service_id}.tls.passthrough=true")
-      labels.append(f"traefik.tcp.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
-    else:
-      labels.append(f"traefik.http.routers.{service_id}.entrypoints={SERVICE_PORT}")
-      labels.append(f"traefik.http.routers.{service_id}.rule=Host(`{SERVICE_HOSTNAME}`)")
-      labels.append(f"traefik.http.services.{service_id}.loadbalancer.server.port={SERVICE_PORT}")
-
+    # Host-specific Traefik labels live on the workflow proxy / alias services
+    # so each listener gets concrete router ids (compose does not re-interpolate
+    # labels from container environment overrides).
     base = {
       'environment': environment,
       'extends': {
         'file': os.path.relpath(self.app_builder.compose_file_path, self.dir_path),
         'service': self.extends_service
       },
-      'labels': labels,
+      'labels': ['traefik.enable=true'],
       'working_dir': self.working_dir,
     }
 

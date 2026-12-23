@@ -295,6 +295,24 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     )
     matched = [c for c in allowed_containers if c in available_containers]
 
+    # Also log alias proxy containers: {service}.{alias-slug}.proxy
+    if WORKFLOW_CONTAINER_PROXY in (containers or []):
+      primary_proxy = WORKFLOW_CONTAINER_TEMPLATE.format(
+        container=WORKFLOW_CONTAINER_PROXY,
+        service_name=command.service_name,
+      )
+      service_prefix = f"{command.service_name}."
+      proxy_suffix = f".{WORKFLOW_CONTAINER_PROXY}"
+      for compose_name in available_containers:
+        if (
+          isinstance(compose_name, str)
+          and compose_name.startswith(service_prefix)
+          and compose_name.endswith(proxy_suffix)
+          and compose_name != primary_proxy
+          and compose_name not in matched
+        ):
+          matched.append(compose_name)
+
     for index, container in enumerate(matched):
       container_name = self._container_name(container, namespace or command.workflow_name)
       log_commands.append(f"echo \"=== Logging {container_name}\"")
@@ -368,6 +386,9 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     if not os.path.exists(self.compose_path):
       return ''
 
+    # Services in one namespace are started via separate compose files (gateway,
+    # per-service proxies, …). Ignoring orphans avoids --remove-orphans wiping
+    # siblings that are not in this file set.
     command = ['COMPOSE_IGNORE_ORPHANS=true', 'docker', 'compose']
     command_options = []
 

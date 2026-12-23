@@ -72,6 +72,31 @@ class TestScaffoldServiceUpdate:
         assert 'Path to a Stoobly context directory.' in result.output
         assert 'May be' in result.output and 'specified multiple times.' in result.output
 
+    class TestDetachedOptionSoftDeprecated:
+        """--detached remains accepted for backwards compat but is hidden from help."""
+
+        def test_detached_absent_from_help(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'update', '--help'])
+            assert result.exit_code == 0
+            assert '--detached' not in result.output
+
+        def test_detached_still_persists(self, runner: CliRunner, app_dir_path: str):
+            service_name = 'detached-update-service'
+            LocalScaffoldCliInvoker.cli_service_create(
+                runner, app_dir_path, 'detached-update.example.com', service_name, True
+            )
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--detached', 'true',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.detached is True
+
     class TestUpdateHostname:
 
         @pytest.fixture(scope='class')
@@ -396,3 +421,175 @@ class TestScaffoldServiceUpdate:
             ]
             assert create_step['options']['context_dir_path'] == expected_context_paths
             assert create_step['options']['port'] == 9090
+
+    class TestUpdateAlias:
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            return 'alias-update-service'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def hostname(cls):
+            return 'alias-update.example.com'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def initial_aliases(cls):
+            return [
+                'alias-a.example.com',
+                'alias-b.local:8080',
+            ]
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def replaced_aliases(cls):
+            return ['alias-c.example.com']
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def create_service(
+            cls, runner: CliRunner, app_dir_path: str, service_name: str, hostname: str, initial_aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--extra-host', initial_aliases[0],
+                '--extra-host', initial_aliases[1],
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            # Seed scaffold.yml create step so update merge can be asserted.
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--app-dir-path', app_dir_path,
+                '--hostname', hostname,
+                '--scheme', 'https',
+                '--extra-host', initial_aliases[0],
+                '--extra-host', initial_aliases[1],
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+        def test_help_describes_alias(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'update', '--help'])
+            assert result.exit_code == 0
+            help_text = ' '.join(result.output.split())
+            assert '--extra-host' in help_text
+            assert 'replaces the full extra-host list' in help_text
+            assert 'May be specified multiple times.' in help_text
+
+        def test_omit_leaves_aliases_unchanged(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, initial_aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '8443',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(initial_aliases)
+            assert service_config.port == 8443
+
+        def test_replace_alias_list(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, replaced_aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--extra-host', replaced_aliases[0],
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(replaced_aliases)
+
+            scaffold_data = _read_scaffold_yml(app_dir_path)
+            create_step = next(
+                step for step in scaffold_data['commands']
+                if step.get('resource') == 'service'
+                and step.get('action') == 'create'
+                and (step.get('options') or {}).get('service_name') == service_name
+            )
+            assert create_step['options']['extra_host'] == list(replaced_aliases)
+
+        def test_invalid_alias_fails(
+            self, runner: CliRunner, app_dir_path: str, service_name: str
+        ):
+            before = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path).aliases
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--extra-host', 'https://bad.example.com',
+                service_name,
+            ])
+            assert result.exit_code == 1
+            assert 'not a URL origin' in result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == before
+
+        def test_alias_equal_to_primary_fails(
+            self, runner: CliRunner, app_dir_path: str, service_name: str
+        ):
+            from stoobly_agent.app.cli.validators.scaffold import format_primary_host_port
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            before = service_config.aliases
+            primary_host = format_primary_host_port(
+              service_config.hostname, service_config.port, service_config.scheme
+            )
+            assert primary_host
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--extra-host', primary_host,
+                service_name,
+            ])
+            assert result.exit_code == 1
+            assert 'matches the primary service host' in result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == before
+
+        def test_port_update_rejects_https_ip_alias_collision(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            """Inherited IP aliases collide when primary port changes without --extra-host."""
+            service_name = 'alias-https-ip-port-collide'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'api.example.com',
+                '--scheme', 'https',
+                '--port', '443',
+                '--extra-host', '127.0.0.1',
+                '--extra-host', '127.0.0.1:8443',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '8443',
+                service_name,
+            ])
+            assert result.exit_code == 1
+            assert 'cannot share listen port' in result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.port == 443

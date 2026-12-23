@@ -8,8 +8,31 @@ if [ -f .env ]; then
 fi
 
 if [ "$APP_PROXY_MODE" = "reverse" ]; then
-  if [ -n "$SERVICE_HOSTNAME" ] && [ "$SERVICE_SCHEME" = "https" ]; then
-    stoobly-agent ca-cert mkcert $SERVICE_HOSTNAME
+  if [ "$SERVICE_SCHEME" = "https" ]; then
+    if [ -n "$SERVICE_HOSTNAME" ]; then
+      stoobly-agent ca-cert mkcert "$SERVICE_HOSTNAME"
+    fi
+    # SERVICE_EXTRA_HOSTS is comma-separated host[:port] (IPv6 as [addr] or [addr]:port).
+    _extra_hosts="$SERVICE_EXTRA_HOSTS"
+    _old_ifs=$IFS
+    IFS=','
+    for extra_host in $_extra_hosts; do
+      [ -z "$extra_host" ] && continue
+      case "$extra_host" in
+        \[*\]*)
+          # Bracketed IPv6: [::1] or [::1]:8443 → ::1 for mkcert hostname
+          host="${extra_host#\[}"
+          host="${host%%\]*}"
+          ;;
+        *)
+          host="${extra_host%%:*}"
+          ;;
+      esac
+      if [ -n "$host" ] && [ "$host" != "$SERVICE_HOSTNAME" ]; then
+        stoobly-agent ca-cert mkcert "$host"
+      fi
+    done
+    IFS=$_old_ifs
   fi
 fi
 

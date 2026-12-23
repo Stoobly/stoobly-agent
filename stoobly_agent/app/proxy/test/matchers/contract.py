@@ -68,6 +68,8 @@ def dict_matches(parent_context: MatchContext, actual: dict, **options: Options)
 
         # Check if the key exists in the contract (named property or additionalProperties)
         if not contracts:
+            if __has_open_wildcard_ancestor(context):
+                continue
             if not context.handle_param_name_exists_error(actual):
                 if options.get('strict') or forbids_additional:
                     return param_name_exists_error(path_key)
@@ -112,6 +114,8 @@ def list_matches(parent_context: MatchContext, actual: list, **options: Options)
     index = parent_context.request_component_names_query_index
     # Prefer query-based lookup so additionalProperties wildcards (message.*[*]) resolve
     contracts: List[RequestComponentName] = index.get(parent_query_key) or index.get(parent_path_key) or []
+    if not contracts and __has_open_wildcard_ancestor(parent_context):
+        return True, ''
 
     # If list element contract is required, make sure the list is not empty
     contracts_list = contracts if isinstance(contracts, list) else ([contracts] if contracts else [])
@@ -150,6 +154,29 @@ def __additional_properties_query(parent_query: str) -> str:
 
 def __is_additional_properties_query(query: Union[str, None]) -> bool:
     return query == '*' or (isinstance(query, str) and query.endswith('.*'))
+
+def __has_open_wildcard_ancestor(context: MatchContext) -> bool:
+    # An untyped additionalProperties wildcard (recursive schema expansion) accepts
+    # any keys and values below it, at any depth.
+    index = context.request_component_names_query_index
+    query = context.query
+    while query:
+        if query.endswith('[*]'):
+            query = query[:-3]
+        elif '.' in query:
+            query = query.rsplit('.', 1)[0]
+        else:
+            break
+        if not __is_additional_properties_query(query):
+            continue
+        contracts = index.get(query)
+        if not contracts:
+            continue
+        if not isinstance(contracts, list):
+            contracts = [contracts]
+        if any(not contract.get('inferred_type') for contract in contracts):
+            return True
+    return False
 
 def __forbids_additional_properties(parent_context: MatchContext) -> bool:
     component = parent_context.request_component_name

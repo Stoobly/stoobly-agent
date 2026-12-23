@@ -15,6 +15,7 @@ from stoobly_agent.app.cli.scaffold.create_command import (
   echo_scaffold_yml_updated,
   remove_scaffold_create_command,
   save_scaffold_command,
+  saved_create_options,
   update_scaffold_create_command,
 )
 from stoobly_agent.app.cli.scaffold.cli_app import (
@@ -79,7 +80,15 @@ from .helpers.print_service import FORMATS, JSON_FORMAT, print_services, print_w
 from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
-from .validators.scaffold import validate_app_name, validate_env_pair, validate_hostname, validate_namespace, validate_service_name
+from .validators.scaffold import (
+  format_primary_host_port,
+  validate_alias,
+  validate_app_name,
+  validate_env_pair,
+  validate_hostname,
+  validate_namespace,
+  validate_service_name,
+)
 
 LOG_ID = 'Scaffold'
 
@@ -216,6 +225,8 @@ def debug(**kwargs):
 @click.option('--ui-port', default=4200, type=click.IntRange(1, 65535), help='UI service port.')
 @click.argument('app_name', callback=validate_app_name)
 def create(**kwargs):
+  saved_keys = __with_saved_app_create_options(kwargs)
+
   # Validate that reverse proxy mode is only used with docker runtime
   if kwargs.get('runtime') == RUNTIME_LOCAL and kwargs.get('proxy_mode') == PROXY_MODE_REVERSE:
     error_message = f"Error: {PROXY_MODE_REVERSE.capitalize()} proxy mode is only supported for {RUNTIME_DOCKER} runtime."
@@ -231,6 +242,11 @@ def create(**kwargs):
         f"Error: Invalid value for '--docker-socket-path': Path '{docker_socket_path}' does not exist.",
         err=True,
       )
+      if 'docker_socket_path' in saved_keys:
+        click.echo(
+          "This path was saved in scaffold.yml, pass --docker-socket-path to set the socket on this machine.",
+          err=True,
+        )
       sys.exit(1)
     if os.path.isdir(docker_socket_path):
       click.echo(
@@ -265,6 +281,16 @@ def create(**kwargs):
 @service.command(
   help="Scaffold a service",
 )
+@click.option(
+  '--extra-host',
+  multiple=True,
+  callback=validate_alias,
+  help=(
+    'Additional public host (host[:port]) for this service. '
+    'Inherits the primary scheme. Does not replace the primary '
+    '--hostname/--port. May be specified multiple times.'
+  ),
+)
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option(
   '--context-dir-path',
@@ -272,7 +298,12 @@ def create(**kwargs):
   type=click.Path(exists=True, file_okay=False, dir_okay=True),
   help='Path to a Stoobly context directory. May be specified multiple times.',
 )
-@click.option('--detached', is_flag=True, help='Use isolated and non-persistent context directory.')
+@click.option(
+  '--detached',
+  is_flag=True,
+  hidden=True,
+  help='Use isolated and non-persistent context directory. (deprecated)',
+)
 @click.option('--env-name', multiple=True, help='Specify an environment variable name. May be specified multiple times.')
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', is_flag=True, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
@@ -288,6 +319,8 @@ def create(**kwargs):
 @click.option('--workflow', multiple=True, type=click.Choice([WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE]), help='Include pre-defined workflows.')
 @click.argument('service_name', callback=validate_service_name)
 def create(**kwargs):
+  __validate_service_extra_hosts(kwargs)
+
   if kwargs.get('apply'):
     app = App(kwargs['app_dir_path'])
     __validate_app(app)
@@ -384,6 +417,17 @@ def delete(**kwargs):
 @service.command(
   help="Update a service config"
 )
+@click.option(
+  '--extra-host',
+  multiple=True,
+  callback=validate_alias,
+  help=(
+    'Additional public host (host[:port]) for this service. '
+    'Inherits the primary scheme. When provided, replaces the full '
+    'extra-host list. Does not replace the primary --hostname/--port. '
+    'May be specified multiple times.'
+  ),
+)
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option(
   '--context-dir-path',
@@ -391,7 +435,13 @@ def delete(**kwargs):
   type=click.Path(exists=True, file_okay=False, dir_okay=True),
   help='Path to a Stoobly context directory. May be specified multiple times.',
 )
-@click.option('--detached', type=bool, default=None, help='Use isolated and non-persistent context directory.')
+@click.option(
+  '--detached',
+  type=bool,
+  default=None,
+  hidden=True,
+  help='Use isolated and non-persistent context directory. (deprecated)',
+)
 @click.option('--hostname', callback=validate_hostname, help='Service hostname.')
 @click.option('--local', type=bool, default=None, help='Specifies upstream service is local. Overrides `--upstream-hostname` option.')
 @click.option('--name', callback=validate_service_name, type=click.STRING, help='New name of the service to update to.')
@@ -466,6 +516,25 @@ def update(**kwargs):
     service_config = command.service_config
 
     print(f"Successfully renamed service to: {new_service_name}")
+
+  # Apply after rename: rename reloads ServiceConfig from disk and would discard
+  # an earlier in-memory extra-hosts assignment. Omitting --extra-host leaves
+  # them unchanged.
+  if kwargs.get('extra_host'):
+    service_config.aliases = list(kwargs['extra_host'])
+
+  # Re-check after primary field mutations too: --port/--scheme/--hostname can
+  # collide inherited HTTPS IP extra-hosts onto the same listen port.
+  if service_config.aliases:
+    __validate_service_extra_hosts(
+      {
+        'extra_host': tuple(service_config.aliases),
+        'hostname': service_config.hostname,
+        'scheme': service_config.scheme,
+        'port': service_config.port,
+      },
+      service_config=service_config,
+    )
 
   service_config.write()
 
@@ -854,7 +923,14 @@ def tail(ctx, **kwargs):
 @click.option('--log-level', default=INFO, type=click.Choice([DEBUG, INFO, WARNING, ERROR]), help='''
     Log levels can be "debug", "info", "warning", or "error"
 ''')
-@click.option('--mkcert', is_flag=True, help='Set to generate SSL certs for HTTPS services.')
+@click.option(
+  '--mkcert',
+  is_flag=True,
+  help=(
+    'Generate SSL certs for HTTPS services (primary and aliases). '
+    'Also runs by default on workflow up for missing certs.'
+  ),
+)
 @click.option('--namespace', callback=validate_namespace, help='Workflow namespace.')
 @click.option('--no-publish', is_flag=True, hidden=not is_docker_runtime, help='Do not publish all ports.')
 @click.option('--script-path', help='Path to intermediate script path.')
@@ -874,12 +950,25 @@ def up(**kwargs):
 
   __apply_context_service_defaults(app.context_dir_path, kwargs)
 
-  # Generate SSL certs for HTTPS services
-  if kwargs['mkcert']:
-    services = __get_services(
+  # Capture first-time CA state before host-side mkcert; CertificateAuthority.sign
+  # creates CA files when missing and would otherwise skip the install prompt.
+  first_time_ca = (
+    not containerized
+    and not dry_run
+    and (
+      not os.path.exists(app.ca_certs_dir_path)
+      or not os.listdir(app.ca_certs_dir_path)
+    )
+  )
+
+  # Always sign missing HTTPS certs (primary + aliases) on the host before up.
+  # Reverse Docker .init also mkcerts, but published agent images can lag the
+  # CLI templates; alias proxies need {alias}-joined.pem mounted from APP_DIR.
+  if not dry_run:
+    mkcert_services = __get_services(
       app, service=kwargs['service'], without_core=True, workflow=[kwargs['workflow_name']]
     )
-    __services_mkcert(app, services)
+    __services_mkcert(app, mkcert_services)
 
   # Determine which workflow command to use based on app configuration
   services = __get_services(
@@ -914,10 +1003,7 @@ def up(**kwargs):
       )
 
     if not containerized and not dry_run:
-      # First time running the up command if ca certs folder does not exist or is empty
-      first_time = not os.path.exists(app.ca_certs_dir_path) or not os.listdir(app.ca_certs_dir_path)
-
-      if first_time:
+      if first_time_ca:
         # To improve FTUE, prompt install CA certificate for record workflow
         if workflow_command.workflow_template == WORKFLOW_RECORD_TYPE:
           # Install CA certs for record workflow
@@ -1211,6 +1297,30 @@ def __maybe_save_scaffold_command(app: App, resource: str, action: str, kwargs: 
   )
   echo_scaffold_yml_updated(scaffold_path)
 
+def __with_saved_app_create_options(kwargs: dict):
+  """Fill options left at their default from the app's saved create step; return the filled keys.
+
+  Re-running app create (e.g. to switch --runtime) must not drop or reset what was saved
+  before, and validation must see the options that will be saved (#964).
+  """
+  from click.core import ParameterSource
+
+  if kwargs.get('apply'):
+    return set()
+
+  app = App(kwargs['app_dir_path'] or os.getcwd(), skip_find_app_dir=True)
+  saved = saved_create_options(app.app_data_dir.scaffold_file_path, 'app', kwargs['app_name'])
+  ctx = click.get_current_context()
+  filled = set()
+  for key, value in saved.items():
+    if key not in kwargs:
+      continue
+    if ctx.get_parameter_source(key) not in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP):
+      continue
+    kwargs[key] = tuple(value) if isinstance(value, list) else value
+    filled.add(key)
+  return filled
+
 def __apply_context_service_defaults(context_dir_path, kwargs):
   if kwargs.get('service'):
     return
@@ -1284,13 +1394,18 @@ def __get_hostnames(app: App, **kwargs):
   )
 
   hostnames = []
+  seen = set()
   for service_name in services:
     service = Service(service_name, app)
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-    if service_config.hostname:
-      hostnames.append(service_config.hostname)
+    for hostname in service_config.hostnames:
+      key = hostname.lower()
+      if key in seen:
+        continue
+      seen.add(key)
+      hostnames.append(hostname)
 
   return hostnames
 
@@ -1474,19 +1589,15 @@ def __services_mkcert(app: App, services):
     __validate_service_dir(service.dir_path)
 
     service_config = ServiceConfig(service.dir_path)
-
-    if service_config.scheme != 'https':
-      continue
-
-    hostname = service_config.hostname
-
-    if not hostname:
+    https_hostnames = service_config.https_hostnames()
+    if not https_hostnames:
       continue
 
     ca = CertificateAuthority(app.ca_certs_dir_path)
-    if not ca.signed(hostname, app.certs_dir_path):
-      Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
-      ca.sign(hostname, app.certs_dir_path)
+    for hostname in https_hostnames:
+      if not ca.signed(hostname, app.certs_dir_path):
+        Logger.instance(LOG_ID).info(f"Creating cert for {hostname}")
+        ca.sign(hostname, app.certs_dir_path)
 
 def __services_rewrite(app: App, services, workflow_name: str):
   for service_name in services:
@@ -1527,18 +1638,102 @@ def __services_filter(app: App, services, workflow_name: str):
     filter_mode = workflow_template_to_filter_mode(workflow_template)
 
     service_config = ServiceConfig(service.dir_path)
-    if not service_config.url:
-      continue
-
-    new_rule = build_include_filter_rule_for_service_url(
-      service_url=service_config.url,
-      filter_mode=filter_mode,
-      methods=HTTP_METHODS,
-    )
-    upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
+    for origin in service_config.origins:
+      new_rule = build_include_filter_rule_for_service_url(
+        service_url=origin,
+        filter_mode=filter_mode,
+        methods=HTTP_METHODS,
+      )
+      upsert_filter_rule(filter_rules=filter_rules, new_rule=new_rule)
 
   settings.proxy.filter.set_filter_rules(project_id, filter_rules)
   settings.commit()
+
+def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None):
+  """Require a primary hostname and reject extra-hosts equal to the primary host.
+
+  Args:
+    kwargs: Click command kwargs (uses ``extra_host``, ``hostname``, ``scheme``,
+      ``port``).
+    service_config: When updating, the service config after primary field mutations.
+  """
+  extra_hosts = kwargs.get('extra_host') or ()
+  if not extra_hosts:
+    return
+
+  hostname = kwargs.get('hostname')
+  if not hostname and service_config is not None:
+    hostname = service_config.hostname
+
+  if not hostname:
+    print(
+      "Error: --extra-host requires a primary --hostname.",
+      file=sys.stderr,
+    )
+    sys.exit(1)
+
+  if service_config is not None:
+    scheme = service_config.scheme
+    port = service_config.port
+    hostname = service_config.hostname or hostname
+  else:
+    scheme = kwargs.get('scheme') or 'https'
+    port = kwargs.get('port')
+
+  primary_host = format_primary_host_port(hostname, port, scheme)
+
+  for extra_host in extra_hosts:
+    if extra_host == primary_host:
+      print(
+        f"Error: extra-host '{extra_host}' matches the primary service host.",
+        file=sys.stderr,
+      )
+      sys.exit(1)
+
+  # HTTPS IP extra-hosts share one Traefik HostSNI(`*`) catch-all per listen port
+  # (TLS to an IP typically sends no SNI). Reject extras on the same port.
+  if (scheme or '').lower() == 'https':
+    import ipaddress
+    from urllib.parse import urlparse as _urlparse
+
+    def _is_ip_host(host: str) -> bool:
+      if not host:
+        return False
+      try:
+        ipaddress.ip_address(host)
+        return True
+      except ValueError:
+        return False
+
+    def _listen_port(host_port: str, default_port) -> int:
+      parsed = _urlparse(f'//{host_port}')
+      if parsed.port is not None:
+        return parsed.port
+      if default_port is not None:
+        return int(default_port)
+      return 443
+
+    primary_port = port if port is not None else 443
+    occupied = {}
+    if _is_ip_host(hostname):
+      occupied[_listen_port(primary_host, primary_port)] = primary_host
+
+    for extra_host in extra_hosts:
+      host = _urlparse(f'//{extra_host}').hostname or ''
+      if not _is_ip_host(host):
+        continue
+      listen_port = _listen_port(extra_host, primary_port)
+      prior = occupied.get(listen_port)
+      if prior is not None:
+        print(
+          (
+            f"Error: HTTPS IP extra-hosts '{prior}' and '{extra_host}' cannot "
+            f"share listen port {listen_port} (TLS has no SNI to demux them)."
+          ),
+          file=sys.stderr,
+        )
+        sys.exit(1)
+      occupied[listen_port] = extra_host
 
 def __validate_service_dir(service_dir_path):
   if not os.path.exists(service_dir_path):

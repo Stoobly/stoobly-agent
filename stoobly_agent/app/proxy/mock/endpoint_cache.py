@@ -51,9 +51,46 @@ def _normalize_open_api_spec_path(open_api_spec: str) -> str:
   return os.path.abspath(os.path.normpath(open_api_spec))
 
 
+def _unbracketed_ipv6_netloc(uri) -> Optional[str]:
+  """Return netloc when it looks like unbracketed IPv6 needing recovery."""
+  netloc = (getattr(uri, 'netloc', None) or '').rsplit('@', 1)[-1]
+  if netloc and '[' not in netloc and netloc.count(':') >= 2:
+    return netloc
+  return None
+
+
+def _request_hostname(uri) -> Optional[str]:
+  """Return hostname from ``urlparse`` result, recovering unbracketed IPv6."""
+  try:
+    host = uri.hostname
+  except ValueError:
+    host = None
+  port_error = False
+  try:
+    _ = uri.port
+  except ValueError:
+    port_error = True
+  netloc = _unbracketed_ipv6_netloc(uri)
+  if netloc and (not host or port_error):
+    from stoobly_agent.app.proxy.utils.origin_path import split_unbracketed_ipv6_netloc
+    recovered, _port = split_unbracketed_ipv6_netloc(netloc)
+    if recovered:
+      return recovered
+  return host
+
+
 def _request_port_str(uri) -> str:
-  if uri.port is not None:
-    return str(uri.port)
+  try:
+    if uri.port is not None:
+      return str(uri.port)
+  except ValueError:
+    pass
+  netloc = _unbracketed_ipv6_netloc(uri)
+  if netloc:
+    from stoobly_agent.app.proxy.utils.origin_path import split_unbracketed_ipv6_netloc
+    _host, recovered_port = split_unbracketed_ipv6_netloc(netloc)
+    if recovered_port is not None:
+      return str(recovered_port)
   if uri.scheme == "https":
     return "443"
   if uri.scheme == "http":
@@ -112,7 +149,7 @@ def _find_matching_endpoint(
   uri = urlparse(url)
   request_path = uri.path or ""
   request_path = request_path.rstrip("/") or "/"
-  request_hostname = uri.hostname
+  request_hostname = _request_hostname(uri)
   request_port = _request_port_str(uri)
   method_u = method.upper()
 
