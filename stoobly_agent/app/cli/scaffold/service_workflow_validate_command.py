@@ -189,7 +189,7 @@ class ServiceWorkflowValidateCommand(ServiceCommand, ValidateCommand):
 
     try:
       output = self.docker_client.containers.run(
-        image='curlimages/curl:8.18.0',
+        image='curlimages/curl:8.24.0',
         command=command,
         network=network,
         stderr=True,
