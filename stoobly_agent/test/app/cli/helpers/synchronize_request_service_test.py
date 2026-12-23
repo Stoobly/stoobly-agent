@@ -337,6 +337,23 @@ class TestSynchronizeRequest():
         call(request.id, body='{"name": "a", "tag": "best"}'),
       ]
 
+    def test_json_body_adds_required_params_without_values(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST', body={'name': 'a'}
+      )
+      endpoint = _endpoint(body_param_names=[
+        _component_name('name'),
+        _component_name('tag', is_required=True),
+        _component_name('age', 'Integer', is_required=True),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='{"name": "a", "tag": "", "age": 0}'),
+      ]
+
     def test_empty_body_with_documented_params_saves_body_unchanged(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(settings, 'https://api.example.com/v1/pets', method='POST')
       endpoint = _endpoint(body_param_names=[_component_name('name', is_required=True, values=['a'])])
