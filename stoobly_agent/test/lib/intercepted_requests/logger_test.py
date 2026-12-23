@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from unittest.mock import MagicMock, PropertyMock, patch
 
@@ -10,6 +11,7 @@ import pytest
 from stoobly_agent.app.cli.scaffold.constants import APP_DIR_ENV, CONTEXT_DIR_ENV
 from stoobly_agent.config.constants import custom_headers
 from stoobly_agent.config.data_dir import DataDir
+from stoobly_agent.lib.api.keys.project_key import LOCAL_PROJECT_ID
 from stoobly_agent.lib.intercepted_requests.logger import InterceptedRequestsLogger
 from stoobly_agent.lib.intercepted_requests.scaffold_logger import ScaffoldInterceptedRequestsLogger
 from stoobly_agent.lib.intercepted_requests.simple_logger import SimpleInterceptedRequestsLogger
@@ -393,6 +395,74 @@ class TestJSONFormatter:
                     assert 'context_dir_path' not in entry
                     return
             pytest.fail("Simple mode test entry not found")
+
+
+class TestScenarioChange:
+    """Entries keep the scenario they were logged under when the scenario changes."""
+
+    @pytest.fixture(autouse=True)
+    def data_rules(self):
+        data_rules = InterceptedRequestsLogger._settings.proxy.data.data_rules(str(LOCAL_PROJECT_ID))
+        original_scenario_key = data_rules.scenario_key
+        yield data_rules
+        data_rules.scenario_key = original_scenario_key
+
+    @pytest.fixture(autouse=True)
+    def log_path(self, temp_log_dir):
+        log_path = os.path.join(temp_log_dir, 'scenario_change.log')
+        InterceptedRequestsLogger.set_file_path(log_path)
+        SimpleInterceptedRequestsLogger.enable_logger_file()
+        yield log_path
+
+    def read_entries(self, log_path: str) -> list:
+        InterceptedRequestsLogger.flush()
+        with open(log_path, 'r') as f:
+            return [json.loads(line) for line in f]
+
+    def test_entry_keeps_scenario_when_written_after_change(self, data_rules, log_path):
+        file_handler = InterceptedRequestsLogger._file_handler
+        data_rules.scenario_key = 'scenario-a'
+
+        # Hold the handler so the listener thread can't write until the scenario has changed
+        file_handler.acquire()
+        try:
+            InterceptedRequestsLogger.info('Before change')
+            data_rules.scenario_key = 'scenario-b'
+        finally:
+            file_handler.release()
+        InterceptedRequestsLogger.info('After change')
+
+        rows = [
+            entry.get('message') or (entry['previous_scenario_key'], entry['current_scenario_key'])
+            for entry in self.read_entries(log_path)
+        ]
+        assert rows == [('', 'scenario-a'), 'Before change', ('scenario-a', 'scenario-b'), 'After change']
+
+        scenario_keys = [e['scenario_key'] for e in self.read_entries(log_path) if 'message' in e]
+        assert scenario_keys == ['scenario-a', 'scenario-b']
+
+    def test_concurrent_entries_match_the_preceding_delimiter(self, data_rules, log_path):
+        def log(i: int) -> None:
+            if i % 10 == 0:
+                data_rules.scenario_key = f'scenario-{i}'
+            InterceptedRequestsLogger.info(f'Request {i}')
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(log, range(400)))
+
+        current_scenario_key = None
+        delimiter_count = 0
+        messages = []
+        for entry in self.read_entries(log_path):
+            if 'message' not in entry:
+                current_scenario_key = entry['current_scenario_key']
+                delimiter_count += 1
+                continue
+            messages.append(entry['message'])
+            assert entry['scenario_key'] == current_scenario_key
+
+        assert delimiter_count > 1
+        assert sorted(messages) == sorted(f'Request {i}' for i in range(400))
 
 
 class TestFileOperations:

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 from stoobly_agent.app.cli.helpers.print_service import JSON_FORMAT, SIMPLE_FORMAT
 from stoobly_agent.app.cli.scaffold.constants import APP_DIR_ENV, CONTEXT_DIR_ENV, WORKFLOW_NAME_ENV, WORKFLOW_NAMESPACE_ENV
+from stoobly_agent.config.constants import custom_headers
 from stoobly_agent.config.data_dir import DataDir
 from stoobly_agent.app.settings import Settings
 from stoobly_agent.app.proxy.intercept_settings import InterceptSettings
@@ -663,10 +664,19 @@ class InterceptedRequestsLogger():
 
     @classmethod
     def _setup_logging(cls, request: 'MitmproxyRequest' = None, response: 'Response' = None, request_key: str = None, fixture_path: str = None) -> dict:
-        """Prepare extra fields for a log entry and check for scenario changes."""
-        cls._check_scenario_key_changes()
+        """Prepare extra fields for a log entry and check for scenario changes.
+
+        Must be called with _scenario_key_lock held.
+        """
+        scenario_key = cls._check_scenario_key_changes()
+        if request is not None and custom_headers.SCENARIO_KEY in request.headers:
+            scenario_key = request.headers[custom_headers.SCENARIO_KEY]
+
         extra = {
             'row_id': cls._next_row_id(),
+            # Captured now because the entry is formatted later, on the queue listener
+            # thread, when settings may already point at another scenario.
+            'scenario_key': scenario_key,
         }
 
         if request is not None:
@@ -681,14 +691,41 @@ class InterceptedRequestsLogger():
         return extra
 
     @classmethod
-    def _check_scenario_key_changes(cls) -> None:
-        """Check if the scenario key has changed and log a delimiter if so."""
+    def _check_scenario_key_changes(cls) -> Optional[str]:
+        """Log a delimiter if the scenario key has changed, and return the current key.
+
+        Must be called with _scenario_key_lock held.
+        """
+        base = InterceptedRequestsLogger
+        current_scenario_key = InterceptSettings(base._settings).scenario_key
+        if base._previous_scenario_key != current_scenario_key:
+            cls._log_scenario_change_delimiter(base._previous_scenario_key, current_scenario_key)
+            base._previous_scenario_key = current_scenario_key
+        return current_scenario_key
+
+    @classmethod
+    def _log(
+        cls,
+        level: int,
+        message: str,
+        request: 'MitmproxyRequest' = None,
+        response: 'Response' = None,
+        request_key: str = None,
+        fixture_path: str = None,
+        extra_fields: dict = None,
+    ) -> str:
+        """Log an entry and return its row_id.
+
+        The lock covers both the scenario check and the write, so an entry can't land
+        on the wrong side of a scenario change delimiter.
+        """
         base = InterceptedRequestsLogger
         with base._scenario_key_lock:
-            current_scenario_key = InterceptSettings(base._settings).scenario_key
-            if base._previous_scenario_key != current_scenario_key:
-                cls._log_scenario_change_delimiter(base._previous_scenario_key, current_scenario_key)
-                base._previous_scenario_key = current_scenario_key
+            extra = cls._setup_logging(request, response, request_key, fixture_path)
+            extra.update(extra_fields or {})
+            base._logger.log(level, message, extra=extra)
+
+        return extra['row_id']
 
     @classmethod
     def _log_path_is_writable(cls) -> bool:
@@ -731,19 +768,10 @@ class InterceptedRequestsLogger():
     ) -> str:
         """Append a test-report row and return its unique row_id."""
         cls._ensure_logging_enabled()
-        extra = cls._setup_logging(request, response, request_key, fixture_path)
+        extra_fields = {key: value for key, value in test_fields.items() if value is not None}
+        level = logging.ERROR if error else logging.INFO
 
-        for key, value in test_fields.items():
-            if value is not None:
-                extra[key] = value
-
-        row_id = extra['row_id']
-        if error:
-            InterceptedRequestsLogger._logger.error(message, extra=extra)
-        else:
-            InterceptedRequestsLogger._logger.info(message, extra=extra)
-
-        return row_id
+        return cls._log(level, message, request, response, request_key, fixture_path, extra_fields)
 
     @classmethod
     def get_entry(
@@ -815,23 +843,19 @@ class InterceptedRequestsLogger():
     @classmethod
     def debug(cls, message: str, *, request: 'MitmproxyRequest' = None, response: 'Response' = None, request_key: str = None, fixture_path: str = None) -> None:
         """Log a debug message."""
-        extra = cls._setup_logging(request, response, request_key, fixture_path)
-        InterceptedRequestsLogger._logger.debug(message, extra=extra if extra else None)
+        cls._log(logging.DEBUG, message, request, response, request_key, fixture_path)
 
     @classmethod
     def info(cls, message: str, *, request: 'MitmproxyRequest' = None, response: 'Response' = None, request_key: str = None, fixture_path: str = None) -> None:
         """Log an info message."""
-        extra = cls._setup_logging(request, response, request_key, fixture_path)
-        InterceptedRequestsLogger._logger.info(message, extra=extra if extra else None)
+        cls._log(logging.INFO, message, request, response, request_key, fixture_path)
 
     @classmethod
     def warning(cls, message: str, *, request: 'MitmproxyRequest' = None, response: 'Response' = None, request_key: str = None, fixture_path: str = None) -> None:
         """Log a warning message."""
-        extra = cls._setup_logging(request, response, request_key, fixture_path)
-        InterceptedRequestsLogger._logger.warning(message, extra=extra if extra else None)
+        cls._log(logging.WARNING, message, request, response, request_key, fixture_path)
 
     @classmethod
     def error(cls, message: str, *, request: 'MitmproxyRequest' = None, response: 'Response' = None, request_key: str = None, fixture_path: str = None) -> None:
         """Log an error message."""
-        extra = cls._setup_logging(request, response, request_key, fixture_path)
-        InterceptedRequestsLogger._logger.error(message, extra=extra if extra else None)
+        cls._log(logging.ERROR, message, request, response, request_key, fixture_path)

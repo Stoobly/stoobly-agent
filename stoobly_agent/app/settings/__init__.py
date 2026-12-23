@@ -10,6 +10,9 @@ from stoobly_agent.lib.logger import Logger
 LOG_ID = 'Settings'
 SETTINGS_YML = 'settings.yml'
 
+EMPTY_READ_RETRY_INTERVAL = 0.01
+EMPTY_READ_TIMEOUT = 1.0
+
 class Settings:
     _instances = None
 
@@ -259,8 +262,8 @@ class Settings:
         Load settings from the settings.yml file.
         
         Reads the YAML settings file and applies the settings using from_dict().
-        If the file appears empty on first read, waits 1 second and retries (handles
-        cases where the file is being written).
+        If the file appears empty, keeps retrying for up to EMPTY_READ_TIMEOUT seconds.
+        write() truncates the file before writing, so a watcher often reads it in between.
         
         Args:
             preserve_existing (bool): If True, merges new settings with existing ones.
@@ -270,8 +273,10 @@ class Settings:
         with open(self.__read_file_path(), 'r') as stream:
             try:
                 settings = yaml.safe_load(stream)
-                if not settings:
-                    time.sleep(1) # TODO: Sometimes it takes a bit to read, should look into this
+                deadline = time.monotonic() + EMPTY_READ_TIMEOUT
+                while not settings and time.monotonic() < deadline:
+                    time.sleep(EMPTY_READ_RETRY_INTERVAL)
+                    stream.seek(0)
                     settings = yaml.safe_load(stream)
 
                 self.from_dict(settings, preserve_existing=preserve_existing)
