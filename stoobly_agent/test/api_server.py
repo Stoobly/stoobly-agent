@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ssl
 import threading
 import time
 import uuid
@@ -81,11 +82,13 @@ class JsonApiServer:
     host: str = '127.0.0.1',
     port: int = 0,
     content_type: str = DEFAULT_CONTENT_TYPE,
+    certfile: Optional[str] = None,
   ):
     self._path = path
     self._host = host
     self._port = port
     self._content_type = content_type
+    self._certfile = certfile
     self._httpd: Optional[ThreadingHTTPServer] = None
     self._thread: Optional[threading.Thread] = None
 
@@ -112,7 +115,8 @@ class JsonApiServer:
     if not self._httpd:
       raise RuntimeError('JSON API server is not running')
     host, port = self._httpd.server_address[:2]
-    return f'http://{host}:{port}'
+    scheme = 'https' if self._certfile else 'http'
+    return f'{scheme}://{host}:{port}'
 
   @property
   def url(self) -> str:
@@ -130,6 +134,10 @@ class JsonApiServer:
     httpd = ThreadingHTTPServer((self._host, self._port), _JsonApiHTTPRequestHandler)
     httpd.api_path = self._path
     httpd.api_content_type = self._content_type
+    if self._certfile:
+      context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+      context.load_cert_chain(self._certfile)
+      httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
     self._httpd = httpd
     self._thread = threading.Thread(target=httpd.serve_forever, name='json-api-server', daemon=True)
     self._thread.start()
@@ -156,9 +164,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
   parser.add_argument('--host', default='127.0.0.1')
   parser.add_argument('--port', type=int, default=8766)
   parser.add_argument('--path', default=DEFAULT_PATH)
+  parser.add_argument('--certfile', help='PEM file with a certificate and its key, serves HTTPS')
   args = parser.parse_args(argv)
 
-  server = JsonApiServer(host=args.host, port=args.port, path=args.path)
+  server = JsonApiServer(host=args.host, port=args.port, path=args.path, certfile=args.certfile)
   server.start()
   print(f'JSON API server listening at {server.url}')
   try:
