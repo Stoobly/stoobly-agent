@@ -201,17 +201,6 @@ jobs:
           sudo echo "127.0.0.1 my-httpbin.com" | sudo tee -a /etc/hosts
           sudo echo "127.0.0.1 assets" | sudo tee -a /etc/hosts
 
-      # Some GitHub runners already listen on 127.0.0.2:443, which blocks Docker from publishing 443 on 0.0.0.0.
-      # See https://github.com/actions/runner-images/issues/15496
-      - &publish-on-loopback
-        name: Publish container ports on 127.0.0.1 only
-        run: |
-          CONFIG=/etc/docker/daemon.json
-          [ -s "$CONFIG" ] || echo '{}' | sudo tee "$CONFIG"
-          jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' "$CONFIG" > /tmp/daemon.json
-          sudo cp /tmp/daemon.json "$CONFIG"
-          sudo systemctl restart docker
-
       - name: Build image
         run: |
           IMAGE_TAG=stoobly/agent:$(grep -oP "VERSION\s*=\s*'\K[0-9]+\.[0-9]+" stoobly_agent/__init__.py)
@@ -229,13 +218,33 @@ jobs:
 
           docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || { echo "Image not available after waiting"; exit 1; }
 
+      # The HTTPS tests run separately: they publish 443, which needs the step below, while the
+      # --local record test reaches the gateway through host.docker.internal, which that step blocks.
       - name: Test with pytest
+        env:
+          PYTEST_ADDOPTS: -k "not Https"
         run: |
           python --version
           python -m pip install poetry && \
           python -m poetry install --with test
 
           make test/e2e/request-log-reverse-proxy-docker
+
+      # Some GitHub runners already listen on 127.0.0.2:443, which blocks Docker from publishing 443 on 0.0.0.0.
+      # See https://github.com/actions/runner-images/issues/15496
+      - &publish-on-loopback
+        name: Publish container ports on 127.0.0.1 only
+        run: |
+          CONFIG=/etc/docker/daemon.json
+          [ -s "$CONFIG" ] || echo '{}' | sudo tee "$CONFIG"
+          jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' "$CONFIG" > /tmp/daemon.json
+          sudo cp /tmp/daemon.json "$CONFIG"
+          sudo systemctl restart docker
+
+      - name: Test HTTPS with pytest
+        env:
+          PYTEST_ADDOPTS: -k Https
+        run: make test/e2e/request-log-reverse-proxy-docker
 
       - *cancel-on-failure
 
