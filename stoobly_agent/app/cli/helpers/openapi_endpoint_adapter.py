@@ -5,6 +5,7 @@ import logging
 import re
 import yaml
 
+from dataclasses import dataclass, field
 from functools import reduce
 from jsonschema_path import SchemaPath
 from typing import Callable, Dict, List, Tuple, Union
@@ -191,18 +192,24 @@ def _normalize_additional_properties(schema):
   return additional
 
 
+@dataclass
+class _AllOfScope:
+  """Required names and emitted properties for one composed object."""
+
+  required_names: set[str]
+  properties: list[dict] = field(default_factory=list)
+
+
 class _SchemaParamWalker():
   """
   Flattens an OpenAPI schema into a list of literal params (``params``), one per named property.
   Params are listed parent first and get consecutive ids in that order.
 
-  ``required`` collects the property names that parent schemas marked as required. It is shared by
-  every schema walked with the same walker, and a name is removed once a property consumes it.
+  Required names are scoped to one object, including its allOf parts.
   """
 
   def __init__(self, dereference: Callable):
     self.params: List[dict] = []
-    self.required: List[str] = []
     self._dereference = dereference
     self._last_id = 0
     self._active_schemas = set()
@@ -214,7 +221,10 @@ class _SchemaParamWalker():
 
   # `name` is the name of the schema object, i.e. the name of the body_param_name or response_param_name component
   # An anonymous schema (the root of a body/response, or an allOf part) adds no param of its own
-  def walk(self, name: str, schema, parent_id=None, query_prefix='', override_required=False):
+  def walk(
+    self, name: str, schema, parent_id=None, query_prefix='',
+    override_required=False, all_of_scope: _AllOfScope | None = None,
+  ) -> None:
     schema = self._dereference(schema)
     schema_key = id(_read_value(schema))
     if schema_key in self._active_schemas:
@@ -223,7 +233,11 @@ class _SchemaParamWalker():
 
     self._active_schemas.add(schema_key)
     try:
-      self.__walk(name, schema, parent_id, query_prefix, override_required)
+      if all_of_scope is not None:
+        all_of_scope.required_names.update(self.__required_names(schema))
+      self.__walk(
+        name, schema, parent_id, query_prefix, override_required, all_of_scope,
+      )
     finally:
       self._active_schemas.discard(schema_key)
 
@@ -241,7 +255,10 @@ class _SchemaParamWalker():
     wildcard_query = f"{query}.*"
     self.params.append(_make_param('AdditionalProperty', 'value', None, False, wildcard_query, wildcard_id, node_id))
 
-  def __walk(self, name: str, schema, parent_id=None, query_prefix='', override_required=False):
+  def __walk(
+    self, name: str, schema, parent_id, query_prefix: str,
+    override_required: bool, all_of_scope: _AllOfScope | None,
+  ) -> None:
     anonymous = name == _ANONYMOUS
     query = _build_query(query_prefix, name)
 
@@ -266,24 +283,29 @@ class _SchemaParamWalker():
     elif not traversable:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
     elif 'properties' in schema.keys() or has_additional_schema:
-      self.__visit_object(name, schema, node_id, parent_id, query, override_required, children_parent_id)
+      self.__visit_object(
+        name, schema, node_id, parent_id, query, override_required, children_parent_id,
+        all_of_scope,
+      )
     elif explicit_type == 'array' or ('items' in schema.keys() and 'allOf' not in schema.keys()):
       self.__visit_array(name, schema, node_id, parent_id, query, override_required)
     elif 'allOf' in schema.keys():
-      self.__visit_all_of(name, schema, node_id, parent_id, query, override_required, children_parent_id)
+      self.__visit_all_of(
+        name, schema, node_id, parent_id, query, override_required, children_parent_id,
+        all_of_scope,
+      )
 
   # Every named schema takes an id, even if it ends up adding no param
   def __claim_id(self) -> int:
     self._last_id += 1
     return self._last_id
 
-  def __add_required(self, required):
-    if required is None:
-      return
-
-    names = _read_value(required)
-    if isinstance(names, list):
-      self.required.extend(names)
+  def __required_names(self, schema: SchemaPath | dict) -> set[str]:
+    """Return the required property names declared directly by this schema."""
+    names = _read_value(schema.get('required'))
+    if not isinstance(names, list):
+      return set()
+    return {name for name in names if isinstance(name, str)}
 
   # Ex: {'name': {'type': 'string', 'description': 'Name of pet', 'Example': 'Buddy'}}
   def __visit_leaf(self, name, schema, node_id, parent_id, query, override_required):
@@ -294,8 +316,14 @@ class _SchemaParamWalker():
     self.params.append(_make_param(name, 'values', [default_value], override_required, query, node_id, parent_id))
 
   # Ex: {'tmp': {'type': 'object', 'required': ['name'], 'properties': {'name': {'type': 'string'}, 'tag': {'type': 'string'}}}}
-  def __visit_object(self, name, schema, node_id, parent_id, query, override_required, children_parent_id):
-    self.__add_required(schema.get('required'))
+  def __visit_object(
+    self, name, schema, node_id, parent_id, query, override_required,
+    children_parent_id, all_of_scope: _AllOfScope | None,
+  ) -> None:
+    required_names = (
+      all_of_scope.required_names
+      if all_of_scope is not None else self.__required_names(schema)
+    )
     additional = _normalize_additional_properties(schema)
 
     if name != _ANONYMOUS:
@@ -307,10 +335,17 @@ class _SchemaParamWalker():
     properties = schema.get('properties')
     if properties:
       for property_key, property_value in properties.items():
-        is_required = property_key in self.required
-        if is_required:
-          self.required.remove(property_key)
-        self.walk(property_key, property_value, children_parent_id, query, is_required)
+        param_index = len(self.params)
+        self.walk(
+          property_key, property_value, children_parent_id, query,
+          override_required=property_key in required_names,
+        )
+        # A named property emits its own parameter before any descendants.
+        if (
+          all_of_scope is not None and property_key != _ANONYMOUS
+          and len(self.params) > param_index
+        ):
+          all_of_scope.properties.append(self.params[param_index])
 
     if additional is not True and additional is not False:
       # Model additionalProperties values as a wildcard child (query suffix .*)
@@ -326,13 +361,28 @@ class _SchemaParamWalker():
     self.walk(f"{name}Element", schema['items'], node_id, query)
 
   # Ex: {'Element': {'type': 'object', 'allOf': [{'$ref': '#/components/schemas/NewPet'}, {'type': 'object', 'required': ['id'], 'properties': {'id': {'type': 'integer', 'format': 'int64'}}}]}}
-  def __visit_all_of(self, name, schema, node_id, parent_id, query, override_required, children_parent_id):
+  def __visit_all_of(
+    self, name, schema, node_id, parent_id, query, override_required,
+    children_parent_id, all_of_scope: _AllOfScope | None,
+  ) -> None:
     if name != _ANONYMOUS:
       self.params.append(_make_param(name, 'value', {}, override_required, query, node_id, parent_id))
 
+    owns_scope = all_of_scope is None
+    if all_of_scope is None:
+      all_of_scope = _AllOfScope(self.__required_names(schema))
     for part in schema.get('allOf'):
-      self.__add_required(part.get('required'))
-      self.walk(_ANONYMOUS, part, children_parent_id, query)
+      if '$ref' in part.keys():
+        # A reference can declare requirements alongside its target's requirements.
+        all_of_scope.required_names.update(self.__required_names(part))
+      self.walk(
+        _ANONYMOUS, part, children_parent_id, query, all_of_scope=all_of_scope,
+      )
+
+    if owns_scope:
+      # Later branches can require properties already emitted by earlier branches.
+      for param in all_of_scope.properties:
+        param['required'] = param['name'] in all_of_scope.required_names
 
 
 class OpenApiEndpointAdapter():
@@ -448,7 +498,7 @@ class OpenApiEndpointAdapter():
 
     self.__add_query_params(endpoint, query_parameters)
 
-  # All query params of an endpoint are extracted together so their ids and required names are shared
+  # All query params of an endpoint are extracted together so their IDs are consecutive.
   def __add_query_params(self, endpoint: OpenApiEndpointShowResponse, parameters: list):
     if not parameters:
       return
