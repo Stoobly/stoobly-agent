@@ -88,7 +88,7 @@ class WorkflowRunCommand(WorkflowCommand):
 
     with open(path, 'r') as fp:
       nameservers = fp.read()
-      return nameservers.split("\n")
+      return [nameserver for nameserver in nameservers.split("\n") if nameserver]
 
   @property
   def nameservers_path(self):
@@ -223,14 +223,24 @@ class WorkflowRunCommand(WorkflowCommand):
     if result.returncode != 0:
       return []
 
-    # Extract the DNS servers using a regular expression
-    #dns_servers = re.findall(r'DNS Servers: ([\d.]+(?:, [\d.]+)*)', result.stdout)
-    pattern = re.compile('DNS Servers:(.*?)DNS Domain', re.DOTALL)
-    match = re.findall(pattern, result.stdout)
+    # Extract DNS servers from the first `DNS Servers:` block. resolvectl
+    # prints servers space separated on one line and the `DNS Domain` line is
+    # optional, so parse the block directly instead of relying on the next field.
+    dns_servers = []
+    collecting = False
+    for line in result.stdout.splitlines():
+      match = re.match(r'^\s*DNS Servers:(.*)$', line)
+      if match:
+        dns_servers.extend(match.group(1).replace(',', ' ').split())
+        collecting = True
+        continue
 
-    if not match:
-      return []
-      
-    # Split the DNS servers string into a list
-    dns_servers = match[0].strip().split("\n")
-    return list(map(lambda dns_server: dns_server.strip(), dns_servers))
+      if collecting:
+        # A wrapped list continues on indented lines until the next field.
+        is_field = re.match(r'^\s*[A-Za-z][A-Za-z0-9 _-]*:', line)
+        if re.match(r'^\s+\S', line) and not is_field:
+          dns_servers.extend(line.replace(',', ' ').split())
+          continue
+        break
+
+    return dns_servers
