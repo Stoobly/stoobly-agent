@@ -56,3 +56,18 @@ class ScaffoldInterceptedRequestsLogger(InterceptedRequestsLogger):
             workflow_namespace=workflow_namespace,
         )
         return f"Requests log path for workflow: {workflow}, namespace: {namespace}\nFile path: {file_path}"
+
+    @classmethod
+    def _get_log_path_details(cls, data_dir_path: str = None, workflow: str = None, namespace: str = None, workflow_namespace: 'WorkflowNamespace' = None) -> dict:
+        """Return the workflow, the namespace and the scaffold log file path."""
+        return {
+            'workflow': workflow,
+            # Without a namespace, logs are written under the workflow name
+            'namespace': namespace or workflow,
+            'path': cls._get_file_path(
+                data_dir_path=data_dir_path,
+                workflow=workflow,
+                namespace=namespace,
+                workflow_namespace=workflow_namespace,
+            ),
+        }

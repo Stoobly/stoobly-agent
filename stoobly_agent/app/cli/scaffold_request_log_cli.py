@@ -1,6 +1,7 @@
 import click
 
 from stoobly_agent.app.cli.helpers.log_options import build_log_filters, log_list_options
+from stoobly_agent.app.cli.helpers.print_service import FORMATS
 from stoobly_agent.app.cli.scaffold.cli_app import app_from_kwargs, validate_app
 from stoobly_agent.app.cli.scaffold.workflow_namespace import WorkflowNamespace
 from stoobly_agent.lib.intercepted_requests.scaffold_logger import ScaffoldInterceptedRequestsLogger
@@ -24,6 +25,7 @@ def request_log(ctx):
 
 @request_log.command(name="describe", help="Describe intercepted requests log")
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
+@click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 @click.option('--namespace', help='Workflow namespace to get logs for.')
 @click.argument('workflow_name')
 def request_log_describe(**kwargs):
@@ -35,6 +37,7 @@ def request_log_describe(**kwargs):
         workflow=kwargs.get('workflow_name'),
         namespace=kwargs.get('namespace'),
         workflow_namespace=workflow_namespace,
+        output_format=kwargs.get('format'),
     )
 
 @request_log.command(name="list", help="List intercepted requests log entries")

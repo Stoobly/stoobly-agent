@@ -253,9 +253,13 @@ def log(ctx):
 
 @log.command(name="describe", help="Describe intercepted requests log")
 @click.option('--context-dir-path', default=None, help='Path to Stoobly data directory.')
+@click.option('--format', type=click.Choice(FORMATS), help='Format output.')
 def log_describe(**kwargs):
   context_dir_path = kwargs.get('context_dir_path') or DataDir.instance().context_dir_path
-  SimpleInterceptedRequestsLogger.get_log_file_path(data_dir_path=context_dir_path)
+  SimpleInterceptedRequestsLogger.get_log_file_path(
+    data_dir_path=context_dir_path,
+    output_format=kwargs.get('format'),
+  )
 
 @log.command(name="list", help="List intercepted requests log entries")
 @click.option('--context-dir-path', default=None, help='Path to Stoobly data directory.')
