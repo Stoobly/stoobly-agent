@@ -276,15 +276,22 @@ def run(**kwargs):
         settings.commit()
 
       # Run in foreground mode
+      ui_thread = None
       if not kwargs.get('headless'):
         from .app.api import run as run_api
-        run_api(**kwargs)
+        ui_thread = run_api(**kwargs)
 
       if not kwargs.get('proxyless'):
         log_id = 'Proxy'
         Logger.instance(log_id).info(f"starting with mode {kwargs['proxy_mode']} and listening at {kwargs['proxy_host']}:{kwargs['proxy_port']}")
         Logger.instance(log_id).info(f"{'' if settings.proxy.intercept.active else 'not yet '}configured to {settings.proxy.intercept.mode}")
         run_proxy(**kwargs)
+      elif ui_thread:
+        # Without a proxy, the UI is the only thing keeping the process alive
+        try:
+          ui_thread.join()
+        except KeyboardInterrupt:
+          pass # Ctrl-C is the expected way to stop, exit successfully
 
 @main.command(
   help="Mock request"
