@@ -187,6 +187,8 @@ def poll_for_log_entry(runner, workflow_name, app_dir_path, message, path, max_r
 def wait_for_develop_active_reverse(hostname: str, runner, workflow_name: str, app_dir_path: str, service_name: str, timeout: float = 60.0, interval: float = 0.5, reenable_interval: float = 10.0) -> bool:
     """Poll until the reverse proxy is actively developing (writing request log entries)."""
     container_name = f'{workflow_name}-{service_name}.proxy-1'
+    # See wait_for_reverse_proxy_record_active
+    subprocess.run(['docker', 'wait', f'{workflow_name}-build.init-1'], capture_output=True, timeout=timeout)
     runner.invoke(scaffold, ['request', 'log', 'truncate', workflow_name, '--app-dir-path', app_dir_path])
     _enable_intercept_in_container(container_name)
     last_enable = time.time()
