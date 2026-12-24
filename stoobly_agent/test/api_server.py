@@ -138,7 +138,8 @@ class JsonApiServer:
       context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
       context.minimum_version = ssl.TLSVersion.TLSv1_2
       context.load_cert_chain(self._certfile)
-      httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
+      # Handshake in the request's thread, so an idle connection does not block accept()
+      httpd.socket = context.wrap_socket(httpd.socket, server_side=True, do_handshake_on_connect=False)
     self._httpd = httpd
     self._thread = threading.Thread(target=httpd.serve_forever, name='json-api-server', daemon=True)
     self._thread.start()

@@ -1,6 +1,9 @@
+import socket
+
 import requests
 
 from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
+from stoobly_agent.test.app.cli.scaffold.docker.json_api_container import write_self_signed_cert
 
 
 class TestJsonApiServer:
@@ -45,3 +48,15 @@ class TestJsonApiServer:
       res = requests.options(server.url, timeout=5)
     assert res.status_code == 204
     assert res.content == b''
+
+  def test_serves_https_while_another_connection_is_idle(self, tmp_path):
+    certfile = str(tmp_path / 'server.pem')
+    write_self_signed_cert(certfile, 'localhost')
+
+    with JsonApiServer(certfile=certfile) as server:
+      assert server.base_url.startswith('https://')
+      # Connects but never starts the TLS handshake
+      with socket.create_connection(('127.0.0.1', server.port), timeout=5):
+        res = requests.get(server.url, verify=False, timeout=5)
+
+    assert res.status_code == 200

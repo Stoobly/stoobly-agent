@@ -10,7 +10,7 @@ from stoobly_agent.test import api_server
 REMOTE_JSON_API_HOSTNAME = 'remote-api.test'
 
 
-def _write_self_signed_cert(path: str, hostname: str):
+def write_self_signed_cert(path: str, hostname: str):
     """Write a key and a certificate for ``hostname`` that no CA has signed."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -62,7 +62,7 @@ def container_json_api(hostname: str, proxy_container: str, https: bool = False)
         server_args = ['--host', '0.0.0.0', '--port', '443' if https else '80']
         if https:
             cert_path = os.path.join(cert_dir, 'upstream.pem')
-            _write_self_signed_cert(cert_path, hostname)
+            write_self_signed_cert(cert_path, hostname)
             volumes += ['--volume', f'{cert_path}:/tmp/upstream.pem:ro']
             server_args += ['--certfile', '/tmp/upstream.pem']
         run = subprocess.run(
