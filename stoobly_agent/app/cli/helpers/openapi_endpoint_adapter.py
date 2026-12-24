@@ -424,10 +424,29 @@ class OpenApiEndpointAdapter():
   # Parameters declared on the path item apply to all of its operations,
   # unless the operation declares a parameter with the same name and location
   def __merge_parameters(self, path_item_parameters, operation_parameters) -> list:
+    operation_parameters = self.__dedupe_parameters(operation_parameters)
     overridden = {self.__parameter_key(parameter) for parameter in operation_parameters}
-    inherited = [parameter for parameter in path_item_parameters if self.__parameter_key(parameter) not in overridden]
+    inherited = [
+      parameter
+      for parameter in self.__dedupe_parameters(path_item_parameters)
+      if self.__parameter_key(parameter) not in overridden
+    ]
 
-    return inherited + list(operation_parameters)
+    return inherited + operation_parameters
+
+  # A plain-dict spec can declare the same name and location twice; keep the first
+  def __dedupe_parameters(self, parameters) -> list:
+    deduped = []
+    seen = set()
+
+    for parameter in parameters:
+      key = self.__parameter_key(parameter)
+      if key in seen:
+        continue
+      seen.add(key)
+      deduped.append(parameter)
+
+    return deduped
 
   def __parameter_key(self, parameter):
     parameter = self.__deref(parameter)

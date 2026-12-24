@@ -569,7 +569,6 @@ class TestOpenApiEndpointAdapterPathAliases():
     with pytest.raises(OpenAPIValidationError):
       _adapt(tmp_path, {'parameters': [self._ID, self._ID]}, path='/pets/{id}')
 
-  @pytest.mark.xfail(strict=True, reason="The duplicate check compares 'id' with the stored '{id}', so it never matches")
   def test_duplicate_alias_in_a_plain_dict_spec_is_listed_once(self):
     spec = {
       'openapi': '3.0.0',
@@ -609,6 +608,75 @@ class TestOpenApiEndpointAdapterPathLevelParameters():
       (1, 'other', 'other', None, False),
       (2, 'q', 'q', None, True),
     ]
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterDuplicateParameters():
+  def test_duplicate_query_parameter_is_listed_once_keeping_the_first(self):
+    endpoint = _adapt_plain_dict({'parameters': [
+      {'name': 'q', 'in': 'query', 'required': True, 'schema': _STRING},
+      {'name': 'q', 'in': 'query', 'schema': _STRING},
+    ]})
+
+    assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
+      (1, 'q', 'q', None, True),
+    ]
+
+  def test_duplicate_header_parameter_is_listed_once_keeping_the_first(self):
+    endpoint = _adapt_plain_dict({'parameters': [
+      {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'first'},
+      {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'second'},
+    ]})
+
+    assert endpoint['header_names'] == [{
+      'id': 1,
+      'is_deterministic': True,
+      'is_required': False,
+      'name': 'X-Trace',
+      'values': ['first'],
+    }]
+
+  def test_query_and_header_parameters_with_the_same_name_are_both_kept(self):
+    endpoint = _adapt_plain_dict({'parameters': [
+      {'name': 'X-Trace', 'in': 'query', 'schema': _STRING},
+      {'name': 'X-Trace', 'in': 'header', 'schema': _STRING},
+    ]})
+
+    assert [param['query'] for param in endpoint['query_param_names']] == ['X-Trace']
+    assert [header['name'] for header in endpoint['header_names']] == ['X-Trace']
+
+  def test_duplicate_path_level_parameters_keep_first_unless_overridden(self):
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets': {
+        'parameters': [
+          {'name': 'q', 'in': 'query', 'required': True, 'schema': _STRING},
+          {'name': 'q', 'in': 'query', 'schema': _STRING},
+          {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'path-first'},
+        ],
+        'get': {
+          'parameters': [
+            {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'op-first'},
+            {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'op-second'},
+          ],
+          'responses': {'200': {'description': 'ok'}},
+        },
+      }},
+    }
+
+    endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
+
+    assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
+      (1, 'q', 'q', None, True),
+    ]
+    assert endpoint['header_names'] == [{
+      'id': 1,
+      'is_deterministic': True,
+      'is_required': False,
+      'name': 'X-Trace',
+      'values': ['op-first'],
+    }]
 
 
 @pytest.mark.openapi
