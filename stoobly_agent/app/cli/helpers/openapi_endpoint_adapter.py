@@ -476,7 +476,7 @@ class OpenApiEndpointAdapter():
   def __add_path_alias(self, endpoint: OpenApiEndpointShowResponse, parameter):
     aliases = endpoint.setdefault('aliases', [])
 
-    if any(parameter['name'] == alias['name'] for alias in aliases):
+    if any('{' + parameter['name'] + '}' == alias['name'] for alias in aliases):
       return
 
     alias: Alias = {}

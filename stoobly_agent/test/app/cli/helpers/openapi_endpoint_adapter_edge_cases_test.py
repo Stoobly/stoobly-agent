@@ -569,7 +569,6 @@ class TestOpenApiEndpointAdapterPathAliases():
     with pytest.raises(OpenAPIValidationError):
       _adapt(tmp_path, {'parameters': [self._ID, self._ID]}, path='/pets/{id}')
 
-  @pytest.mark.xfail(strict=True, reason="The duplicate check compares 'id' with the stored '{id}', so it never matches")
   def test_duplicate_alias_in_a_plain_dict_spec_is_listed_once(self):
     spec = {
       'openapi': '3.0.0',
