@@ -91,6 +91,31 @@ class TestBuildLogCommands:
       'docker logs record-api.proxy-1',
     ]
 
+  def test_tail_limits_every_container(self, run_command):
+    command = _stub_command('api', 'record', ['api.init', 'api.proxy'])
+    log_commands = run_command._build_log_commands(
+      command,
+      containers=[WORKFLOW_CONTAINER_INIT, WORKFLOW_CONTAINER_PROXY],
+      namespace='record',
+      tail=20,
+    )
+
+    assert log_commands[1] == 'docker logs --tail 20 record-api.init-1'
+    assert log_commands[3] == 'docker logs --tail 20 record-api.proxy-1'
+
+  def test_tail_with_follow(self, run_command):
+    command = _stub_command('api', 'record', ['api.init', 'api.proxy'])
+    log_commands = run_command._build_log_commands(
+      command,
+      containers=[WORKFLOW_CONTAINER_INIT, WORKFLOW_CONTAINER_PROXY],
+      follow=True,
+      namespace='record',
+      tail=0,
+    )
+
+    assert log_commands[1] == 'docker logs --tail 0 record-api.init-1'
+    assert log_commands[3] == 'docker logs --follow --tail 0 record-api.proxy-1'
+
 
 class TestForwardLogCommandSort:
 
