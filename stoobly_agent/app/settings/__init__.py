@@ -10,6 +10,9 @@ from stoobly_agent.lib.logger import Logger
 LOG_ID = 'Settings'
 SETTINGS_YML = 'settings.yml'
 
+EMPTY_READ_RETRY_INTERVAL = 0.01
+EMPTY_READ_TIMEOUT = 1.0
+
 class Settings:
     _instances = None
 
@@ -214,19 +217,22 @@ class Settings:
         if not contents:
             return
 
-        from filelock import FileLock
+        # Serialized up front to keep the time the file is empty or partial short
+        serialized_contents = yaml.dump(contents, allow_unicode=True)
 
-        lock_file = f".{SETTINGS_YML}.lock"
-        lock_file_path = os.path.join(self.__data_dir.tmp_dir_path, lock_file)
-        lock = FileLock(lock_file_path)
-
-        with lock:
+        with self.__file_lock():
             os.makedirs(os.path.dirname(self.__settings_file_path), exist_ok=True)
 
             with open(self.__settings_file_path, 'w') as fp:
-                yaml.dump(contents, fp, allow_unicode=True)
+                fp.write(serialized_contents)
 
     ### Helpers
+
+    def __file_lock(self):
+        from filelock import FileLock
+
+        lock_file = f".{SETTINGS_YML}.lock"
+        return FileLock(os.path.join(self.__data_dir.tmp_dir_path, lock_file))
 
     def __create_default_file(self):
         contents = ''
@@ -259,8 +265,8 @@ class Settings:
         Load settings from the settings.yml file.
         
         Reads the YAML settings file and applies the settings using from_dict().
-        If the file appears empty on first read, waits 1 second and retries (handles
-        cases where the file is being written).
+        If the file appears empty, keeps retrying for up to EMPTY_READ_TIMEOUT seconds.
+        write() truncates the file before writing, so a watcher often reads it in between.
         
         Args:
             preserve_existing (bool): If True, merges new settings with existing ones.
@@ -270,13 +276,34 @@ class Settings:
         with open(self.__read_file_path(), 'r') as stream:
             try:
                 settings = yaml.safe_load(stream)
-                if not settings:
-                    time.sleep(1) # TODO: Sometimes it takes a bit to read, should look into this
+                deadline = time.monotonic() + EMPTY_READ_TIMEOUT
+                while not settings and time.monotonic() < deadline:
+                    time.sleep(EMPTY_READ_RETRY_INTERVAL)
+                    stream.seek(0)
                     settings = yaml.safe_load(stream)
 
                 self.from_dict(settings, preserve_existing=preserve_existing)
             except yaml.YAMLError as exc:
                 Logger.instance().error(exc)
+
+    def __load_written_settings(self):
+        """
+        Merge in settings.yml once write() has finished, so a half-written file is not applied.
+
+        Falls back to reading without the lock if the lock file can't be opened.
+        """
+        lock = None
+        try:
+            lock = self.__file_lock()
+            lock.acquire()
+        except OSError as e:
+            Logger.instance(LOG_ID).debug(f"Reading settings without lock: {e}")
+
+        try:
+            self.__load_settings(preserve_existing=True)
+        finally:
+            if lock:
+                lock.release()
 
     def __reload_settings(self, event):
         """
@@ -300,10 +327,14 @@ class Settings:
 
             self.__load_lock = True
 
-            Logger.instance(LOG_ID).debug('Reloading settings')
-            self.__load_settings(preserve_existing=True)
+            try:
+                Logger.instance(LOG_ID).debug('Reloading settings')
+                self.__load_written_settings()
 
-            if self.__ui_settings.active:
-                publish_settings_modified(self.__settings)
-
-        self.__load_lock = False
+                if self.__ui_settings.active:
+                    publish_settings_modified(self.__settings)
+            except Exception as e:
+                # An uncaught error would end the watcher thread and stop all later reloads
+                Logger.instance(LOG_ID).error(f"Failed to reload settings: {e}")
+            finally:
+                self.__load_lock = False

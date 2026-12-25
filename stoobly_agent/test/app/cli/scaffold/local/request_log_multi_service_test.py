@@ -95,6 +95,22 @@ def set_scenario_key_on_settings(settings: Settings, scenario_key: str, watchdog
     settings.load()
 
 
+def wait_for_logged_scenario(runner, app_dir_path: str, scenario_key: str, timeout: float = 15.0) -> None:
+    """Send probe requests until the proxy logs one under scenario_key."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        requests.get(
+            service_url(LOCAL_API_HOST, '/scenario-probe'),
+            proxies={'http': PROXY_URL, 'https': PROXY_URL},
+            verify=False,
+        )
+        time.sleep(0.1)
+        result = runner.invoke(scaffold, ['request', 'log', 'list', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
+        if any(e.get('scenario_key') == scenario_key for e in find_all_log_entries(result.output)):
+            return
+    pytest.fail(f"Proxy did not log a request under scenario_key={scenario_key} within {timeout}s")
+
+
 def create_scenario_and_get_key(name: str) -> str:
     scenario = Scenario.create(name=name)
     return scenario.key()
@@ -786,11 +802,13 @@ class TestScenarioChangeMidBurst:
         LocalScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, WORKFLOW_MOCK_TYPE)
         time.sleep(1)
 
-    @pytest.mark.xfail(strict=False, reason="flaky: https://github.com/Stoobly/stoobly-agent/issues/1039")
     def test_scenario_change_mid_burst_produces_delimiter(self, settings, app_dir_path, runner, scenario_a_key, scenario_b_key):
         runner.invoke(scaffold, ['request', 'log', 'truncate', WORKFLOW_MOCK_TYPE, '--app-dir-path', app_dir_path])
 
         set_scenario_key_on_settings(settings, scenario_a_key)
+        # The proxy only notices a scenario when it logs a request, so without this the
+        # change to scenario_b can land first and there is no a→b transition to log.
+        wait_for_logged_scenario(runner, app_dir_path, scenario_a_key)
 
         batch_a = [(hostname, f'/burst-a-{i}') for i in range(5) for hostname in SERVICES]
         batch_b = [(hostname, f'/burst-b-{i}') for i in range(5) for hostname in SERVICES]
@@ -811,7 +829,7 @@ class TestScenarioChangeMidBurst:
                 return -1
 
         # Submit batch_a and commit the scenario change before futures complete.
-        # The proxy's watchdog picks up the settings file change ~1s after commit,
+        # The proxy's watchdog picks up the settings file change shortly after commit,
         # so some batch_a requests may still be in-flight or mid-processing when
         # the transition fires — creating the fuzzy boundary this test exercises.
         with ThreadPoolExecutor(max_workers=len(batch_a)) as pool:
@@ -821,8 +839,8 @@ class TestScenarioChangeMidBurst:
             settings.commit()
             # pool.__exit__ waits for all futures_a to complete
 
-        # Wait for watchdog to reload, then sync test-process settings view
-        time.sleep(1)
+        # Wait for the proxy to reload, then sync test-process settings view
+        wait_for_logged_scenario(runner, app_dir_path, scenario_b_key)
         settings.load()
 
         fire_concurrent_requests(batch_b, PROXY_URL)
@@ -838,12 +856,19 @@ class TestScenarioChangeMidBurst:
             and e.get('previous_scenario_key') == scenario_a_key
             and e.get('current_scenario_key') == scenario_b_key
         ]
-        assert len(a_to_b_delimiters) >= 1, \
-            f"Expected ≥1 a→b delimiter; got {len(a_to_b_delimiters)}"
+        assert len(a_to_b_delimiters) == 1, \
+            f"Expected exactly 1 a→b delimiter; got {len(a_to_b_delimiters)}"
         assert any(e.get('scenario_key') == scenario_a_key for e in all_entries), \
             f"Expected ≥1 entry with scenario_key={scenario_a_key}"
         assert any(e.get('scenario_key') == scenario_b_key for e in all_entries), \
             f"Expected ≥1 entry with scenario_key={scenario_b_key}"
+
+        # No entry may sit on the wrong side of the delimiter
+        boundary = all_entries.index(a_to_b_delimiters[0])
+        assert not any(e.get('scenario_key') == scenario_b_key for e in all_entries[:boundary]), \
+            "Found scenario_b entries before the a→b delimiter"
+        assert not any(e.get('scenario_key') == scenario_a_key for e in all_entries[boundary:]), \
+            "Found scenario_a entries after the a→b delimiter"
 
 
 @pytest.mark.e2e
