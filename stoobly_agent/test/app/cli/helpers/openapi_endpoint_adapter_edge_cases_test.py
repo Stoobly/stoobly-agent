@@ -485,7 +485,6 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     ]
     assert next(p for p in params if p['query'] == 'p.*')['inferred_type'] == 'Hash'
 
-  @pytest.mark.xfail(strict=True, reason='An object with no properties is walked as a leaf, so additionalProperties: false is dropped')
   def test_closed_object_without_properties_is_marked_closed(self, tmp_path):
     schema = _object({'p': {'type': 'object', 'additionalProperties': False}})
 
