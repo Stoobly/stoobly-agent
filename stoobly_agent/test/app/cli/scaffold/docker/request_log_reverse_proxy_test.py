@@ -4,11 +4,11 @@ import requests
 import socket
 import subprocess
 import time
+import urllib3
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
 
 from click.testing import CliRunner
-from typing import Optional
+from typing import Callable, Optional
 
 from stoobly_agent.test.test_helper import reset  # must be first: calls reset() at module level to initialise settings before other CLI modules import
 from stoobly_agent.app.cli.scaffold_cli import scaffold
@@ -19,59 +19,28 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 from stoobly_agent.config.data_dir import DataDir
-from stoobly_agent.test import api_server
 from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliInvoker, _append_error_to_tmp_log, _dump_docker_state
+from stoobly_agent.test.app.cli.scaffold.docker.json_api_container import REMOTE_JSON_API_HOSTNAME, container_json_api
 from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entries, find_all_log_entries
 
 # Host-local JSON API for docker reverse-proxy record E2E under scaffold --policy api.
 LOCAL_JSON_API_HOSTNAME = 'json-api.test'
 LOCAL_JSON_API_PORT = 18767
-# Resolvable only on the proxy's Docker network, where a test container serves it.
-REMOTE_JSON_API_HOSTNAME = 'remote-api.test'
 
 
-@contextmanager
-def _container_json_api(hostname: str, proxy_container: str):
-    """Serve the JSON API on port 80 as ``hostname`` next to ``proxy_container``.
-
-    Joins the proxy's network and reuses its image, so nothing extra is pulled.
-    """
-    image, network = subprocess.run(
-        [
-            'docker', 'inspect', '--format',
-            '{{.Image}} {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}',
-            proxy_container,
-        ],
-        capture_output=True, check=True, text=True, timeout=30,
-    ).stdout.split()[:2]
-    run = subprocess.run(
-        [
-            'docker', 'run', '--detach', '--rm',
-            '--network', network, '--network-alias', hostname,
-            '--volume', f'{api_server.__file__}:/tmp/api_server.py:ro',
-            '--entrypoint', 'python', image,
-            '/tmp/api_server.py', '--host', '0.0.0.0', '--port', '80',
-        ],
-        capture_output=True, text=True, timeout=120,
-    )
-    assert run.returncode == 0, f"Upstream container did not start: {run.stderr}"
-    container_id = run.stdout.strip()
-    try:
-        yield
-    finally:
-        subprocess.run(['docker', 'rm', '--force', container_id], capture_output=True, timeout=60)
-
-
-def find_log_entry(output: str, message: str, method: str = None) -> Optional[dict]:
+def find_log_entry(output: str, message: str, method: str = None, path: str = None) -> Optional[dict]:
     for line in output.strip().split('\n'):
         if not line.strip():
             continue
         try:
             entry = json.loads(line)
             if entry.get('message') == message:
-                if method is None or entry.get('method') == method:
-                    return entry
+                if method is not None and entry.get('method') != method:
+                    continue
+                if path is not None and not entry.get('url', '').endswith(path):
+                    continue
+                return entry
         except json.JSONDecodeError:
             continue
     return None
@@ -143,9 +112,25 @@ def _enable_intercept_in_container(container_name: str) -> bool:
     return result.returncode == 0
 
 
-def wait_for_reverse_proxy_record_active(hostname: str, runner, workflow_name: str, app_dir_path: str, service_name: str, timeout: float = 120.0, interval: float = 0.5, reenable_interval: float = 10.0) -> bool:
+def https_get(hostname: str, path: str, timeout: float = 10.0):
+    """GET ``path`` from the reverse proxy on localhost:443, sending ``hostname`` as SNI.
+
+    Traefik routes TLS by SNI, and this needs no /etc/hosts entry, so the request
+    cannot reach the real host directly.
+    """
+    # CERT_NONE covers the proxy's certificate
+    with urllib3.HTTPSConnectionPool(
+        'localhost', 443, server_hostname=hostname, cert_reqs='CERT_NONE', assert_hostname=False,
+    ) as pool:
+        return pool.request('GET', path, headers={'Host': hostname}, timeout=timeout, retries=False)
+
+
+def wait_for_reverse_proxy_record_active(hostname: str, runner, workflow_name: str, app_dir_path: str, service_name: str, timeout: float = 120.0, interval: float = 0.5, reenable_interval: float = 10.0, send: Callable = None) -> bool:
     """Poll until the reverse proxy is actively recording."""
     container_name = f'{workflow_name}-{service_name}.proxy-1'
+    # The build init configures intercept while the proxy is already up, so a
+    # probe could be recorded just before it turns intercept off for a moment
+    subprocess.run(['docker', 'wait', f'{workflow_name}-build.init-1'], capture_output=True, timeout=timeout)
     runner.invoke(scaffold, [
         'request', 'log', 'truncate', workflow_name,
         '--app-dir-path', app_dir_path
@@ -159,11 +144,14 @@ def wait_for_reverse_proxy_record_active(hostname: str, runner, workflow_name: s
             _enable_intercept_in_container(container_name)
             last_enable = time.time()
         try:
-            requests.get(
-                'http://localhost:80/',
-                headers={'Host': hostname},
-                timeout=5.0,
-            )
+            if send:
+                send()
+            else:
+                requests.get(
+                    'http://localhost:80/',
+                    headers={'Host': hostname},
+                    timeout=5.0,
+                )
         except Exception:
             pass
         time.sleep(interval)
@@ -177,9 +165,10 @@ def wait_for_reverse_proxy_record_active(hostname: str, runner, workflow_name: s
     return False
 
 
-def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries=120, interval=0.25):
-    """Poll scaffold request log list until a matching entry appears.
+def poll_for_log_entry(runner, workflow_name, app_dir_path, message, path, max_retries=120, interval=0.25):
+    """Poll scaffold request log list until an entry for ``path`` appears.
 
+    Matching on path skips late entries from readiness probes and earlier tests.
     Default wait is ~30s so async record uploads (executor + log queue) can finish in CI.
     """
     for _ in range(max_retries):
@@ -189,7 +178,7 @@ def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries
             '--app-dir-path', app_dir_path
         ])
         if result.exit_code == 0 and result.output.strip():
-            entry = find_log_entry(result.output, message)
+            entry = find_log_entry(result.output, message, path=path)
             if entry is not None:
                 return entry
     return None
@@ -198,6 +187,8 @@ def poll_for_log_entry(runner, workflow_name, app_dir_path, message, max_retries
 def wait_for_develop_active_reverse(hostname: str, runner, workflow_name: str, app_dir_path: str, service_name: str, timeout: float = 60.0, interval: float = 0.5, reenable_interval: float = 10.0) -> bool:
     """Poll until the reverse proxy is actively developing (writing request log entries)."""
     container_name = f'{workflow_name}-{service_name}.proxy-1'
+    # See wait_for_reverse_proxy_record_active
+    subprocess.run(['docker', 'wait', f'{workflow_name}-build.init-1'], capture_output=True, timeout=timeout)
     runner.invoke(scaffold, ['request', 'log', 'truncate', workflow_name, '--app-dir-path', app_dir_path])
     _enable_intercept_in_container(container_name)
     last_enable = time.time()
@@ -326,7 +317,7 @@ class TestDockerRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/')
             assert entry is not None, "Expected 'Mock failure' log entry but none appeared"
 
             assert entry['level'] == 'ERROR'
@@ -343,7 +334,7 @@ class TestDockerRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Mock failure', '/another-unrecorded')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -500,7 +491,7 @@ class TestDockerRecordRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Record success' log entry but none appeared"
 
             assert entry['level'] == 'INFO'
@@ -516,7 +507,7 @@ class TestDockerRecordRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
@@ -531,6 +522,188 @@ class TestDockerRecordRequestLogE2e():
             ])
             assert list_result.exit_code == 0
             assert not list_result.output.strip(), f"Log should be empty after truncate, got: {list_result.output}"
+
+
+@pytest.mark.e2e
+class TestDockerHttpsRequestLogE2e():
+
+    @pytest.fixture(scope='module', autouse=True)
+    @classmethod
+    def settings(cls):
+        return reset('stoobly-agent-test-reverse-https')
+
+    @pytest.fixture(scope='module')
+    @classmethod
+    def runner(cls):
+        yield CliRunner()
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def temp_dir(cls):
+        data_dir_path = DataDir.instance().path
+        tmp_path = data_dir_path[:data_dir_path.rfind('/')]
+        yield tmp_path
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def app_dir_path(cls, temp_dir):
+        yield temp_dir
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def hostname(cls):
+        yield REMOTE_JSON_API_HOSTNAME
+
+    class TestReverseProxyHttpsRecordRequestLog():
+        """Record from an HTTPS upstream whose certificate is self-signed."""
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def app_name(cls):
+            yield "docker-request-log-reverse-https"
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            yield "external-service-https"
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def target_workflow_name(cls):
+            yield WORKFLOW_RECORD_TYPE
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name):
+            ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
+            ScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, True)
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def remote_upstream(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
+            ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
+            proxy_container = f'{target_workflow_name}-{service_name}.proxy-1'
+            try:
+                with container_json_api(hostname, proxy_container, https=True):
+                    yield
+            finally:
+                # The container is gone by now, so down can remove the network
+                ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def setup_workflow_up(cls, remote_upstream, runner, app_dir_path, target_workflow_name, hostname, service_name):
+            assert wait_for_port('localhost', 443), "Reverse proxy did not become ready on port 443"
+            success = wait_for_reverse_proxy_record_active(
+                hostname, runner, target_workflow_name, app_dir_path, service_name,
+                send=lambda: https_get(hostname, '/'),
+            )
+            if not success:
+                _dump_docker_state()
+            assert success, "Reverse proxy did not enter record mode"
+
+        def test_record_success_logged(self, runner, app_dir_path, hostname, target_workflow_name):
+            """An https:// request reaches the self-signed upstream and is recorded."""
+            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
+
+            res = https_get(hostname, DEFAULT_PATH)
+            assert res.status == 200, f"Request did not reach the upstream: {res.status} {res.data}"
+            assert json.loads(res.data)['path'] == DEFAULT_PATH
+
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', DEFAULT_PATH)
+
+            assert entry is not None, "Expected 'Record success' log entry but none appeared"
+            assert entry['level'] == 'INFO'
+            assert entry['method'] == 'GET'
+            assert entry['url'].startswith(f'https://{hostname}')
+
+
+@pytest.mark.e2e
+class TestDockerRemoteHttpsRequestLogE2e():
+
+    @pytest.fixture(scope='module', autouse=True)
+    @classmethod
+    def settings(cls):
+        return reset('stoobly-agent-test-reverse-https-remote')
+
+    @pytest.fixture(scope='module')
+    @classmethod
+    def runner(cls):
+        yield CliRunner()
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def temp_dir(cls):
+        data_dir_path = DataDir.instance().path
+        tmp_path = data_dir_path[:data_dir_path.rfind('/')]
+        yield tmp_path
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def app_dir_path(cls, temp_dir):
+        yield temp_dir
+
+    @pytest.fixture(scope='class')
+    @classmethod
+    def hostname(cls):
+        yield "docs.stoobly.com"
+
+    class TestReverseProxyRemoteHttpsRecordRequestLog():
+        """Record from a remote HTTPS host with a valid certificate."""
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def app_name(cls):
+            yield "docker-request-log-reverse-remote-https"
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            yield "external-service-remote-https"
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def target_workflow_name(cls):
+            yield WORKFLOW_RECORD_TYPE
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def create_scaffold_setup(cls, runner, app_dir_path, app_name, hostname, service_name):
+            ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
+            ScaffoldCliInvoker.cli_service_create(runner, app_dir_path, hostname, service_name, True)
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def setup_workflow_up(cls, create_scaffold_setup, runner, app_dir_path, target_workflow_name, hostname, service_name):
+            ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
+            try:
+                assert wait_for_port('localhost', 443), "Reverse proxy did not become ready on port 443"
+                success = wait_for_reverse_proxy_record_active(
+                    hostname, runner, target_workflow_name, app_dir_path, service_name,
+                    # --policy api skips HTML, so probe a plain text file
+                    send=lambda: https_get(hostname, '/robots.txt'),
+                )
+                if not success:
+                    _dump_docker_state()
+                assert success, "Reverse proxy did not enter record mode"
+                yield
+            finally:
+                ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
+
+        def test_record_success_logged(self, runner, app_dir_path, hostname, target_workflow_name):
+            """An https:// request reaches the remote host and is recorded."""
+            runner.invoke(scaffold, ['request', 'log', 'truncate', target_workflow_name, '--app-dir-path', app_dir_path])
+
+            res = https_get(hostname, '/sitemap.xml')
+            assert res.status == 200, f"Request did not reach the host: {res.status} {res.data}"
+            assert 'xml' in res.headers['Content-Type']
+
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', '/sitemap.xml')
+
+            assert entry is not None, "Expected 'Record success' log entry but none appeared"
+            assert entry['level'] == 'INFO'
+            assert entry['method'] == 'GET'
+            assert entry['url'].startswith(f'https://{hostname}')
 
 
 @pytest.mark.e2e
@@ -593,7 +766,7 @@ class TestDockerDevelopRequestLogE2e():
             ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
             proxy_container = f'{target_workflow_name}-{service_name}.proxy-1'
             try:
-                with _container_json_api(hostname, proxy_container):
+                with container_json_api(hostname, proxy_container):
                     yield
             finally:
                 # The container is gone by now, so down can remove the network
@@ -619,7 +792,7 @@ class TestDockerDevelopRequestLogE2e():
             )
             assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text}"
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Develop success' log entry but none appeared"
 
             assert entry['level'] == 'INFO'
@@ -635,7 +808,7 @@ class TestDockerDevelopRequestLogE2e():
                 headers={'Host': hostname},
             )
 
-            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success')
+            entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Develop success', '/another-path')
             assert entry is not None, "Expected log entries before truncate"
 
             truncate_result = runner.invoke(scaffold, [
