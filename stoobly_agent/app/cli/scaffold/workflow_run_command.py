@@ -237,7 +237,7 @@ class WorkflowRunCommand(WorkflowCommand):
 
       if collecting:
         # A wrapped list continues on indented lines until the next field.
-        is_field = re.match(r'^\s*[A-Za-z][A-Za-z0-9 _-]*:', line)
+        is_field = re.match(r'^\s*[A-Za-z][A-Za-z0-9 _-]*:(\s|$)', line)
         if re.match(r'^\s+\S', line) and not is_field:
           dns_servers.extend(line.replace(',', ' ').split())
           continue

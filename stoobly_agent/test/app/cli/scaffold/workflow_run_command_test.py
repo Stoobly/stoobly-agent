@@ -29,6 +29,13 @@ Global
        DNS Domain: ~.
 """
 
+RESOLVECTL_WRAPPED_IPV6_SERVERS = """\
+Global
+      DNS Servers: 2001:db8::1
+                   fd00::1
+                   10.0.0.2
+"""
+
 RESOLVECTL_NO_SERVERS = """\
 Global
        Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
@@ -90,6 +97,19 @@ class TestFindNameservers:
 
     assert nameservers == ['10.0.0.2', '10.0.0.3']
 
+  def test_with_systemd_resolved_parses_wrapped_ipv6_servers(self):
+    command = self._make_command()
+
+    with patch('stoobly_agent.app.cli.scaffold.workflow_run_command.subprocess.run') as run:
+      run.return_value = MagicMock(
+        returncode=0, stdout=RESOLVECTL_WRAPPED_IPV6_SERVERS
+      )
+      nameservers = command._WorkflowRunCommand__find_nameservers(
+        self._resolver(['127.0.0.53'])
+      )
+
+    assert nameservers == ['2001:db8::1', 'fd00::1', '10.0.0.2']
+
   def test_with_systemd_resolved_returns_empty_when_command_fails(self):
     command = self._make_command()
 
@@ -136,6 +156,22 @@ class TestWriteNameservers:
 
     assert nameservers_path.read_text() == '10.0.0.2\n10.0.0.3'
     assert command.nameservers == ['10.0.0.2', '10.0.0.3']
+
+  def test_writes_ipv4_after_wrapped_ipv6_servers(self, tmp_path):
+    nameservers_path = tmp_path / '.nameservers'
+    command = self._make_command(nameservers_path)
+
+    with patch('dns.resolver.Resolver') as resolver_cls, patch(
+      'stoobly_agent.app.cli.scaffold.workflow_run_command.subprocess.run'
+    ) as run:
+      resolver_cls.return_value.nameservers = ['127.0.0.53']
+      run.return_value = MagicMock(
+        returncode=0, stdout=RESOLVECTL_WRAPPED_IPV6_SERVERS
+      )
+      command.write_nameservers()
+
+    assert nameservers_path.read_text() == '10.0.0.2'
+    assert command.nameservers == ['10.0.0.2']
 
   def test_ignores_non_ipv4_values(self, tmp_path):
     nameservers_path = tmp_path / '.nameservers'
