@@ -222,7 +222,7 @@ jobs:
       # --local record test reaches the gateway through host.docker.internal, which that step blocks.
       - name: Test with pytest
         env:
-          PYTEST_ADDOPTS: -k "not Https"
+          PYTEST_ADDOPTS: -k "not Https and not HostDns"
         run: |
           python --version
           python -m pip install poetry && \
@@ -244,6 +244,22 @@ jobs:
       - name: Test HTTPS with pytest
         env:
           PYTEST_ADDOPTS: -k Https
+        run: make test/e2e/request-log-reverse-proxy-docker
+
+      # Give systemd-resolved two global servers and no global domain, so `resolvectl status` lists
+      # both on one line in its Global block. The test serves DNS on the first one (docker0).
+      - name: Point the host's DNS at a test server
+        run: |
+          echo "127.0.0.1 dns-api.test" | sudo tee -a /etc/hosts
+          sudo mkdir -p /etc/systemd/resolved.conf.d
+          printf '[Resolve]\nDNS=172.17.0.1 192.0.2.53\n' | sudo tee /etc/systemd/resolved.conf.d/e2e.conf
+          sudo systemctl restart systemd-resolved
+          resolvectl status
+
+      - name: Test host DNS detection with pytest
+        env:
+          PYTEST_ADDOPTS: -k HostDns
+          STOOBLY_E2E_DNS_ADDRESS: 172.17.0.1
         run: make test/e2e/request-log-reverse-proxy-docker
 
       - *cancel-on-failure

@@ -1,4 +1,5 @@
 import json
+import os
 import pytest
 import requests
 import socket
@@ -11,6 +12,7 @@ from click.testing import CliRunner
 from typing import Callable, Optional
 
 from stoobly_agent.test.test_helper import reset  # must be first: calls reset() at module level to initialise settings before other CLI modules import
+from stoobly_agent import VERSION
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.cli.scaffold.constants import (
     WORKFLOW_MOCK_TYPE,
@@ -19,6 +21,7 @@ from stoobly_agent.app.cli.scaffold.constants import (
 )
 from stoobly_agent.app.proxy.constants.custom_response_codes import NOT_FOUND
 from stoobly_agent.config.data_dir import DataDir
+from stoobly_agent.test import dns_server
 from stoobly_agent.test.api_server import DEFAULT_PATH, JsonApiServer
 from stoobly_agent.test.app.cli.scaffold.docker.cli_invoker import ScaffoldCliInvoker, _append_error_to_tmp_log, _dump_docker_state
 from stoobly_agent.test.app.cli.scaffold.docker.json_api_container import REMOTE_JSON_API_HOSTNAME, container_json_api
@@ -27,6 +30,11 @@ from stoobly_agent.test.app.cli.scaffold.log_test_helpers import count_log_entri
 # Host-local JSON API for docker reverse-proxy record E2E under scaffold --policy api.
 LOCAL_JSON_API_HOSTNAME = 'json-api.test'
 LOCAL_JSON_API_PORT = 18767
+
+# The host DNS tests need /etc/hosts to map this to 127.0.0.1, and systemd-resolved
+# to use the address in STOOBLY_E2E_DNS_ADDRESS as a DNS server (see tests.yaml).
+HOST_DNS_HOSTNAME = 'dns-api.test'
+HOST_DNS_API_PORT = 18768
 
 
 def find_log_entry(output: str, message: str, method: str = None, path: str = None) -> Optional[dict]:
@@ -823,3 +831,130 @@ class TestDockerDevelopRequestLogE2e():
             ])
             assert list_result.exit_code == 0
             assert not list_result.output.strip(), f"Log should be empty after truncate, got: {list_result.output}"
+
+
+@pytest.mark.e2e
+@pytest.mark.skipif(
+    not os.environ.get('STOOBLY_E2E_DNS_ADDRESS'), reason="needs the host's DNS server to be configured",
+)
+class TestDockerHostDnsRequestLogE2e():
+
+    @pytest.fixture(scope='module', autouse=True)
+    @classmethod
+    def settings(cls):
+        return reset('stoobly-agent-test-host-dns')
+
+    @pytest.fixture(scope='module')
+    @classmethod
+    def runner(cls):
+        yield CliRunner()
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def temp_dir(cls):
+        data_dir_path = DataDir.instance().path
+        tmp_path = data_dir_path[:data_dir_path.rfind('/')]
+        yield tmp_path
+
+    @pytest.fixture(scope='class', autouse=True)
+    @classmethod
+    def app_dir_path(cls, temp_dir):
+        yield temp_dir
+
+    class TestReverseProxyHostsFileOverride():
+        """/etc/hosts maps the hostname to 127.0.0.1, so only the host's DNS server has the upstream."""
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def app_name(cls):
+            yield "docker-request-log-reverse-host-dns"
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            yield "external-service-host-dns"
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def target_workflow_name(cls):
+            yield WORKFLOW_RECORD_TYPE
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def dns_address(cls):
+            yield os.environ['STOOBLY_E2E_DNS_ADDRESS']
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def upstream(cls):
+            with JsonApiServer(host='0.0.0.0', port=HOST_DNS_API_PORT) as server:
+                yield server
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def local_dns_server(cls, dns_address):
+            """Resolve the hostname to the upstream on the host."""
+            assert socket.gethostbyname(HOST_DNS_HOSTNAME) == '127.0.0.1', \
+                f"/etc/hosts must map {HOST_DNS_HOSTNAME} to 127.0.0.1"
+            image = f"stoobly/agent:{'.'.join(VERSION.split('.')[:2])}"
+            run = subprocess.run(
+                [
+                    'docker', 'run', '--detach', '--rm',
+                    '--publish', f'{dns_address}:53:53/udp',
+                    '--volume', f'{dns_server.__file__}:/tmp/dns_server.py:ro',
+                    '--entrypoint', 'python', image,
+                    '/tmp/dns_server.py', f'{HOST_DNS_HOSTNAME}={dns_address}',
+                ],
+                capture_output=True, text=True, timeout=120,
+            )
+            assert run.returncode == 0, f"DNS server did not start: {run.stderr}"
+            try:
+                yield
+            finally:
+                subprocess.run(['docker', 'rm', '--force', run.stdout.strip()], capture_output=True, timeout=60)
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def setup_workflow_up(cls, local_dns_server, runner, app_dir_path, app_name, target_workflow_name, service_name):
+            ScaffoldCliInvoker.cli_app_create(runner, app_dir_path, app_name)
+            # Traefik keeps host port 80, so the upstream on the host listens elsewhere
+            ScaffoldCliInvoker.cli_service_create(
+                runner, app_dir_path, HOST_DNS_HOSTNAME, service_name, False, upstream_port=HOST_DNS_API_PORT,
+            )
+            try:
+                ScaffoldCliInvoker.cli_workflow_up(runner, app_dir_path, target_workflow_name)
+                assert wait_for_port('localhost', 80), "Reverse proxy did not become ready on port 80"
+                yield
+            finally:
+                ScaffoldCliInvoker.cli_workflow_down(runner, app_dir_path, target_workflow_name)
+
+        def test_proxy_uses_host_dns_server(self, target_workflow_name, service_name, dns_address):
+            result = subprocess.run(
+                [
+                    'docker', 'inspect', '--format', '{{json .HostConfig.Dns}}',
+                    f'{target_workflow_name}-{service_name}.proxy-1',
+                ],
+                capture_output=True, check=True, text=True, timeout=30,
+            )
+            assert json.loads(result.stdout) == [dns_address]
+
+        def test_request_reaches_upstream(self, dns_address):
+            # Traefik answers 404 or 502 until the proxy behind it has started
+            deadline = time.time() + 60
+            res = error = None
+            while time.time() < deadline:
+                try:
+                    res = requests.get(
+                        f'http://localhost:80{DEFAULT_PATH}',
+                        headers={'Host': HOST_DNS_HOSTNAME},
+                        timeout=10.0,
+                    )
+                    if res.status_code == 200:
+                        break
+                except requests.RequestException as e:
+                    error = e
+                time.sleep(0.5)
+
+            assert res is not None, f"Request did not get through the reverse proxy: {error}"
+            assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text[:500]}"
+            assert res.json()['path'] == DEFAULT_PATH
