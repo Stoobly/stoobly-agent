@@ -246,8 +246,8 @@ jobs:
           PYTEST_ADDOPTS: -k Https
         run: make test/e2e/request-log-reverse-proxy-docker
 
-      # Give systemd-resolved two servers and no domain, so `resolvectl status` lists both on one
-      # line with no "DNS Domain" after it. The test serves DNS on the first one (docker0).
+      # Give systemd-resolved two global servers and no global domain, so `resolvectl status` lists
+      # both on one line in its Global block. The test serves DNS on the first one (docker0).
       - name: Point the host's DNS at a test server
         run: |
           echo "127.0.0.1 dns-api.test" | sudo tee -a /etc/hosts

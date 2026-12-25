@@ -941,15 +941,20 @@ class TestDockerHostDnsRequestLogE2e():
         def test_request_reaches_upstream(self, dns_address):
             # Traefik answers 404 or 502 until the proxy behind it has started
             deadline = time.time() + 60
-            while True:
-                res = requests.get(
-                    f'http://localhost:80{DEFAULT_PATH}',
-                    headers={'Host': HOST_DNS_HOSTNAME},
-                    timeout=10.0,
-                )
-                if res.status_code == 200 or time.time() > deadline:
-                    break
+            res = error = None
+            while time.time() < deadline:
+                try:
+                    res = requests.get(
+                        f'http://localhost:80{DEFAULT_PATH}',
+                        headers={'Host': HOST_DNS_HOSTNAME},
+                        timeout=10.0,
+                    )
+                    if res.status_code == 200:
+                        break
+                except requests.RequestException as e:
+                    error = e
                 time.sleep(0.5)
 
+            assert res is not None, f"Request did not get through the reverse proxy: {error}"
             assert res.status_code == 200, f"Request did not reach the upstream: {res.status_code} {res.text[:500]}"
             assert res.json()['path'] == DEFAULT_PATH
