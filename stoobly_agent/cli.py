@@ -291,7 +291,8 @@ def run(**kwargs):
         try:
           ui_thread.join()
         except KeyboardInterrupt:
-          pass # Ctrl-C is the expected way to stop, exit successfully
+          return
+        raise click.ClickException('UI server stopped unexpectedly')
 
 @main.command(
   help="Mock request"
