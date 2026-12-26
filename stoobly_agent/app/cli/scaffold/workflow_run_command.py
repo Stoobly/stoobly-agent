@@ -3,7 +3,7 @@ import pdb
 import subprocess
 import re
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from dotenv import dotenv_values
 
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
   import dns.resolver
 
 LOG_ID = 'WorkflowRunCommand'
+IPV4_PATTERN = re.compile(r'^((25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)$')
 
 class WorkflowRunCommand(WorkflowCommand):
   def __init__(self, app: App, **kwargs):
@@ -144,8 +145,7 @@ class WorkflowRunCommand(WorkflowCommand):
 
     with open(self.nameservers_path, 'w') as fp:
       nameservers = self.__find_nameservers(dns_resolver)
-      ipv4_pattern = re.compile(r'^((25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9][0-9]?)$')
-      nameservers = [ip for ip in nameservers if ipv4_pattern.match(ip)]
+      nameservers = [ip for ip in nameservers if IPV4_PATTERN.match(ip)]
       if nameservers:
         fp.write("\n".join(nameservers))
 
@@ -223,12 +223,63 @@ class WorkflowRunCommand(WorkflowCommand):
     if result.returncode != 0:
       return []
 
-    # Extract DNS servers from the first `DNS Servers:` block. resolvectl
-    # prints servers space separated on one line and the `DNS Domain` line is
-    # optional, so parse the block directly instead of relying on the next field.
+    # A VPN connection can be listed first with a DNS server that only resolves
+    # the VPN's own hostnames, so prefer the default route connection's servers.
+    interface = self.__default_route_interface()
+    if interface:
+      # A section ends at the next link, not at the next unindented line:
+      # resolvectl right-aligns keys, so `Current DNS Server:` has no indent.
+      section = re.search(
+        rf'^Link \d+ \({re.escape(interface)}\)[ \t]*$(.*?)(?=^Link \d+ \(|\Z)',
+        result.stdout,
+        re.MULTILINE | re.DOTALL,
+      )
+      if section:
+        dns_servers = self.__parse_dns_servers(section.group(1))
+        if any(IPV4_PATTERN.match(ip) for ip in dns_servers):
+          return dns_servers
+
+    return self.__parse_dns_servers(result.stdout)
+
+  def __default_route_interface(self) -> Optional[str]:
+    """Return the interface of the IPv4 default route with the lowest metric.
+
+    Returns:
+      The interface name, or None if it cannot be determined.
+    """
+    try:
+      result = subprocess.run(['ip', '-4', 'route', 'show', 'default'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except OSError:
+      return None
+
+    if result.returncode != 0:
+      return None
+
+    routes = []
+    for line in result.stdout.splitlines():
+      interface = re.search(r'^default\b.*?\sdev\s+(\S+)', line)
+      if interface:
+        metric = re.search(r'\smetric\s+(\d+)', line)
+        routes.append((int(metric.group(1)) if metric else 0, interface.group(1)))
+
+    return min(routes, key=lambda route: route[0])[1] if routes else None
+
+  def __parse_dns_servers(self, output: str) -> list:
+    """Extract DNS servers from the first `DNS Servers:` block.
+
+    resolvectl prints servers space separated on one line and the `DNS Domain`
+    line is optional, so parse the block directly instead of relying on the
+    next field.
+
+    Args:
+      output: `resolvectl status` output, or one link's section of it.
+
+    Returns:
+      The servers of the first block.
+    """
     dns_servers = []
     collecting = False
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
       match = re.match(r'^\s*DNS Servers:(.*)$', line)
       if match:
         dns_servers.extend(match.group(1).replace(',', ' ').split())
