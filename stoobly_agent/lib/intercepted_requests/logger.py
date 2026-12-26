@@ -84,6 +84,11 @@ class InterceptedRequestsLogger():
         """Return the print message for get_log_file_path. Must be implemented by subclasses."""
         raise NotImplementedError("Subclasses must implement _get_log_path_message")
 
+    @classmethod
+    def _get_log_path_details(cls, data_dir_path: str = None, workflow: str = None, namespace: str = None, workflow_namespace: 'WorkflowNamespace' = None) -> dict:
+        """Return the fields get_log_file_path prints as JSON or a table. Must be implemented by subclasses."""
+        raise NotImplementedError("Subclasses must implement _get_log_path_details")
+
     @staticmethod
     def _sanitize_path_component(value: str) -> str:
         """Remove path traversal sequences and invalid characters to prevent path traversal attacks."""
@@ -383,16 +388,36 @@ class InterceptedRequestsLogger():
             base._logger.error(f"Failed to configure logger file output: {e}")
 
     @classmethod
-    def get_log_file_path(cls, data_dir_path: str = None, workflow: str = None, namespace: str = None, workflow_namespace: 'WorkflowNamespace' = None) -> str:
-        """Get the log file path and print it."""
-        file_path = cls._get_file_path(data_dir_path=data_dir_path, workflow=workflow, namespace=namespace, workflow_namespace=workflow_namespace)
+    def get_log_file_path(cls, data_dir_path: str = None, workflow: str = None, namespace: str = None, workflow_namespace: 'WorkflowNamespace' = None, output_format: str = None) -> str:
+        """Get the log file path and print it.
 
-        print(cls._get_log_path_message(
-            data_dir_path=data_dir_path,
-            workflow=workflow,
-            namespace=namespace,
-            workflow_namespace=workflow_namespace,
-        ))
+        Args:
+            data_dir_path: Optional path to the data directory. If None, uses default or cached path.
+            workflow: Workflow name for scaffold-based logging.
+            namespace: Workflow namespace for scaffold-based logging.
+            workflow_namespace: WorkflowNamespace object for scaffold-based logging.
+            output_format: Output format ('json' or 'simple'). If None, prints a plain text message.
+
+        Returns:
+            The log file path, or None if the file does not exist.
+        """
+        path_args = {
+            'data_dir_path': data_dir_path,
+            'workflow': workflow,
+            'namespace': namespace,
+            'workflow_namespace': workflow_namespace,
+        }
+        file_path = cls._get_file_path(**path_args)
+
+        if output_format == JSON_FORMAT:
+            print(json.dumps(cls._get_log_path_details(**path_args), indent=2))
+        elif output_format == SIMPLE_FORMAT:
+            from tabulate import tabulate
+
+            details = cls._get_log_path_details(**path_args)
+            print(tabulate([list(details.values())], headers=list(details.keys()), tablefmt='plain', disable_numparse=True))
+        else:
+            print(cls._get_log_path_message(**path_args))
 
         if not os.path.exists(file_path):
             return

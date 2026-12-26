@@ -247,6 +247,13 @@ command:
         description: Path to Stoobly data directory.
         arguments:
         - name: context_dir_path
+      - name: format
+        description: Format output.
+        arguments:
+        - name: format
+          acceptedValues:
+          - json
+          - simple
   - name: replay
     description: Replay a request
     arguments:
