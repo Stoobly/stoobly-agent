@@ -41,6 +41,59 @@ Global
        Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
 """
 
+# systemd 249 and newer print all servers on one line, older releases one per line.
+RESOLVECTL_VPN_FIRST_ONE_LINE = """\
+Global
+       Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
+
+Link 2 (tun0)
+      DNS Servers: 10.8.0.1
+       DNS Domain: ~corp.example
+
+Link 3 (wlp2s0)
+    Current Scopes: DNS
+Current DNS Server: 192.168.1.1
+       DNS Servers: 192.168.1.1 192.168.1.2
+"""
+
+RESOLVECTL_VPN_FIRST_PER_LINE = """\
+Global
+       Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
+
+Link 2 (tun0)
+      DNS Servers: 10.8.0.1
+
+Link 3 (wlp2s0)
+      DNS Servers: 192.168.1.1
+                   192.168.1.2
+       DNS Domain: lan
+"""
+
+# `DNS=` in resolved.conf, with a DNS server from DHCP on the default route link.
+RESOLVECTL_GLOBAL_AND_DEFAULT_ROUTE_LINK = """\
+Global
+         Protocols: -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+  resolv.conf mode: stub
+       DNS Servers: 172.17.0.1 192.0.2.53
+
+Link 2 (enp39s0)
+    Current Scopes: DNS
+         Protocols: +DefaultRoute -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+       DNS Servers: 10.0.0.2
+        DNS Domain: ec2.internal
+     Default Route: yes
+
+Link 3 (docker0)
+    Current Scopes: none
+         Protocols: -DefaultRoute -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+     Default Route: no
+"""
+
+DEFAULT_ROUTES = """\
+default via 10.8.0.1 dev tun0 proto static metric 700
+default via 192.168.1.1 dev wlp2s0 proto dhcp src 192.168.1.20 metric 600
+"""
+
 
 class TestFindNameservers:
   def _make_command(self):
@@ -109,6 +162,57 @@ class TestFindNameservers:
       )
 
     assert nameservers == ['2001:db8::1', 'fd00::1', '10.0.0.2']
+
+  def _find_with_routes(self, resolvectl_output, routes):
+    command = self._make_command()
+
+    def run(args, **kwargs):
+      if args[0] == 'resolvectl':
+        return MagicMock(returncode=0, stdout=resolvectl_output)
+      if isinstance(routes, Exception):
+        raise routes
+      return MagicMock(returncode=0, stdout=routes)
+
+    with patch('stoobly_agent.app.cli.scaffold.workflow_run_command.subprocess.run', side_effect=run):
+      return command._WorkflowRunCommand__find_nameservers(
+        self._resolver(['127.0.0.53'])
+      )
+
+  @pytest.mark.parametrize(
+    'output', [RESOLVECTL_VPN_FIRST_ONE_LINE, RESOLVECTL_VPN_FIRST_PER_LINE]
+  )
+  def test_prefers_default_route_connection_over_vpn(self, output):
+    assert self._find_with_routes(output, DEFAULT_ROUTES) == ['192.168.1.1', '192.168.1.2']
+
+  def test_prefers_global_servers_over_default_route_connection(self):
+    nameservers = self._find_with_routes(
+      RESOLVECTL_GLOBAL_AND_DEFAULT_ROUTE_LINK, 'default via 10.0.0.1 dev enp39s0 proto dhcp metric 100\n'
+    )
+
+    assert nameservers == ['172.17.0.1', '192.0.2.53']
+
+  def test_prefers_default_route_connection_when_global_has_no_ipv4_server(self):
+    output = RESOLVECTL_VPN_FIRST_ONE_LINE.replace('Global\n', 'Global\n       DNS Servers: fd00::1\n')
+
+    assert self._find_with_routes(output, DEFAULT_ROUTES) == ['192.168.1.1', '192.168.1.2']
+
+  @pytest.mark.parametrize(
+    'routes',
+    [
+      '',
+      'default via 172.16.0.1 dev eth9\n',
+      # Prefix of a listed link's name
+      'default via 192.168.1.1 dev wlp2\n',
+      FileNotFoundError('ip'),
+    ],
+  )
+  def test_falls_back_to_first_block_without_default_route_link(self, routes):
+    assert self._find_with_routes(RESOLVECTL_VPN_FIRST_ONE_LINE, routes) == ['10.8.0.1']
+
+  def test_falls_back_when_default_route_connection_has_no_ipv4_server(self):
+    output = RESOLVECTL_VPN_FIRST_ONE_LINE.replace('192.168.1.1 192.168.1.2', 'fd00::1')
+
+    assert self._find_with_routes(output, DEFAULT_ROUTES) == ['10.8.0.1']
 
   def test_with_systemd_resolved_returns_empty_when_command_fails(self):
     command = self._make_command()
