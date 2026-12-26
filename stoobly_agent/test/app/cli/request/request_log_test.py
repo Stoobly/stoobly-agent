@@ -76,7 +76,30 @@ class TestRequestLogCliParams:
         with patch.object(SimpleInterceptedRequestsLogger, 'get_log_file_path') as mock_get:
             result = runner.invoke(request, ['log', 'describe'])
             assert result.exit_code == 0
-            mock_get.assert_called_once_with(data_dir_path=DataDir.instance().context_dir_path)
+            mock_get.assert_called_once_with(data_dir_path=DataDir.instance().context_dir_path, output_format=None)
+
+    def test_log_describe_default_output_is_plain_text(self, runner, tmp_path):
+        """request log describe keeps its plain text output without --format."""
+        result = runner.invoke(request, ['log', 'describe', '--context-dir-path', str(tmp_path)])
+        path = SimpleInterceptedRequestsLogger._get_file_path(data_dir_path=str(tmp_path))
+        assert result.exit_code == 0
+        assert result.output == f"Requests log path: {path}\n"
+
+    def test_log_describe_format_json(self, runner, tmp_path):
+        """request log describe --format json prints only the log path."""
+        result = runner.invoke(request, ['log', 'describe', '--context-dir-path', str(tmp_path), '--format', 'json'])
+        path = SimpleInterceptedRequestsLogger._get_file_path(data_dir_path=str(tmp_path))
+        assert result.exit_code == 0
+        assert json.loads(result.output) == {'path': path}
+
+    def test_log_describe_format_simple(self, runner, tmp_path):
+        """request log describe --format simple prints a table with a path column."""
+        result = runner.invoke(request, ['log', 'describe', '--context-dir-path', str(tmp_path), '--format', 'simple'])
+        path = SimpleInterceptedRequestsLogger._get_file_path(data_dir_path=str(tmp_path))
+        assert result.exit_code == 0
+        lines = result.output.splitlines()
+        assert lines[0].strip() == 'path'
+        assert lines[-1] == path
 
 
 class TestRequestLogTruncateContextDir:

@@ -839,6 +839,11 @@ command:
                   description: Path to application directory.
                   arguments:
                     - name: path
+                - name: format
+                  description: Format output.
+                  arguments:
+                    - name: format
+                      acceptedValues: [json, simple]
                 - name: namespace
                   description: Workflow namespace to get logs for.
                   arguments:
