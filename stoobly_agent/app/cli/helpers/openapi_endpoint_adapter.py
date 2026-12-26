@@ -257,15 +257,17 @@ class _SchemaParamWalker():
     scalar_types = ('string', 'number', 'integer', 'boolean')
 
     # A schema is traversable if it has nested schema objects (including additionalProperties)
+    # An object with additionalProperties: false is also traversable to preserve the closed constraint
+    # If additionalProperties is false without an explicit object type, we also treat it as an object
     traversable = (
-      schema.get('properties') or schema.get('items') or schema.get('allOf') or has_additional_schema
+      schema.get('properties') or schema.get('items') or schema.get('allOf') or has_additional_schema or (additional is False)
     )
 
     if explicit_type in scalar_types:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
     elif not traversable:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
-    elif 'properties' in schema.keys() or has_additional_schema:
+    elif 'properties' in schema.keys() or has_additional_schema or additional is False:
       self.__visit_object(name, schema, node_id, parent_id, query, override_required, children_parent_id)
     elif explicit_type == 'array' or ('items' in schema.keys() and 'allOf' not in schema.keys()):
       self.__visit_array(name, schema, node_id, parent_id, query, override_required)
