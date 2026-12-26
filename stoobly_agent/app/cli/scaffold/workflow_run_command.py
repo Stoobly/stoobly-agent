@@ -223,14 +223,20 @@ class WorkflowRunCommand(WorkflowCommand):
     if result.returncode != 0:
       return []
 
-    # A VPN connection can be listed first with a DNS server that only resolves
-    # the VPN's own hostnames, so prefer the default route connection's servers.
+    # Servers in the Global block are set for the whole host, so they come first.
+    # A link's servers may not be: a VPN connection can be listed first with a DNS
+    # server that only resolves the VPN's own hostnames, so prefer the default
+    # route connection's servers over other links.
+    headers = ['Global']
     interface = self.__default_route_interface()
     if interface:
+      headers.append(rf'Link \d+ \({re.escape(interface)}\)')
+
+    for header in headers:
       # A section ends at the next link, not at the next unindented line:
       # resolvectl right-aligns keys, so `Current DNS Server:` has no indent.
       section = re.search(
-        rf'^Link \d+ \({re.escape(interface)}\)[ \t]*$(.*?)(?=^Link \d+ \(|\Z)',
+        rf'^{header}[ \t]*$(.*?)(?=^Link \d+ \(|\Z)',
         result.stdout,
         re.MULTILINE | re.DOTALL,
       )
@@ -272,7 +278,7 @@ class WorkflowRunCommand(WorkflowCommand):
     next field.
 
     Args:
-      output: `resolvectl status` output, or one link's section of it.
+      output: `resolvectl status` output, or one section of it.
 
     Returns:
       The servers of the first block.

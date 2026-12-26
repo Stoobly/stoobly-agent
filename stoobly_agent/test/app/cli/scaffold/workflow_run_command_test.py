@@ -69,6 +69,26 @@ Link 3 (wlp2s0)
        DNS Domain: lan
 """
 
+# `DNS=` in resolved.conf, with a DNS server from DHCP on the default route link.
+RESOLVECTL_GLOBAL_AND_DEFAULT_ROUTE_LINK = """\
+Global
+         Protocols: -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+  resolv.conf mode: stub
+       DNS Servers: 172.17.0.1 192.0.2.53
+
+Link 2 (enp39s0)
+    Current Scopes: DNS
+         Protocols: +DefaultRoute -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+       DNS Servers: 10.0.0.2
+        DNS Domain: ec2.internal
+     Default Route: yes
+
+Link 3 (docker0)
+    Current Scopes: none
+         Protocols: -DefaultRoute -LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+     Default Route: no
+"""
+
 DEFAULT_ROUTES = """\
 default via 10.8.0.1 dev tun0 proto static metric 700
 default via 192.168.1.1 dev wlp2s0 proto dhcp src 192.168.1.20 metric 600
@@ -162,6 +182,18 @@ class TestFindNameservers:
     'output', [RESOLVECTL_VPN_FIRST_ONE_LINE, RESOLVECTL_VPN_FIRST_PER_LINE]
   )
   def test_prefers_default_route_connection_over_vpn(self, output):
+    assert self._find_with_routes(output, DEFAULT_ROUTES) == ['192.168.1.1', '192.168.1.2']
+
+  def test_prefers_global_servers_over_default_route_connection(self):
+    nameservers = self._find_with_routes(
+      RESOLVECTL_GLOBAL_AND_DEFAULT_ROUTE_LINK, 'default via 10.0.0.1 dev enp39s0 proto dhcp metric 100\n'
+    )
+
+    assert nameservers == ['172.17.0.1', '192.0.2.53']
+
+  def test_prefers_default_route_connection_when_global_has_no_ipv4_server(self):
+    output = RESOLVECTL_VPN_FIRST_ONE_LINE.replace('Global\n', 'Global\n       DNS Servers: fd00::1\n')
+
     assert self._find_with_routes(output, DEFAULT_ROUTES) == ['192.168.1.1', '192.168.1.2']
 
   @pytest.mark.parametrize(
