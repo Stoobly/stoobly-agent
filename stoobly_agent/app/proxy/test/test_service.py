@@ -68,9 +68,14 @@ def __test_request_contract(context: TestContext):
     request = context.flow.request
 
     headers = context.request_headers
-    normalized_headers = {k.lower(): v for k, v in headers.items()} # Headers are case insensitive
     header_names_facade = endpoint.header_names
- 
+
+    # Headers are case insensitive, so name the request's headers as the spec does
+    spec_names = {c['name'].lower(): c['name'] for c in header_names_facade.all}
+    normalized_headers = {
+        spec_names.get(k.lower(), k.lower()): v for k, v in headers.items()
+    }
+
     matches, log = contract_matches(context, header_names_facade, normalized_headers)
     if not matches:
         return matches, f"{log} in headers"
