@@ -89,7 +89,8 @@ class WorkflowRunCommand(WorkflowCommand):
 
     with open(path, 'r') as fp:
       nameservers = fp.read()
-      return [nameserver for nameserver in nameservers.split("\n") if nameserver]
+      # The file can also be written by the `nameservers` Makefile target
+      return [nameserver for nameserver in nameservers.split("\n") if nameserver and not nameserver.startswith('127.')]
 
   @property
   def nameservers_path(self):
@@ -145,7 +146,7 @@ class WorkflowRunCommand(WorkflowCommand):
 
     with open(self.nameservers_path, 'w') as fp:
       nameservers = self.__find_nameservers(dns_resolver)
-      nameservers = [ip for ip in nameservers if IPV4_PATTERN.match(ip)]
+      nameservers = [ip for ip in nameservers if self.__is_reachable_ipv4(ip)]
       if nameservers:
         fp.write("\n".join(nameservers))
 
@@ -242,10 +243,22 @@ class WorkflowRunCommand(WorkflowCommand):
       )
       if section:
         dns_servers = self.__parse_dns_servers(section.group(1))
-        if any(IPV4_PATTERN.match(ip) for ip in dns_servers):
+        if any(self.__is_reachable_ipv4(ip) for ip in dns_servers):
           return dns_servers
 
     return self.__parse_dns_servers(result.stdout)
+
+  def __is_reachable_ipv4(self, ip: str) -> bool:
+    """Check whether a container can be given this DNS server.
+
+    Args:
+      ip: DNS server address.
+
+    Returns:
+      True for an IPv4 address outside 127.0.0.0/8, which in a container is
+      the container itself.
+    """
+    return bool(IPV4_PATTERN.match(ip)) and not ip.startswith('127.')
 
   def __default_route_interface(self) -> Optional[str]:
     """Return the interface of the IPv4 default route with the lowest metric.
