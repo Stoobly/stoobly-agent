@@ -448,9 +448,13 @@ class OpenApiEndpointAdapter():
 
     return deduped
 
-  def __parameter_key(self, parameter):
+  def __parameter_key(self, parameter: Union[Dict, SchemaPath]) -> Tuple[str, str]:
+    """Compare header names case-insensitively without changing their spelling."""
     parameter = self.__deref(parameter)
-    return (parameter['name'], parameter['in'])
+    name, location = parameter['name'], parameter['in']
+    if location == 'header':
+      name = name.lower()
+    return (name, location)
 
   def __apply_parameters(self, endpoint: OpenApiEndpointShowResponse, parameters):
     query_parameters = []
