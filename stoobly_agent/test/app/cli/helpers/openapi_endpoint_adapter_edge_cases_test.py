@@ -1,4 +1,5 @@
 import datetime
+from pathlib import Path
 from typing import List, Optional
 
 import pytest
@@ -53,7 +54,9 @@ def _adapt(
   return OpenApiEndpointAdapter().adapt_from_file(spec_path)
 
 
-def _adapt_plain_dict(operation: dict, components: Optional[dict] = None) -> dict:
+def _adapt_plain_dict(
+  operation: dict, components: Optional[dict] = None, *, strict_refs: bool = False,
+) -> dict:
   spec = {
     'openapi': '3.0.0',
     'info': {'title': 'test', 'version': '1.0.0'},
@@ -63,7 +66,7 @@ def _adapt_plain_dict(operation: dict, components: Optional[dict] = None) -> dic
   if components:
     spec['components'] = components
 
-  return OpenApiEndpointAdapter().adapt(spec)[0]
+  return OpenApiEndpointAdapter(strict_refs=strict_refs).adapt(spec)[0]
 
 
 _COMPOSITE_HEADERS = {
@@ -160,6 +163,90 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (4, 'tagsElement', 'p.tags[*]', 3, False),
       (5, 'q', 'p.q', 1, False),
       (6, 'r', 'r', None, False),
+    ]
+
+  def test_all_of_requirements_apply_only_to_the_composed_object(
+    self, tmp_path: Path,
+  ) -> None:
+    """A later allOf part can require a property from an earlier part."""
+    schema = _object({
+      'owner': {
+        'allOf': [
+          _object({'child': _object({'id': _STRING}), 'id': _STRING}),
+          {'allOf': [{'$ref': '#/components/schemas/IdentityRequirements'}]},
+        ],
+      },
+      'pet': _object({'id': _STRING, 'tag': _STRING}),
+    })
+    schemas = {'IdentityRequirements': {'type': 'object', 'required': ['id', 'tag']}}
+
+    params = _adapt(tmp_path, _body(schema), schemas=schemas)[0]['body_param_names']
+
+    assert [(param['query'], param['is_required']) for param in params] == [
+      ('owner', False),
+      ('owner.child', False),
+      ('owner.child.id', False),
+      ('owner.id', True),
+      ('pet', False),
+      ('pet.id', False),
+      ('pet.tag', False),
+    ]
+
+  @pytest.mark.parametrize(
+    ('reference', 'strict_refs'),
+    [
+      ('#/components/schemas/Missing', False),
+      ('external.yaml#/components/schemas/Owner', True),
+    ],
+    ids=['missing-local', 'strict-external'],
+  )
+  def test_skipped_all_of_references_stay_unresolved(
+    self, reference: str, strict_refs: bool,
+  ) -> None:
+    """An object with properties takes precedence over its allOf branch."""
+    schema = {'allOf': [_object({'id': _STRING}, allOf=[{'$ref': reference}])]}
+
+    endpoint = _adapt_plain_dict(_body(schema), strict_refs=strict_refs)
+
+    assert [param['query'] for param in endpoint['body_param_names']] == ['id']
+
+  def test_external_all_of_reference_warns_once(
+    self, caplog: pytest.LogCaptureFixture,
+  ) -> None:
+    """A visited external reference emits one lenient-mode warning."""
+    reference = 'external.yaml#/components/schemas/Owner'
+    schema = {'allOf': [_object({'id': _STRING}), {'$ref': reference}]}
+
+    endpoint = _adapt_plain_dict(_body(schema))
+
+    assert [param['query'] for param in endpoint['body_param_names']] == ['id']
+    warnings = [
+      record.getMessage() for record in caplog.records
+      if record.name == OpenApiEndpointAdapter.__module__
+    ]
+    assert warnings == [
+      f'External reference "{reference}" cannot be resolved. Using placeholder object.'
+    ]
+
+  def test_all_of_reference_preserves_sibling_required_keyword(self) -> None:
+    """A plain OpenAPI 3.1 dict preserves required alongside a schema reference."""
+    schema = {'allOf': [
+      {'$ref': '#/components/schemas/Base', 'required': ['id']},
+      _object({'id': _STRING}),
+    ]}
+    spec = {
+      'openapi': '3.1.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets': {'post': {
+        **_body(schema), 'responses': {'200': {'description': 'ok'}},
+      }}},
+      'components': {'schemas': {'Base': _object({'name': _STRING})}},
+    }
+
+    params = OpenApiEndpointAdapter().adapt(spec)[0]['body_param_names']
+
+    assert [(param['query'], param['is_required']) for param in params] == [
+      ('name', False), ('id', True),
     ]
 
   def test_schema_with_items_but_no_array_type_is_walked_as_an_array(self, tmp_path):
@@ -493,7 +580,6 @@ class TestOpenApiEndpointAdapterSchemaWalking():
 
     assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('p', False)]
 
-  @pytest.mark.xfail(strict=True, reason='Required names are shared across the walk, so they leak into sibling objects')
   def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
     schema = _object({
       'owner': _object({'name': _STRING}, required=['id']),
