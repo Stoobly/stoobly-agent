@@ -291,7 +291,9 @@ def run(**kwargs):
         try:
           ui_thread.join()
         except KeyboardInterrupt:
-          pass # Ctrl-C is the expected way to stop, exit successfully
+          return
+        click.echo('Error logged during startup, exiting...', err=True)
+        sys.exit(1)
 
 @main.command(
   help="Mock request"

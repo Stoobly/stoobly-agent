@@ -1,3 +1,4 @@
+import errno
 import os
 import signal
 import socket
@@ -76,6 +77,24 @@ class TestRunExit:
         stop(process)
 
       assert 'address already in use' in (tmp_path / 'run.log').read_text()
+
+  def test_proxyless_exits_when_ui_fails_to_bind(self, tmp_path) -> None:
+    """A busy UI port must fail the command even when no proxy is running."""
+    with socket.socket() as holder:
+      holder.bind((HOST, 0))
+      holder.listen()
+
+      process = start_run(
+        tmp_path, '--proxyless', '--ui-port', str(holder.getsockname()[1]),
+      )
+      try:
+        assert process.wait(timeout=TIMEOUT) == 1
+      finally:
+        stop(process)
+
+      output = (tmp_path / 'run.log').read_text()
+      assert os.strerror(errno.EADDRINUSE) in output
+      assert 'Error logged during startup, exiting...' in output.splitlines()
 
   def test_proxyless_serves_ui_until_interrupted(self, tmp_path):
     ui_port = free_port()
