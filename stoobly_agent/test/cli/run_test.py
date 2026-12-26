@@ -92,7 +92,9 @@ class TestRunExit:
       finally:
         stop(process)
 
-      assert os.strerror(errno.EADDRINUSE) in (tmp_path / 'run.log').read_text()
+      output = (tmp_path / 'run.log').read_text()
+      assert os.strerror(errno.EADDRINUSE) in output
+      assert 'Error logged during startup, exiting...' in output.splitlines()
 
   def test_proxyless_serves_ui_until_interrupted(self, tmp_path):
     ui_port = free_port()

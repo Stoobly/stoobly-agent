@@ -292,7 +292,8 @@ def run(**kwargs):
           ui_thread.join()
         except KeyboardInterrupt:
           return
-        raise click.ClickException('UI server stopped unexpectedly')
+        click.echo('Error logged during startup, exiting...', err=True)
+        sys.exit(1)
 
 @main.command(
   help="Mock request"
