@@ -1,4 +1,5 @@
 import datetime
+from pathlib import Path
 from typing import List, Optional
 
 import pytest
@@ -609,6 +610,21 @@ class TestOpenApiEndpointAdapterPathLevelParameters():
       (2, 'q', 'q', None, True),
     ]
 
+  def test_operation_overrides_path_header_ignoring_case(self, tmp_path: Path) -> None:
+    """Keep the operation's spelling and required flag when loading a spec file."""
+    path_parameters = [
+      {'name': 'x-trace', 'in': 'header', 'required': True, 'schema': _STRING},
+    ]
+    operation = {'parameters': [
+      {'name': 'X-Trace', 'in': 'header', 'required': False, 'schema': _STRING},
+    ]}
+
+    endpoint = _adapt(tmp_path, operation, path_parameters=path_parameters)[0]
+
+    assert [(h['name'], h['is_required']) for h in endpoint['header_names']] == [
+      ('X-Trace', False),
+    ]
+
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterDuplicateParameters():
@@ -616,16 +632,19 @@ class TestOpenApiEndpointAdapterDuplicateParameters():
     endpoint = _adapt_plain_dict({'parameters': [
       {'name': 'q', 'in': 'query', 'required': True, 'schema': _STRING},
       {'name': 'q', 'in': 'query', 'schema': _STRING},
+      {'name': 'Q', 'in': 'query', 'schema': _STRING},
     ]})
 
     assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
       (1, 'q', 'q', None, True),
+      (2, 'Q', 'Q', None, False),
     ]
 
   def test_duplicate_header_parameter_is_listed_once_keeping_the_first(self):
     endpoint = _adapt_plain_dict({'parameters': [
       {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'first'},
       {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'second'},
+      {'name': 'x-trace', 'in': 'header', 'schema': _STRING, 'example': 'third'},
     ]})
 
     assert endpoint['header_names'] == [{
