@@ -93,8 +93,10 @@ class JSONFormatter(logging.Formatter):
         })
 
     # Set scenario key
-    intercept_settings = InterceptSettings(self.__settings, request=request)
-    scenario_key = intercept_settings.scenario_key
+    if hasattr(record, 'scenario_key'):
+      scenario_key = record.scenario_key
+    else:
+      scenario_key = InterceptSettings(self.__settings, request=request).scenario_key
     log_entry.update({
       "scenario_key": scenario_key
     })
