@@ -83,6 +83,33 @@ class TestSettingsLoadWhileFileIsBeingWritten:
         assert settings.proxy.intercept.active is True
         assert elapsed < 0.6
 
+    def test_load_gives_up_on_file_that_stays_empty(self, tmp_path):
+        settings, _ = create_settings(tmp_path)
+        settings.proxy.intercept.active = True
+        write_without_lock(settings, '')
+
+        # Loaded in a daemon thread so a missing time limit fails the test instead of hanging it
+        thread = threading.Thread(target=settings.load, daemon=True)
+        thread.start()
+        thread.join(5)
+
+        assert not thread.is_alive()
+        assert settings.proxy.intercept.active is True
+
+    def test_write_waits_for_lock(self, tmp_path):
+        settings, contents = create_settings(tmp_path)
+
+        with settings_file_lock(tmp_path):
+            thread = threading.Thread(target=settings.write, args=({'proxy': {}},), daemon=True)
+            thread.start()
+            thread.join(0.3)
+            assert thread.is_alive()
+            with open(settings.path, 'r') as fp:
+                assert fp.read() == contents
+
+        thread.join(5)
+        assert settings.read() == {'proxy': {}}
+
     def test_watch_ignores_partial_contents(self, tmp_path):
         settings, contents = create_settings(tmp_path)
         settings.watch()

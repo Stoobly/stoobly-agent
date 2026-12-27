@@ -478,6 +478,17 @@ class TestScenarioChange:
 
         assert self.read_entries(log_path)[-1]['scenario_key'] == 'project-scenario'
 
+    def test_entry_reuses_scenario_checked_for_delimiter(self, log_path, mock_mitmproxy_request):
+        # Each lookup returns another scenario, as if settings were reloaded in between
+        with patch('stoobly_agent.lib.intercepted_requests.logger.InterceptSettings') as mock_intercept:
+            type(mock_intercept.return_value).scenario_key = PropertyMock(
+                side_effect=[f'scenario-{i}' for i in range(10)]
+            )
+            InterceptedRequestsLogger.info('Request', request=mock_mitmproxy_request)
+
+        delimiter, entry = self.read_entries(log_path)
+        assert entry['scenario_key'] == delimiter['current_scenario_key'] == 'scenario-0'
+
     def test_scenario_change_waits_for_entry_being_logged(self, data_rules, log_path):
         data_rules.scenario_key = 'scenario-a'
         logger = InterceptedRequestsLogger._logger
