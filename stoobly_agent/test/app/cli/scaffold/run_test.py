@@ -277,7 +277,7 @@ class TestIterCommands:
         mock_command.service_config.port = 81
         mock_command.service_config.scheme = 'http'
         mock_command.service_config.upstream_hostname = 'host.docker.internal'
-        mock_command.service_config.upstream_port = 80
+        mock_command.service_config.upstream_port = 18767
         mock_command.service_config.upstream_scheme = 'http'
         mock_command.public_dir_path = '/nonexistent'
         mock_command.response_fixtures_path = '/nonexistent'
@@ -297,10 +297,9 @@ class TestIterCommands:
         iter_commands([mock_command, mock_command2], handle_before_entrypoint, None)
 
         proxy_upstreams = received_args[2]
-        # Destination port matches the public listen port, not upstream_port.
-        assert 'local.stoobly.com:80=http://host.docker.internal:80' in proxy_upstreams
-        assert 'local.stoobly.com:81=http://host.docker.internal:81' in proxy_upstreams
-        assert 'local.stoobly.com:81=http://host.docker.internal:80' not in proxy_upstreams
+        # Every public port goes to upstream_port, where the local app listens.
+        assert 'local.stoobly.com:80=http://host.docker.internal:18767' in proxy_upstreams
+        assert 'local.stoobly.com:81=http://host.docker.internal:18767' in proxy_upstreams
 
     @patch('os.path.exists')
     def test_iter_commands_containerized_path_normalization(self, mock_exists, mock_app, tmp_path):

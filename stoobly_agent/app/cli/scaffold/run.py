@@ -35,8 +35,8 @@ def iter_commands(
   lifecycle_hooks_paths = []
   openapi_specification_paths = []
   # Forward emits --proxy-regular-upstream only for --local, so public hosts
-  # reach host.docker.internal/localhost on the same listen port (e.g.
-  # local.stoobly.com:81 -> host.docker.internal:81). Non-local forward keeps
+  # reach host.docker.internal/localhost on the upstream port (e.g.
+  # local.stoobly.com:81 -> host.docker.internal:3000). Non-local forward keeps
   # the client request host (aliases share intercept bindings only).
   proxy_regular_upstreams = []
   public_directory_paths = []
@@ -57,10 +57,10 @@ def iter_commands(
           port != upstream_port or
           scheme != upstream_scheme
         ):
-          # Keep the public listen port; do not collapse :81 to upstream_port.
           proxy_regular_upstreams.append('--proxy-regular-upstream')
           proxy_regular_upstreams.append(
-            f"{hostname}:{port}={upstream_scheme}://{upstream_hostname}:{port}"
+            f"{hostname}:{port}="
+            f"{upstream_scheme}://{upstream_hostname}:{upstream_port}"
           )
 
     if origins:

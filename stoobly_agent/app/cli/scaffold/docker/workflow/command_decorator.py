@@ -22,10 +22,9 @@ class CommandDecorator():
     config = self.workflow_builder.config
 
     if config.upstream_hostname == 'host.docker.internal':
-      # --local: keep the public listen port (not SERVICE_UPSTREAM_PORT).
       return (
         f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
-        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
       )
 
     if config.hostname != config.upstream_hostname or config.scheme != config.upstream_scheme or config.port != config.upstream_port:
@@ -41,17 +40,17 @@ class CommandDecorator():
     Alias containers always use reverse/upstream rather than inheriting primary
     ``regular``. Non-local aliases reverse to the **alias** origin itself (not
     the service upstream). For ``--local``, outbound is
-    ``host.docker.internal`` on the alias listen port.
+    ``host.docker.internal`` on the upstream port.
     """
     config = self.workflow_builder.config
-    dest_port = SERVICE_PORT if port_inherited else str(port)
 
     if config.upstream_hostname == 'host.docker.internal':
       return (
         f"upstream:{SERVICE_UPSTREAM_SCHEME}://"
-        f"{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
       )
 
+    dest_port = SERVICE_PORT if port_inherited else str(port)
     scheme = config.scheme or config.upstream_scheme or 'http'
     host = self._bracket_ipv6_hostname(hostname)
     return f"reverse:{scheme}://{host}:{dest_port}"
@@ -73,15 +72,12 @@ class CommandDecorator():
     hostname: str,
     port,
     left_side: str = None,
-    destination_port=None,
   ) -> list:
     """Return ``--proxy-regular-upstream`` args when public host differs from upstream.
 
-    Destination host/scheme use ``${SERVICE_UPSTREAM_*}`` so ``workflow up``
+    Destination host/port/scheme use ``${SERVICE_UPSTREAM_*}`` so ``workflow up``
     .env refresh (including ``host.docker.internal`` for ``--local``) applies
-    without rebuilding compose. ``destination_port`` defaults to
-    ``SERVICE_UPSTREAM_PORT`` for non-local; ``--local`` passes the listen port
-    so that port is maintained. ``left_side`` overrides the ``host:port`` match
+    without rebuilding compose. ``left_side`` overrides the ``host:port`` match
     key when the primary should track ``${SERVICE_HOSTNAME}:${SERVICE_PORT}``.
     """
     config = self.workflow_builder.config
@@ -107,14 +103,12 @@ class CommandDecorator():
       return []
 
     match_key = left_side or f"{hostname}:{public_port}"
-    dest_port = (
-      SERVICE_UPSTREAM_PORT if destination_port is None else destination_port
-    )
     return [
       '--proxy-regular-upstream',
       (
         f"{match_key}="
-        f"{SERVICE_UPSTREAM_SCHEME}://{SERVICE_UPSTREAM_HOSTNAME}:{dest_port}"
+        f"{SERVICE_UPSTREAM_SCHEME}://"
+        f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
       ),
     ]
 
@@ -130,17 +124,11 @@ class CommandDecorator():
     proxy_service = services.get(primary) or {}
     primary_command = list(command)
     config = self.workflow_builder.config
-    destination_port = (
-      SERVICE_PORT
-      if config.upstream_hostname == 'host.docker.internal'
-      else None
-    )
     primary_command.extend(
       self.proxy_regular_upstream_args(
         config.hostname,
         config.port,
         left_side=f"{SERVICE_HOSTNAME}:{SERVICE_PORT}",
-        destination_port=destination_port,
       )
     )
     services[primary] = {
@@ -241,7 +229,7 @@ class CommandDecorator():
         continue
       result.append(arg)
       i += 1
-    # --local only: remap public alias host to host.docker.internal:listen_port.
+    # --local only: remap public alias host to host.docker.internal:upstream_port.
     # Non-local aliases already reverse to the alias origin via proxy-mode.
     config = self.workflow_builder.config
     if config.upstream_hostname == 'host.docker.internal':
@@ -249,7 +237,6 @@ class CommandDecorator():
         hostname,
         port,
         left_side=f"{hostname}:{proxy_port}",
-        destination_port=proxy_port,
       ))
     return result
 

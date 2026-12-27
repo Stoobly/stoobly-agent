@@ -222,12 +222,11 @@ class TestReverseProxyDecorator:
     )
 
   def test_local_alias_gets_proxy_regular_upstream_mapping(self):
-    """--local reverse proxies remap host:port and keep the public listen port."""
+    """--local reverse proxies remap host:port to the upstream port."""
     alias_name = 'web.stoobly_com.proxy'
-    # Destination uses SERVICE_PORT (listen), not SERVICE_UPSTREAM_PORT.
     local_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_PORT}"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
     )
     services = _decorate(
       {
@@ -259,12 +258,12 @@ class TestReverseProxyDecorator:
     assert '--proxy-regular-upstream' in alias_cmd
     assert f"stoobly.com:{SERVICE_PORT}={local_spec}" in alias_cmd
 
-  def test_local_explicit_alias_port_is_maintained(self):
-    """Explicit --extra-host host:port keeps that port in mode and remap SPEC."""
+  def test_local_explicit_alias_port_goes_to_upstream_port(self):
+    """Explicit --extra-host host:port listens there and forwards to the upstream port."""
     alias_name = 'web.stoobly_com_8443.proxy'
     alias_spec = (
       f"{SERVICE_UPSTREAM_SCHEME}://"
-      f"{SERVICE_UPSTREAM_HOSTNAME}:8443"
+      f"{SERVICE_UPSTREAM_HOSTNAME}:{SERVICE_UPSTREAM_PORT}"
     )
     services = _decorate(
       {
