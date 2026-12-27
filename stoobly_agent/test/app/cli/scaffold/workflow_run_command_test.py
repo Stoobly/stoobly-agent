@@ -237,6 +237,68 @@ class TestFindNameservers:
     assert nameservers == []
 
 
+class TestLoopbackNameservers:
+  def _make_command(self, nameservers_path):
+    command = WorkflowRunCommand.__new__(WorkflowRunCommand)
+    namespace = MagicMock()
+    namespace.nameservers_path = str(nameservers_path)
+    command._WorkflowRunCommand__workflow_namespace = namespace
+    return command
+
+  def _write(self, command, resolver_nameservers, resolvectl_output=''):
+    def run(args, **kwargs):
+      if args[0] == 'resolvectl':
+        return MagicMock(returncode=0, stdout=resolvectl_output)
+      return MagicMock(returncode=0, stdout='default via 10.0.0.1 dev eth0\n')
+
+    with patch('dns.resolver.Resolver') as resolver_cls, patch(
+      'stoobly_agent.app.cli.scaffold.workflow_run_command.subprocess.run',
+      side_effect=run,
+    ):
+      resolver_cls.return_value.nameservers = resolver_nameservers
+      command.write_nameservers()
+
+  def test_skips_loopback_without_systemd_resolved(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, ['127.0.0.2', '10.0.0.2', '127.0.1.1'])
+
+    assert command.nameservers == ['10.0.0.2']
+
+  def test_writes_nothing_when_only_loopback(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, ['127.0.0.1'])
+
+    assert command.nameservers == []
+
+  def test_loopback_global_server_does_not_hide_link_server(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, ['127.0.0.53'], (
+      'Global\n'
+      '       DNS Servers: 127.0.0.1\n'
+      '\n'
+      'Link 2 (eth0)\n'
+      '       DNS Servers: 10.0.0.2\n'
+    ))
+
+    assert command.nameservers == ['10.0.0.2']
+
+  def test_ignores_loopback_in_file_written_by_makefile(self, tmp_path):
+    nameservers_path = tmp_path / '.nameservers'
+    nameservers_path.write_text('127.0.0.1\n')
+
+    assert self._make_command(nameservers_path).nameservers == []
+
+  def test_keeps_addresses_that_only_contain_127(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, ['10.127.0.1', '192.168.127.1'])
+
+    assert command.nameservers == ['10.127.0.1', '192.168.127.1']
+
+
 class TestWriteNameservers:
   def _make_command(self, nameservers_path):
     command = WorkflowRunCommand.__new__(WorkflowRunCommand)
