@@ -1,3 +1,4 @@
+import json
 import os
 import pytest
 
@@ -75,6 +76,22 @@ class TestScaffoldRequestLogCli:
         assert not os.path.exists(tmp_workflow_dir), (
             f"`log describe` created unexpected directory: {tmp_workflow_dir}"
         )
+
+    @pytest.mark.parametrize('namespace', [None, 'custom'])
+    def test_describe_format_json(self, scaffold_app, namespace):
+        """`log describe --format json` prints the workflow, its namespace and the log path."""
+        args = ['log', 'describe', 'mock', '--app-dir-path', scaffold_app, '--format', 'json']
+        result = CliRunner().invoke(request, args + (['--namespace', namespace] if namespace else []))
+
+        assert result.exit_code == 0, result.output
+        expected_namespace = namespace or 'mock'
+        assert json.loads(result.output) == {
+            'workflow': 'mock',
+            'namespace': expected_namespace,
+            'path': os.path.join(
+                scaffold_app, DATA_DIR_NAME, 'tmp', expected_namespace, 'logs', 'mock.requests.json'
+            ),
+        }
 
     def test_workflow_tail_nonexistent_workflow_does_not_create_tmp_folder(self, scaffold_app):
         """Running `workflow tail` for a workflow that was never started must not create the tmp dir."""
