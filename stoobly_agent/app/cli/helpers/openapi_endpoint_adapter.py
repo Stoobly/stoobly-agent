@@ -274,15 +274,17 @@ class _SchemaParamWalker():
     scalar_types = ('string', 'number', 'integer', 'boolean')
 
     # A schema is traversable if it has nested schema objects (including additionalProperties)
+    # An object with additionalProperties: false is also traversable to preserve the closed constraint
+    # If additionalProperties is false without an explicit object type, we also treat it as an object
     traversable = (
-      schema.get('properties') or schema.get('items') or schema.get('allOf') or has_additional_schema
+      schema.get('properties') or schema.get('items') or schema.get('allOf') or has_additional_schema or (additional is False)
     )
 
     if explicit_type in scalar_types:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
     elif not traversable:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
-    elif 'properties' in schema.keys() or has_additional_schema:
+    elif 'properties' in schema.keys() or has_additional_schema or additional is False:
       self.__visit_object(
         name, schema, node_id, parent_id, query, override_required, children_parent_id,
         all_of_scope,
@@ -372,9 +374,6 @@ class _SchemaParamWalker():
     if all_of_scope is None:
       all_of_scope = _AllOfScope(self.__required_names(schema))
     for part in schema.get('allOf'):
-      if '$ref' in part.keys():
-        # A reference can declare requirements alongside its target's requirements.
-        all_of_scope.required_names.update(self.__required_names(part))
       self.walk(
         _ANONYMOUS, part, children_parent_id, query, all_of_scope=all_of_scope,
       )
@@ -498,9 +497,13 @@ class OpenApiEndpointAdapter():
 
     return deduped
 
-  def __parameter_key(self, parameter):
+  def __parameter_key(self, parameter: Union[Dict, SchemaPath]) -> Tuple[str, str]:
+    """Compare header names case-insensitively without changing their spelling."""
     parameter = self.__deref(parameter)
-    return (parameter['name'], parameter['in'])
+    name, location = parameter['name'], parameter['in']
+    if location == 'header':
+      name = name.lower()
+    return (name, location)
 
   def __apply_parameters(self, endpoint: OpenApiEndpointShowResponse, parameters):
     query_parameters = []

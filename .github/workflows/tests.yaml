@@ -5,10 +5,12 @@ on:
       - 'master'
       - 'main'
       - 'release-*'
-    paths-ignore:
-      - '**/*.md'
-      - '.github/**/*.yaml'
-      - '.github/**/*.yml'
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!.github/**/*.yaml'
+      - '!.github/**/*.yml'
+      - '.github/workflows/tests.yaml'
   # No paths filters on pull_request: the required "Tests passed" check must report on every PR.
   # Docs-only changes are skipped by the `changes` job instead.
   pull_request:
@@ -217,6 +219,12 @@ jobs:
           done
 
           docker image inspect "$IMAGE_TAG" >/dev/null 2>&1 || { echo "Image not available after waiting"; exit 1; }
+
+      # Runners differ in their DNS servers (#1065)
+      - name: Print the runner's DNS settings
+        run: |
+          cat /etc/resolv.conf
+          resolvectl status || true
 
       # The HTTPS tests run separately: they publish 443, which needs the step below, while the
       # --local record test reaches the gateway through host.docker.internal, which that step blocks.

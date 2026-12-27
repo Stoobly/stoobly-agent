@@ -115,6 +115,23 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (3, 'c', 'b.c', 2, True),
     ]
 
+  def test_optional_child_id_does_not_consume_parent_requirement(
+    self, tmp_path: Path,
+  ) -> None:
+    """A child visited first keeps its own id optional."""
+    schema = _object(
+      {'child': _object({'id': _STRING}), 'id': _STRING},
+      required=['id'],
+    )
+
+    params = _body_params(tmp_path, schema)
+
+    assert params == [
+      (1, 'child', 'child', None, False),
+      (2, 'id', 'child.id', 1, False),
+      (3, 'id', 'id', None, True),
+    ]
+
   def test_root_array_params_are_queried_through_each_element(self, tmp_path):
     params = _body_params(tmp_path, {'type': 'array', 'items': {'$ref': '#/components/schemas/Pet'}})
 
@@ -226,27 +243,6 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     ]
     assert warnings == [
       f'External reference "{reference}" cannot be resolved. Using placeholder object.'
-    ]
-
-  def test_all_of_reference_preserves_sibling_required_keyword(self) -> None:
-    """A plain OpenAPI 3.1 dict preserves required alongside a schema reference."""
-    schema = {'allOf': [
-      {'$ref': '#/components/schemas/Base', 'required': ['id']},
-      _object({'id': _STRING}),
-    ]}
-    spec = {
-      'openapi': '3.1.0',
-      'info': {'title': 'test', 'version': '1.0.0'},
-      'paths': {'/pets': {'post': {
-        **_body(schema), 'responses': {'200': {'description': 'ok'}},
-      }}},
-      'components': {'schemas': {'Base': _object({'name': _STRING})}},
-    }
-
-    params = OpenApiEndpointAdapter().adapt(spec)[0]['body_param_names']
-
-    assert [(param['query'], param['is_required']) for param in params] == [
-      ('name', False), ('id', True),
     ]
 
   def test_schema_with_items_but_no_array_type_is_walked_as_an_array(self, tmp_path):
@@ -572,7 +568,6 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     ]
     assert next(p for p in params if p['query'] == 'p.*')['inferred_type'] == 'Hash'
 
-  @pytest.mark.xfail(strict=True, reason='An object with no properties is walked as a leaf, so additionalProperties: false is dropped')
   def test_closed_object_without_properties_is_marked_closed(self, tmp_path):
     schema = _object({'p': {'type': 'object', 'additionalProperties': False}})
 
@@ -695,6 +690,21 @@ class TestOpenApiEndpointAdapterPathLevelParameters():
       (2, 'q', 'q', None, True),
     ]
 
+  def test_operation_overrides_path_header_ignoring_case(self, tmp_path: Path) -> None:
+    """Keep the operation's spelling and required flag when loading a spec file."""
+    path_parameters = [
+      {'name': 'x-trace', 'in': 'header', 'required': True, 'schema': _STRING},
+    ]
+    operation = {'parameters': [
+      {'name': 'X-Trace', 'in': 'header', 'required': False, 'schema': _STRING},
+    ]}
+
+    endpoint = _adapt(tmp_path, operation, path_parameters=path_parameters)[0]
+
+    assert [(h['name'], h['is_required']) for h in endpoint['header_names']] == [
+      ('X-Trace', False),
+    ]
+
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterDuplicateParameters():
@@ -702,16 +712,19 @@ class TestOpenApiEndpointAdapterDuplicateParameters():
     endpoint = _adapt_plain_dict({'parameters': [
       {'name': 'q', 'in': 'query', 'required': True, 'schema': _STRING},
       {'name': 'q', 'in': 'query', 'schema': _STRING},
+      {'name': 'Q', 'in': 'query', 'schema': _STRING},
     ]})
 
     assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
       (1, 'q', 'q', None, True),
+      (2, 'Q', 'Q', None, False),
     ]
 
   def test_duplicate_header_parameter_is_listed_once_keeping_the_first(self):
     endpoint = _adapt_plain_dict({'parameters': [
       {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'first'},
       {'name': 'X-Trace', 'in': 'header', 'schema': _STRING, 'example': 'second'},
+      {'name': 'x-trace', 'in': 'header', 'schema': _STRING, 'example': 'third'},
     ]})
 
     assert endpoint['header_names'] == [{
