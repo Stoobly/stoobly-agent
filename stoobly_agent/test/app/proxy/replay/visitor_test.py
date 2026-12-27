@@ -4,6 +4,11 @@ import pdb
 from stoobly_agent.lib.utils import jmespath
 
 class TestReplace():
+    def test_replace_nested_dashed_key(self) -> None:
+        data = {'headers': {'x-request-id': 'abc'}}
+        jmespath.search('headers.x-request-id', data, {'replacements': ['*']})
+        assert data == {'headers': {'x-request-id': '*'}}
+
     def test_a(self):
         a = {'foo': 1}
         jmespath.search('foo', a, { 'replacements': ['*'] })
@@ -83,6 +88,26 @@ class TestReplace():
         return json.dumps(a) == json.dumps(b)
 
 class TestSearch():
+    def test_dashed_key_in_nested_path(self) -> None:
+        data = {'headers': {'x-request-id': 'abc'}, 'headers.x-request-id': 'literal'}
+        assert jmespath.search('x-request-id', data['headers']) == 'abc'
+        assert jmespath.search('headers.x-request-id', data) == 'abc'
+        assert jmespath.search('headers.missing-key', data) is None
+        assert jmespath.search('"headers.x-request-id"', data) == 'literal'
+
+    def test_dashed_keys_in_compiled_projection(self) -> None:
+        data = {'api-calls': [{'x-id': 1}, {'x-id': 2}]}
+        query = jmespath.compile('api-calls[*].x-id')
+        assert query.search(data) == [1, 2]
+
+    def test_dashed_key_with_numeric_suffix_and_negative_index(self) -> None:
+        data = {'items': [{'part-2': 'a'}, {'part-2': 'b'}]}
+        assert jmespath.search('items[-1].part-2', data) == 'b'
+
+    def test_preserves_quoted_keys_and_filter_literals(self) -> None:
+        data = [{'item-type': 'a-b', 'x-id': 1}, {'item-type': 'c', 'x-id': 2}]
+        assert jmespath.search("""[?"item-type" == 'a-b'].x-id""", data) == [1]
+
     def test_a(self):
         a = [{'foo': [1, [2], [3]]}, {'foo': [1, [2], [3]]}]
         res = jmespath.search('[*].foo[*][*]', a)
