@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import tempfile
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from unittest.mock import MagicMock, PropertyMock, patch
@@ -207,6 +209,30 @@ class TestLogMethods:
                     assert entry['status_code'] == 200
                     return
             pytest.fail("Response log entry not found")
+
+    @pytest.mark.parametrize('level', ['debug', 'info', 'warning', 'error'])
+    def test_logs_at_the_level_of_the_method(self, level):
+        InterceptedRequestsLogger.set_log_level(DEBUG)
+
+        getattr(InterceptedRequestsLogger, level)('Level test')
+
+        InterceptedRequestsLogger.flush()
+        with open(self.log_path, 'r') as f:
+            entries = [json.loads(line) for line in f]
+        assert [e['level'] for e in entries if e.get('message') == 'Level test'] == [level.upper()]
+
+    @pytest.mark.parametrize('error, expected_level', [(True, 'ERROR'), (False, 'INFO')])
+    def test_test_report_level_and_fields(self, error, expected_level):
+        row_id = InterceptedRequestsLogger.append_test_report(
+            'Report test', error=error, passed=not error, expected_status_code=None
+        )
+
+        InterceptedRequestsLogger.flush()
+        with open(self.log_path, 'r') as f:
+            entry = next(e for e in map(json.loads, f) if e.get('row_id') == row_id)
+        assert entry['level'] == expected_level
+        assert entry['passed'] is not error
+        assert 'expected_status_code' not in entry
 
     def test_respects_log_level(self):
         """Log level filtering works."""
@@ -451,6 +477,32 @@ class TestScenarioChange:
         InterceptedRequestsLogger.info('With project key', request=mock_mitmproxy_request)
 
         assert self.read_entries(log_path)[-1]['scenario_key'] == 'project-scenario'
+
+    def test_scenario_change_waits_for_entry_being_logged(self, data_rules, log_path):
+        data_rules.scenario_key = 'scenario-a'
+        logger = InterceptedRequestsLogger._logger
+        original_log = logger.log
+        entered, resume = threading.Event(), threading.Event()
+
+        def log(level, message, *args, **kwargs):
+            if message == 'Before change':
+                entered.set()
+                resume.wait(5)
+            original_log(level, message, *args, **kwargs)
+
+        with patch.object(logger, 'log', side_effect=log), ThreadPoolExecutor(max_workers=2) as pool:
+            before = pool.submit(InterceptedRequestsLogger.info, 'Before change')
+            assert entered.wait(5)
+            data_rules.scenario_key = 'scenario-b'
+            after = pool.submit(InterceptedRequestsLogger.info, 'After change')
+            # Give the second entry time to overtake the first if the lock doesn't cover the write
+            time.sleep(0.2)
+            resume.set()
+            before.result(5)
+            after.result(5)
+
+        rows = [e.get('message') or e['current_scenario_key'] for e in self.read_entries(log_path)]
+        assert rows == ['scenario-a', 'Before change', 'scenario-b', 'After change']
 
     def test_concurrent_entries_match_the_preceding_delimiter(self, data_rules, log_path):
         def log(i: int) -> None:
