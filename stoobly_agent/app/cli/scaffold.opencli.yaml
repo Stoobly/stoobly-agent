@@ -588,6 +588,10 @@ command:
               description: Select which services to log. Defaults to all.
               arguments:
                 - name: service
+            - name: tail
+              description: Number of lines to show from the end of each log. Defaults to the full log, or the last 10 lines with --follow on the local runtime.
+              arguments:
+                - name: lines
 
         - name: mkcert
           description: Generate SSL certs for workflow service(s)

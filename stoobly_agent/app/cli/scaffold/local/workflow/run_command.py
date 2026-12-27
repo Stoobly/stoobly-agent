@@ -242,6 +242,7 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
   def logs(self, **options: WorkflowLogsOptions):
     """Show logs for the local workflow process."""
     follow = options.get('follow', False)
+    tail = options.get('tail')
 
     if not self.dry_run:
       self.__find_and_verify_workflow_pid()
@@ -249,16 +250,13 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     # Build log command
     log_file = f"{self.log_file_path}"
     if self.script:
-      self.__dry_run_logs(log_file, self.script, follow)
+      self.__dry_run_logs(log_file, self.script, follow, tail)
 
     if self.dry_run:
-      self.__dry_run_logs(log_file, sys.stdout, follow)
+      self.__dry_run_logs(log_file, sys.stdout, follow, tail)
     else:
       try:
-        if follow:
-          subprocess.run(['tail', '-f', log_file])
-        else:
-          subprocess.run(['cat', log_file])
+        subprocess.run(self.__build_log_command(log_file, follow, tail))
       except subprocess.CalledProcessError as e:
         Logger.instance(LOG_ID).error(f"Failed to show logs for {self.workflow_name}: {e}")
 
@@ -280,12 +278,35 @@ class LocalWorkflowRunCommand(WorkflowRunCommand):
     print(f"kill -0 {pid} 2>/dev/null && kill {pid} || true", file=output_file)
     print(f"rm -f {shlex.quote(self.pid_file_path)}", file=output_file)
 
-  def __dry_run_logs(self, log_file: str, output_file: str, follow: bool):
-    print(f"# Show logs for {self.workflow_name}", file=output_file)
+  def __build_log_command(
+    self, log_file: str, follow: bool, tail: Optional[int]
+  ) -> List[str]:
+    """Build the command that shows the workflow log file.
+
+    Args:
+      log_file: Path to the workflow log file.
+      follow: Whether to keep streaming new lines.
+      tail: Number of lines to show from the end of the log, None for no limit.
+
+    Returns:
+      The command as a list of arguments.
+    """
+    if not follow and tail is None:
+      return ['cat', log_file]
+
+    command = ['tail']
+    if tail is not None:
+      command.extend(['-n', str(tail)])
     if follow:
-      print(f"tail -f {log_file}", file=output_file)
-    else:
-      print(f"cat {log_file}", file=output_file)
+      command.append('-f')
+    command.append(log_file)
+    return command
+
+  def __dry_run_logs(
+    self, log_file: str, output_file: str, follow: bool, tail: Optional[int]
+  ):
+    print(f"# Show logs for {self.workflow_name}", file=output_file)
+    print(' '.join(self.__build_log_command(log_file, follow, tail)), file=output_file)
 
   def __find_and_verify_workflow_pid(self):
     # Find and verify the workflow PID
