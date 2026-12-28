@@ -284,7 +284,7 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       SchemaPath.from_dict({'additionalProperties': True})
     ) is True
 
-  def test_recursive_ref_at_anonymous_root_stops_without_wildcard(self, tmp_path):
+  def test_recursive_ref_at_anonymous_root_stops_without_wildcard(self):
     schemas = {
       'Node': {
         'allOf': [
@@ -294,10 +294,11 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       }
     }
 
-    endpoints = _adapt(
-      tmp_path, _body({'$ref': '#/components/schemas/Node'}), schemas=schemas,
+    endpoint = _adapt_plain_dict(
+      _body({'$ref': '#/components/schemas/Node'}),
+      components={'schemas': schemas},
     )
-    params = _summarize(endpoints[0]['body_param_names'], 'body_param_name_id')
+    params = _summarize(endpoint['body_param_names'], 'body_param_name_id')
 
     assert params == [(1, 'id', 'id', None, False)]
 
