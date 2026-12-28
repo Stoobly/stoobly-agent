@@ -262,7 +262,7 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       '/pets': {
         'get': {
           'parameters': [{'$ref': '#/paths/~1pets/get/parameters/99'}],
-          'responses': {'200': _OK},
+          'responses': _OK,
         }
       }
     })
@@ -278,7 +278,7 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       '/pets': {
         'get': {
           'parameters': [{'$ref': '#/paths/~1pets/get/parameters/foo'}],
-          'responses': {'200': _OK},
+          'responses': _OK,
         }
       }
     })
@@ -294,7 +294,7 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       '/pets': {
         'get': {
           'parameters': [{'$ref': '#/x-count/value'}],
-          'responses': {'200': _OK},
+          'responses': _OK,
         }
       }
     })
