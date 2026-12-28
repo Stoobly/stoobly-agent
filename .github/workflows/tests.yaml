@@ -256,12 +256,16 @@ jobs:
 
       # Give systemd-resolved two global servers and no global domain, so `resolvectl status` lists
       # both on one line in its Global block. The test serves DNS on the first one (docker0).
+      # Some runners list other servers in /etc/resolv.conf, so use the one that lists only 127.0.0.53,
+      # which is when the CLI asks `resolvectl`.
       - name: Point the host's DNS at a test server
         run: |
           echo "127.0.0.1 dns-api.test" | sudo tee -a /etc/hosts
           sudo mkdir -p /etc/systemd/resolved.conf.d
           printf '[Resolve]\nDNS=172.17.0.1 192.0.2.53\n' | sudo tee /etc/systemd/resolved.conf.d/e2e.conf
           sudo systemctl restart systemd-resolved
+          sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+          cat /etc/resolv.conf
           resolvectl status
 
       - name: Test host DNS detection with pytest
