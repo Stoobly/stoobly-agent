@@ -593,15 +593,6 @@ class OpenApiEndpointAdapter():
     if client_credentials and client_credentials.get('scopes') is None:
       client_credentials['scopes'] = {}
 
-  def __get_most_recent_param(self, literal_params: dict):
-    return list(literal_params)[-1] if literal_params else None
-
-  def __get_second_most_recent_param(self, literal_params: dict):
-    if not literal_params or len(literal_params) < 2:
-      return None
-
-    return list(literal_params)[-2]
-
   # Returns the node's referenced schema, if it is a $ref
   def __deref(self, node):
     if '$ref' in node.keys():
@@ -726,49 +717,6 @@ class OpenApiEndpointAdapter():
 
   def __urljoin(self, *args: str):
     return reduce(self.__join_slash, args) if args else ''
-
-  def __to_simple_dict(self, complex_dict):
-    simple_dict = {}
-    for key, val in complex_dict.items():
-      simple_dict[key] = val['value']
-
-    return simple_dict
-
-  def __build_url(self, host, scheme, port, path, query):
-    s = host
-    if scheme and len(scheme) > 0:
-      s = f"{scheme}://{s}"
-
-    if port != None:
-      if not ((scheme == 'https' and port == 443) or (scheme == 'http' and port == 80)):
-        s = f"{s}:{port}"
-
-    s += path
-
-    _query = query
-    if _query and len(_query) > 0:
-      s = f"{s}?{_query}"
-
-    return s
-
-  # https://swagger.io/docs/specification/data-models/data-types/
-  def __convert_open_api_type(self, open_api_type: str) -> str:
-    type_map = {
-      'string': str(str),
-      'number': str(float),
-      'integer': str(int),
-      'boolean': str(bool),
-      'array': str(list),
-      'object': str(dict)
-    }
-    return type_map.get(open_api_type, str(dict))
-
-  def __open_api_to_default_python_type(self, open_api_type: str):
-    return _default_python_value(open_api_type)
-
-  def __num_variables(self, url: str) -> int:
-    num = url.count('{')
-    return num
 
   def __evaluate_servers(self, servers: SchemaPath) -> List[dict]:
     if not servers:
