@@ -172,3 +172,18 @@ class TestSettingsLoadWhileFileIsBeingWritten:
             write_without_lock(settings, yaml.dump(contents_dict))
             assert wait_for_active(settings) is True
             assert published.wait(5 if ui_active else 0.3) is ui_active
+
+
+class TestSettingsWrite:
+
+    @pytest.fixture(autouse=True)
+    def isolate_env(self, monkeypatch):
+        monkeypatch.delenv(env_vars.AGENT_SETTINGS_PATH, raising=False)
+
+    def test_write_keeps_non_english_characters_readable(self, tmp_path):
+        settings, _ = create_settings(tmp_path)
+
+        settings.write({'note': 'café'})
+
+        with open(settings.path, 'r') as fp:
+            assert 'café' in fp.read()
