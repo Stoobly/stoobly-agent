@@ -83,6 +83,42 @@ class TestSettingsLoadWhileFileIsBeingWritten:
         assert settings.proxy.intercept.active is True
         assert elapsed < 0.6
 
+    def test_load_rewinds_after_reading_comment_only_file(self, tmp_path):
+        settings, contents = create_settings(tmp_path)
+
+        # If seek(0) is omitted, the first read leaves the stream past the
+        # end of the shorter replacement file and retries cannot see it.
+        write_without_lock(settings, '#' + ' ' * len(contents.encode('utf-8')) + '\n')
+        first_read = threading.Event()
+        write_finished = threading.Event()
+        safe_load = yaml.safe_load
+
+        def load_and_signal(stream):
+            result = safe_load(stream)
+            if not first_read.is_set():
+                assert result is None
+                first_read.set()
+                assert write_finished.wait(5)
+            return result
+
+        def finish_write():
+            if first_read.wait(5):
+                write_without_lock(settings, contents)
+                write_finished.set()
+
+        writer = threading.Thread(target=finish_write, daemon=True)
+        writer.start()
+        try:
+            # Synchronize with the first real YAML read rather than guessing
+            # how long it takes a thread to start on a busy CI runner.
+            with patch.object(yaml, 'safe_load', side_effect=load_and_signal):
+                settings.load()
+        finally:
+            writer.join(5)
+
+        assert not writer.is_alive()
+        assert settings.proxy.intercept.active is True
+
     def test_load_gives_up_on_file_that_stays_empty(self, tmp_path):
         settings, _ = create_settings(tmp_path)
         settings.proxy.intercept.active = True
