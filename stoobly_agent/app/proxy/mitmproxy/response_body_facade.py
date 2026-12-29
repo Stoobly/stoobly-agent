@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Union
 if TYPE_CHECKING:
     from mitmproxy.http import Response as MitmproxyResponse
 
-from ..replay.body_parser_service import decode_params, decode_response, encode_response
+from ..replay.body_parser_service import decode_params, decode_response, encode_params
 
 class MitmproxyResponseBodyFacade:
     def __init__(self, response: 'MitmproxyResponse'):
@@ -24,4 +24,4 @@ class MitmproxyResponseBodyFacade:
         """
         Adjusting Content-Length header should be done by MitmproxyResponse
         """
-        self.__response.content = encode_response(content, content_type).encode()
+        self.__response.content = encode_params(content, content_type).encode()

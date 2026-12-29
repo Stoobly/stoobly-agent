@@ -1,3 +1,5 @@
+import pytest
+
 from mitmproxy.http import Request as MitmproxyRequest, Response as MitmproxyResponse
 
 from stoobly_agent.app.proxy.mitmproxy.request_facade import MitmproxyRequestFacade
@@ -7,11 +9,16 @@ from stoobly_agent.app.settings.rewrite_rule import RewriteRule
 
 class TestRewriteParams():
 
-  def test_rewrites_only_named_form_field(self):
+  @pytest.mark.parametrize('body, expected', [
+    (b'access_token=abc&scope=a&scope=b&hint=', b'access_token=REDACTED&scope=a&scope=b&hint='),
+    (b'{"access_token": "abc", "o": 1}', b'{"access_token": "REDACTED", "o": 1}'),
+    (b'access_token: abc', b'access_token=REDACTED'),
+  ])
+  def test_rewrites_only_named_form_field(self, body: bytes, expected: bytes):
     request = MitmproxyRequest.make('POST', 'https://stoobly.com/token')
     response = MitmproxyResponse.make(
       200,
-      b'access_token=abc&scope=a&scope=b&hint=',
+      body,
       {'content-type': 'application/x-www-form-urlencoded'},
     )
     rewrite_rule = RewriteRule({
@@ -29,4 +36,4 @@ class TestRewriteParams():
     facade.with_parameter_rules([rewrite_rule], MitmproxyRequestFacade(request))
     facade.rewrite()
 
-    assert response.content == b'access_token=REDACTED&scope=a&scope=b&hint='
+    assert response.content == expected

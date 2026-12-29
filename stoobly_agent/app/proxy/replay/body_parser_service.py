@@ -58,10 +58,33 @@ def decode_params(content: Union[bytes, str], content_type: Union[None, str]) ->
     Returns:
         The decoded params, or the content as is if it can't be decoded.
     """
-    if is_www_form_urlencoded(content_type):
-        return parse_www_form_params(content)
+    if not is_www_form_urlencoded(content_type):
+        return decode_response(content, content_type)
 
-    return decode_response(content, content_type)
+    # Clients such as curl -d label JSON as a form by default
+    parsed_json = parse_json(content)
+    if isinstance(parsed_json, (dict, list)):
+        return parsed_json
+
+    if content and (b'=' if isinstance(content, bytes) else '=') not in content:
+        return content
+
+    return parse_www_form_params(content)
+
+def encode_params(params, content_type: Union[bytes, None, str]) -> Union[bytes, str]:
+    """Encode params returned by decode_params.
+
+    Args:
+        params: The decoded params.
+        content_type: The body's content-type header.
+
+    Returns:
+        The encoded body. A dict or list with a form content type came from a JSON body, so it stays JSON.
+    """
+    if is_www_form_urlencoded(content_type) and isinstance(params, (dict, list)):
+        return serialize_json(params)
+
+    return encode_response(params, content_type)
 
 def decompress(body: Union[bytes, str], content_encoding: Union[None, str]) -> Union[bytes, str]:
     if content_encoding:

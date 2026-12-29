@@ -197,6 +197,14 @@ class TestRewriteParams():
       # Same as query params and JSON bodies, the field is added
       assert self.rewrite(b'a=1&a=2', 'token') == b'a=1&a=2&token=REDACTED'
 
+    def test_replaces_only_named_field_in_json_body(self):
+      # curl -d sends JSON with a form content type by default
+      body = self.rewrite(b'{"token": "a=b", "other": [1]}', 'token')
+      assert body == b'{"token": "REDACTED", "other": [1]}'
+
+    def test_drops_body_that_is_not_a_form(self):
+      assert self.rewrite(b'token: abc', 'token') == b'token=REDACTED'
+
     def test_keeps_non_utf8_values(self):
       assert self.rewrite(b'name=%E9&token=abc', 'token') == b'name=%E9&token=REDACTED'
 
