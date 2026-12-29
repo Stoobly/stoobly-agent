@@ -69,7 +69,17 @@ def decode_params(content: Union[bytes, str], content_type: Union[None, str]) ->
     if content and (b'=' if isinstance(content, bytes) else '=') not in content:
         return content
 
-    return parse_www_form_params(content)
+    params = parse_www_form_params(content)
+
+    # A JSON body with a stray trailing '=' parses as one blank-valued
+    # field whose name is the JSON text, so rewrite rules would miss it
+    fields = list(params.items(multi=True))
+    if len(fields) == 1 and not fields[0][1]:
+        parsed_json = parse_json(fields[0][0])
+        if isinstance(parsed_json, (dict, list)):
+            return parsed_json
+
+    return params
 
 def encode_params(params, content_type: Union[bytes, None, str]) -> Union[bytes, str]:
     """Encode params returned by decode_params.
