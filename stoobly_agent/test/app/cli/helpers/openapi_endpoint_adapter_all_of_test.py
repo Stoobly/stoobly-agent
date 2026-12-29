@@ -353,3 +353,88 @@ class TestOpenApiEndpointAdapterAllOf():
     # Should have nested properties
     assert 'name' in param_names
     assert 'address' in param_names
+
+  def __body_params(self, adapter, schema):
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/cards': {
+          'post': {
+            'requestBody': {'content': {'application/json': {'schema': schema}}},
+            'responses': {'200': {'description': 'Success'}},
+          }
+        }
+      },
+    }
+    endpoints = adapter.adapt(OpenAPI.from_dict(spec_dict).spec)
+    assert len(endpoints) == 1
+    return endpoints[0].get('body_param_names', [])
+
+  def test_allof_next_to_properties_at_root(self, open_api_endpoint_adapter):
+    """properties and allOf on the same schema are both walked, and required applies across them (#1110)"""
+    schema = {
+      'type': 'object',
+      'required': ['own'],
+      'properties': {'own': {'type': 'string'}},
+      'allOf': [
+        {
+          'type': 'object',
+          'required': ['id'],
+          'properties': {'id': {'type': 'string'}, 'note': {'type': 'string'}},
+        },
+      ],
+    }
+
+    body_params = self.__body_params(open_api_endpoint_adapter, schema)
+    by_name = {p['name']: p for p in body_params}
+
+    assert set(by_name) == {'own', 'id', 'note'}
+    assert by_name['own']['is_required']
+    assert by_name['id']['is_required']
+    assert not by_name['note']['is_required']
+
+  def test_allof_part_requires_property_declared_next_to_it(self, open_api_endpoint_adapter):
+    """An allOf part can require a property that is declared next to the allOf"""
+    schema = {
+      'type': 'object',
+      'properties': {'own': {'type': 'string'}},
+      'allOf': [{'required': ['own']}],
+    }
+
+    body_params = self.__body_params(open_api_endpoint_adapter, schema)
+    by_name = {p['name']: p for p in body_params}
+
+    assert by_name['own']['is_required']
+
+  def test_allof_next_to_properties_in_closed_nested_object(self, open_api_endpoint_adapter):
+    """A nested closed object keeps the keys declared in its allOf parts as its own children"""
+    schema = {
+      'type': 'object',
+      'properties': {
+        'card': {
+          'type': 'object',
+          'additionalProperties': False,
+          'properties': {'own': {'type': 'string'}},
+          'allOf': [
+            {
+              'type': 'object',
+              'required': ['id'],
+              'properties': {'id': {'type': 'string'}},
+            },
+          ],
+        },
+      },
+    }
+
+    body_params = self.__body_params(open_api_endpoint_adapter, schema)
+    by_name = {p['name']: p for p in body_params}
+
+    card = by_name['card']
+    assert card['allows_additional_properties'] is False
+    assert by_name['own']['body_param_name_id'] == card['id']
+    assert by_name['id']['body_param_name_id'] == card['id']
+    assert by_name['id']['is_required']
+    assert not by_name['own']['is_required']

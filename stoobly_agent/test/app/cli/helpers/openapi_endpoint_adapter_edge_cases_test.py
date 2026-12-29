@@ -219,15 +219,14 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     ],
     ids=['missing-local', 'strict-external'],
   )
-  def test_skipped_all_of_references_stay_unresolved(
+  def test_all_of_references_next_to_properties_are_resolved(
     self, reference: str, strict_refs: bool,
   ) -> None:
-    """An object with properties takes precedence over its allOf branch."""
+    """An allOf next to properties is walked too, so its references are resolved like any allOf (#1110)."""
     schema = {'allOf': [_object({'id': _STRING}, allOf=[{'$ref': reference}])]}
 
-    endpoint = _adapt_plain_dict(_body(schema), strict_refs=strict_refs)
-
-    assert [param['query'] for param in endpoint['body_param_names']] == ['id']
+    with pytest.raises(ValueError):
+      _adapt_plain_dict(_body(schema), strict_refs=strict_refs)
 
   def test_external_all_of_reference_warns_once(
     self, caplog: pytest.LogCaptureFixture,

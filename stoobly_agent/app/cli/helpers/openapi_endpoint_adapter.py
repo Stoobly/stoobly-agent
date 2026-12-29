@@ -348,6 +348,12 @@ class _SchemaParamWalker():
     self, name, schema, node_id, parent_id, query, override_required,
     children_parent_id, all_of_scope: _AllOfScope | None,
   ) -> None:
+    # A schema with both properties and allOf is one object: walk both, with one required scope
+    all_of_parts = schema.get('allOf')
+    owns_scope = all_of_parts is not None and all_of_scope is None
+    if owns_scope:
+      all_of_scope = _AllOfScope(self.__required_names(schema))
+
     required_names = (
       all_of_scope.required_names
       if all_of_scope is not None else self.__required_names(schema)
@@ -374,6 +380,17 @@ class _SchemaParamWalker():
           and len(self.params) > param_index
         ):
           all_of_scope.properties.append(self.params[param_index])
+
+    if all_of_parts is not None:
+      for part in all_of_parts:
+        self.walk(
+          _ANONYMOUS, part, children_parent_id, query, all_of_scope=all_of_scope,
+        )
+
+    if owns_scope:
+      # allOf parts can require properties declared next to the allOf, and the other way round
+      for param in all_of_scope.properties:
+        param['required'] = param['name'] in all_of_scope.required_names
 
     if additional is not True and additional is not False:
       # Model additionalProperties values as a wildcard child (query suffix .*)
