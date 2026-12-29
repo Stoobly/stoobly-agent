@@ -1,6 +1,8 @@
 import json
 import pdb
 
+import pytest
+
 from stoobly_agent.lib.utils import jmespath
 
 class TestReplace():
@@ -8,6 +10,30 @@ class TestReplace():
         data = {'headers': {'x-request-id': 'abc'}}
         jmespath.search('headers.x-request-id', data, {'replacements': ['*']})
         assert data == {'headers': {'x-request-id': '*'}}
+
+    @pytest.mark.parametrize('name', [
+        'user.api-key',
+        'card-numbers[]',
+        'user-data[0]',
+        'user-data[token]',
+        'user-data[access-token]',
+        'cards[]',
+        'user[token]',
+    ])
+    def test_replace_literal_key_that_looks_like_a_path(self, name: str) -> None:
+        data = {name: 'secret', 'id': 1}
+        jmespath.search(name, data, {'replacements': ['*']})
+        assert data == {name: '*', 'id': 1}
+
+    def test_replace_both_path_and_literal_key(self) -> None:
+        data = {'user': {'api-key': 'a'}, 'user.api-key': 'b'}
+        jmespath.search('user.api-key', data, {'replacements': ['*']})
+        assert data == {'user': {'api-key': '*'}, 'user.api-key': '*'}
+
+    def test_replace_path_does_not_add_literal_key(self) -> None:
+        data = {'id': 1}
+        jmespath.search('user.api-key', data, {'replacements': ['*']})
+        assert data == {'id': 1}
 
     def test_a(self):
         a = {'foo': 1}
@@ -94,6 +120,11 @@ class TestSearch():
         assert jmespath.search('headers.x-request-id', data) == 'abc'
         assert jmespath.search('headers.missing-key', data) is None
         assert jmespath.search('"headers.x-request-id"', data) == 'literal'
+
+    def test_falls_back_to_literal_key(self) -> None:
+        assert jmespath.search('user.api-key', {'user.api-key': 'abc'}) == 'abc'
+        assert jmespath.search('user-data[token]', {'user-data[token]': 'abc'}) == 'abc'
+        assert jmespath.search('user-data[token]', {'id': 1}) is None
 
     def test_dashed_keys_in_compiled_projection(self) -> None:
         data = {'api-calls': [{'x-id': 1}, {'x-id': 2}]}

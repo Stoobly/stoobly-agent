@@ -1,3 +1,6 @@
+import json
+
+from collections.abc import Mapping
 from typing import Callable, TypedDict, Union
 
 import jmespath
@@ -14,12 +17,40 @@ class Options(TypedDict):
   handle_replace: Callable
 
 def search(query: str, o: Union[dict, list], options: Options = {}):
+  """Search or replace the values that a query matches.
+
+  A query such as `user.api-key` can be a path or the exact name of a key. Both
+  readings are applied, so replacements never skip a key named exactly like the query.
+
+  Args:
+    query: JMESPath expression or literal key.
+    o: Object to search. Replacements modify it in place.
+    options: Replacement options.
+
+  Returns:
+    The value at the path, otherwise the value of the literal key.
+  """
+  literal = jmespath.compile(json.dumps(query))
   try:
-    parsed = compile(query)
-  except jmespath.exceptions.LexerError:
-    # Keep the fallback for literal keys containing other special characters.
-    parsed = jmespath.compile(f'"{query}"')
-  return parsed.search(o, options=options)
+    path = compile(query)
+  except jmespath.exceptions.ParseError:
+    return literal.search(o, options=options)
+
+  if path.parsed == literal.parsed:
+    return literal.search(o, options=options)
+
+  # Headers and query params can't nest, so a dashed name is always a literal key.
+  is_flat = isinstance(o, Mapping) and not isinstance(o, dict)
+  if is_flat and _quote_dashed_keys(query) != query:
+    return literal.search(o, options=options)
+
+  has_literal_key = isinstance(o, Mapping) and query in o
+  value = path.search(o, options=options)
+  if has_literal_key:
+    literal_value = literal.search(o, options=options)
+    if value is None:
+      return literal_value
+  return value
 
 def compile(expression: str):
   if '-' in expression:
