@@ -6,7 +6,11 @@ from typing import Callable, TypedDict, Union
 import jmespath
 from jmespath.lexer import Lexer
 
+from stoobly_agent.lib.logger import Logger
+
 from .visitor import TreeInterpreter, Visitor
+
+LOG_ID = 'JmesPath'
 
 # Monkey patch jmespath with replacement functionality
 jmespath.parser.visitor.Vistor = Visitor
@@ -15,6 +19,7 @@ jmespath.parser.visitor.TreeInterpreter = TreeInterpreter
 class Options(TypedDict):
   handle_after_replace: Callable
   handle_replace: Callable
+  replacement_number: int
 
 def search(query: str, o: Union[dict, list], options: Options = {}):
   """Search or replace the values that a query matches.
@@ -29,27 +34,65 @@ def search(query: str, o: Union[dict, list], options: Options = {}):
 
   Returns:
     The value at the path, otherwise the value of the literal key.
+
+  Raises:
+    JMESPathError: When reading, if the query is not a valid path and there is no
+      key with that name. Replacements log a warning instead.
   """
   literal = jmespath.compile(json.dumps(query))
+  has_literal_key = isinstance(o, Mapping) and query in o
+  is_replace = bool(options)
+
   try:
     path = compile(query)
-  except jmespath.exceptions.ParseError:
+  except jmespath.exceptions.LexerError:
+    # Not readable as a path at all, so it can only be a literal key.
     return literal.search(o, options=options)
-
-  if path.parsed == literal.parsed:
-    return literal.search(o, options=options)
+  except jmespath.exceptions.ParseError as e:
+    path, error = None, e
+  else:
+    error = None
+    if path.parsed == literal.parsed:
+      return literal.search(o, options=options)
 
   # Headers and query params can't nest, so a dashed name is always a literal key.
   is_flat = isinstance(o, Mapping) and not isinstance(o, dict)
   if is_flat and _quote_dashed_keys(query) != query:
     return literal.search(o, options=options)
 
-  has_literal_key = isinstance(o, Mapping) and query in o
-  value = path.search(o, options=options)
+  value = None
+  replaced = 0
+
+  def handle_after_replace(name, current_value, i):
+    nonlocal replaced
+    replaced += 1
+    if options.get('handle_after_replace'):
+      options['handle_after_replace'](name, current_value, i)
+
+  if path:
+    try:
+      # Read first, so a path that fails halfway leaves the object unchanged.
+      value = path.search(o)
+      if is_replace:
+        path_options = {**options, 'handle_after_replace': handle_after_replace}
+        value = path.search(o, options=path_options)
+    except (jmespath.exceptions.JMESPathError, TypeError) as e:
+      # Names such as `price(usd-cents)` parse, but fail when evaluated.
+      error = e
+
   if has_literal_key:
+    if is_replace:
+      # Continue the count, handlers use it to look up earlier replacements.
+      options = {**options, 'replacement_number': replaced}
     literal_value = literal.search(o, options=options)
-    if value is None:
-      return literal_value
+    return literal_value if value is None else value
+
+  if error:
+    if not is_replace:
+      raise error
+    Logger.instance(LOG_ID).warning(
+      f"{query} is not a valid path and no key has that name, skipping"
+    )
   return value
 
 def compile(expression: str):

@@ -3,6 +3,8 @@ import pdb
 
 import pytest
 
+from unittest.mock import patch
+
 from stoobly_agent.lib.utils import jmespath
 
 class TestReplace():
@@ -17,8 +19,12 @@ class TestReplace():
         'user-data[0]',
         'user-data[token]',
         'user-data[access-token]',
+        'price(usd-cents)',
+        'length(x-y)',
+        'a-b[0:2]',
         'cards[]',
         'user[token]',
+        'items[*.token',
     ])
     def test_replace_literal_key_that_looks_like_a_path(self, name: str) -> None:
         data = {name: 'secret', 'id': 1}
@@ -34,6 +40,28 @@ class TestReplace():
         data = {'id': 1}
         jmespath.search('user.api-key', data, {'replacements': ['*']})
         assert data == {'id': 1}
+
+    @pytest.mark.parametrize('name', [
+        'price(usd-cents)', 'user-data[token]', 'items[*.token',
+    ])
+    def test_replace_warns_when_nothing_can_match(self, name: str) -> None:
+        data = {'items': [{'token': 'secret'}]}
+        with patch.object(jmespath.Logger, 'instance') as instance:
+            jmespath.search(name, data, {'replacements': ['*']})
+        assert data == {'items': [{'token': 'secret'}]}
+        warning = instance.return_value.warning
+        warning.assert_called_once()
+        assert name in warning.call_args.args[0]
+
+    def test_replace_counts_across_path_and_literal_key(self) -> None:
+        data = {'user': {'api-key': 'a'}, 'user.api-key': 'b'}
+        replaced = []
+        jmespath.search('user.api-key', data, {
+            'handle_replace': lambda name, value, i: i,
+            'handle_after_replace': lambda name, value, i: replaced.append((value, i)),
+        })
+        assert replaced == [('a', 0), ('b', 1)]
+        assert data == {'user': {'api-key': 0}, 'user.api-key': 1}
 
     def test_a(self):
         a = {'foo': 1}
@@ -124,7 +152,11 @@ class TestSearch():
     def test_falls_back_to_literal_key(self) -> None:
         assert jmespath.search('user.api-key', {'user.api-key': 'abc'}) == 'abc'
         assert jmespath.search('user-data[token]', {'user-data[token]': 'abc'}) == 'abc'
-        assert jmespath.search('user-data[token]', {'id': 1}) is None
+
+    @pytest.mark.parametrize('query', ['foo[', 'user-data[token]'])
+    def test_raises_when_reading_an_invalid_path(self, query: str) -> None:
+        with pytest.raises(jmespath.jmespath.exceptions.ParseError):
+            jmespath.search(query, {'id': 1})
 
     def test_dashed_keys_in_compiled_projection(self) -> None:
         data = {'api-calls': [{'x-id': 1}, {'x-id': 2}]}

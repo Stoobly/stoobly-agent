@@ -127,6 +127,31 @@ class TestRewriteParams():
     query_params = facade.query
     assert query_params['project_id'] == ''
 
+  @pytest.mark.parametrize('present', [True, False])
+  def test_rewrites_header_that_looks_like_a_path(
+    self, mitmproxy_get_request: MitmproxyRequest, present: bool
+  ):
+    if present:
+      mitmproxy_get_request.headers['user.api-key'] = 'secret'
+
+    rewrite_rule = RewriteRule({
+      'methods': ['GET'],
+      'pattern': r'.*?/requests(?:\?.*)?',
+      'parameter_rules': [{
+        'modes': [intercept_mode.RECORD],
+        'name': 'user.api-key',
+        'type': request_component.HEADER,
+        'value': 'REDACTED',
+      }]
+    })
+
+    facade = MitmproxyRequestFacade(mitmproxy_get_request)
+    facade.with_parameter_rules([rewrite_rule])
+    facade.rewrite()
+
+    assert facade.headers['user.api-key'] == 'REDACTED'
+    assert facade.headers['access-token'] == '123'
+
   @pytest.mark.parametrize('name', [
     'user.api-key', 'card-numbers[]', 'user-data[token]',
   ])
