@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from functools import reduce
 from jsonschema_path import SchemaPath
 from typing import Callable, Dict, List, Tuple, Union
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -409,6 +409,59 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
+def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
+  """
+  Find an invalid non-component local reference in a spec that failed to load.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+
+  Returns:
+    An error describing the invalid reference, or None if no such reference is found.
+  """
+  pending = [spec]
+  seen = set()
+  checked = set()
+  while pending:
+    node = pending.pop()
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+      continue
+    seen.add(id(node))
+
+    if isinstance(node, list):
+      pending.extend(reversed(node))
+      continue
+
+    reference = node.get('$ref')
+    if (isinstance(reference, str) and reference.startswith('#/')
+        and not reference.startswith('#/components') and reference not in checked):
+      checked.add(reference)
+      # The loader decodes the whole fragment before splitting it.
+      decoded = unquote(reference[2:])
+      current = spec
+      for token in decoded.split('/'):
+        key = _unescape_json_pointer_token(token)
+        found = False
+        if isinstance(current, dict):
+          found = key in current
+          if found:
+            current = current[key]
+        elif isinstance(current, list):
+          try:
+            index = int(token)
+          except ValueError:
+            index = None
+          if (isinstance(current, list) and index is not None
+              and -len(current) <= index < len(current)):
+            current = current[index]
+            found = True
+        if not found:
+          return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+
+    pending.extend(reversed(list(node.values())))
+  return None
+
+
 class OpenApiEndpointAdapter():
   def __init__(self, strict_refs=False):
     """
@@ -423,6 +476,19 @@ class OpenApiEndpointAdapter():
     self.strict_refs = strict_refs
 
   def adapt_from_file(self, file_path) -> List[OpenApiEndpointShowResponse]:
+    """
+    Convert an OpenAPI specification file into endpoints.
+
+    Args:
+      file_path: Path to the YAML or JSON specification.
+
+    Returns:
+      The endpoints described by the specification.
+
+    Raises:
+      ValueError: If a local reference cannot be resolved. The error names the
+        reference and the path segment at which resolution failed.
+    """
     from openapi_core import OpenAPI
 
     spec = {}
@@ -438,8 +504,18 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
-      openApi = OpenAPI.from_dict(file_data)
-      spec = openApi.spec
+      try:
+        openApi = OpenAPI.from_dict(file_data)
+        spec = openApi.spec
+      except Exception as error:
+        # openapi-core validates references while loading the file.
+        from referencing.exceptions import Unresolvable
+
+        if isinstance(error, (Unresolvable, KeyError, IndexError, TypeError, ValueError)):
+          reference_error = _find_invalid_local_reference(file_data)
+          if reference_error is not None:
+            raise reference_error from error
+        raise
 
     return self.adapt(spec)
 
@@ -680,6 +756,10 @@ class OpenApiEndpointAdapter():
     for i, part in enumerate(path_parts):
       unescaped_part = _unescape_json_pointer_token(part)
 
+      # JSON pointers address objects and arrays, not characters in a string.
+      if isinstance(current, (str, bytes)):
+        raise ValueError(f'Could not resolve reference path "{reference}" at "{unescaped_part}"')
+
       # Try to navigate
       if hasattr(current, 'get'):
         # SchemaPath objects use .get() method
@@ -691,7 +771,7 @@ class OpenApiEndpointAdapter():
             current = current[int(unescaped_part)]
           else:
             current = current[unescaped_part]
-        except (KeyError, IndexError, TypeError):
+        except (KeyError, IndexError, TypeError, ValueError):
           raise ValueError(f'Could not resolve reference path "{reference}" at "{unescaped_part}"')
       else:
         raise ValueError(f'Could not navigate reference "{reference}" at "{unescaped_part}"')
