@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Union
 if TYPE_CHECKING:
     from mitmproxy.http import Request as MitmproxyRequest
 
-from ..replay.body_parser_service import decode_response, encode_response
+from ..replay.body_parser_service import decode_params, decode_response, encode_response
 
 class MitmproxyRequestBodyFacade:
     def __init__(self, request: 'MitmproxyRequest'):
@@ -13,6 +13,12 @@ class MitmproxyRequestBodyFacade:
 
     def get(self, content_type: Union[bytes, str]):
         return decode_response(self.__request.content, content_type)
+
+    def get_params(self, content_type: Union[bytes, str]):
+        """
+        Unlike get, params of a form body can be looked up by name
+        """
+        return decode_params(self.__request.content, content_type)
 
     def set(self, content, content_type: Union[bytes, str]):
         """

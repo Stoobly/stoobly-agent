@@ -13,6 +13,7 @@ from stoobly_agent.config.constants.mode import AgentMode
 from stoobly_agent.lib.utils import jmespath
 
 from .request_facade import MitmproxyRequestFacade
+from ..replay.body_parser_service import is_www_form_urlencoded
 from .response_body_facade import MitmproxyResponseBodyFacade
 from .response import Response
 
@@ -109,9 +110,9 @@ class MitmproxyResponseFacade(Response):
             return
 
         content_type = self.content_type
-        parsed_content = self.__body.get(content_type)
+        parsed_content = self.__body.get_params(content_type)
 
-        if not self.__is_iterable(parsed_content):
+        if not is_www_form_urlencoded(content_type) and not self.__is_iterable(parsed_content):
             return 
 
         self.__apply_rewrites(parsed_content, rewrites, handler)
