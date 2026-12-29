@@ -44,6 +44,48 @@ def decode_response(content: Union[bytes, str], content_type: Union[None, str]) 
 
     return decoded_response
 
+def decode_params(content: Union[bytes, str], content_type: Union[None, str]) -> Union[dict, list, 'MultiDict', bytes, str]:
+    """Decode content into params that can be looked up by name and rewritten.
+
+    Same as decode_response, except a form body becomes a MultiDict of strings. decode_response
+    returns bytes keys for forms; body params hashes of recorded requests depend on that,
+    so it can't change without breaking mocking of existing recordings.
+
+    Args:
+        content: The body to decode.
+        content_type: The body's content-type header.
+
+    Returns:
+        The decoded params, or the content as is if it can't be decoded.
+    """
+    if not is_www_form_urlencoded(content_type):
+        return decode_response(content, content_type)
+
+    # Clients such as curl -d label JSON as a form by default
+    parsed_json = parse_json(content)
+    if isinstance(parsed_json, (dict, list)):
+        return parsed_json
+
+    if content and (b'=' if isinstance(content, bytes) else '=') not in content:
+        return content
+
+    return parse_www_form_params(content)
+
+def encode_params(params, content_type: Union[bytes, None, str]) -> Union[bytes, str]:
+    """Encode params returned by decode_params.
+
+    Args:
+        params: The decoded params.
+        content_type: The body's content-type header.
+
+    Returns:
+        The encoded body. A dict or list with a form content type came from a JSON body, so it stays JSON.
+    """
+    if is_www_form_urlencoded(content_type) and isinstance(params, (dict, list)):
+        return serialize_json(params)
+
+    return encode_response(params, content_type)
+
 def decompress(body: Union[bytes, str], content_encoding: Union[None, str]) -> Union[bytes, str]:
     if content_encoding:
       # Lazy import for runtime usage
@@ -95,6 +137,17 @@ def parse_www_form_urlencoded(content):
     except:
         return content
 
+def parse_www_form_params(content: Union[bytes, None, str]) -> 'MultiDict':
+    """Parse a form body, keeping field order, repeated fields and blank values."""
+    # Lazy import for runtime usage
+    from mitmproxy.coretypes.multidict import MultiDict
+
+    if isinstance(content, bytes):
+        # surrogateescape round-trips bytes that aren't valid UTF-8
+        content = content.decode('utf-8', 'surrogateescape')
+
+    return MultiDict(urllib.parse.parse_qsl(content or '', keep_blank_values=True, errors='surrogateescape'))
+
 def serialize_json(o):
     return json.dumps(o)
 
@@ -118,7 +171,15 @@ def serialize_multipart_form_data(o: 'MultiDict', content_type: Union[bytes, str
     return multipart_encode(headers, _o.items())
 
 def serialize_www_form_urlencoded(o):
-    return urllib.parse.urlencode(o)
+    # Lazy import for runtime isinstance check
+    from mitmproxy.coretypes.multidict import MultiDict
+
+    fields = []
+    for key, value in (o.items(multi=True) if isinstance(o, MultiDict) else o.items()):
+        values = value if isinstance(value, (list, tuple)) else [value]
+        fields.extend((key, v) for v in values)
+
+    return urllib.parse.urlencode(fields, errors='surrogateescape')
 
 def normalize_header(header):
     if isinstance(header, bytes):
@@ -137,6 +198,9 @@ def is_json(content_type: str):
     _content_type = content_type.lower().split(';')[0]
     # e.g. custom json content-type: application/x-amz-json
     return _content_type == JSON or (_content_type.startswith('application/') and _content_type.endswith('json'))
+
+def is_www_form_urlencoded(content_type: Union[bytes, None, str]) -> bool:
+    return bool(content_type) and normalize_header(content_type) == WWW_FORM_URLENCODED
 
 def is_event_stream(content_type: str):
     if not content_type:
