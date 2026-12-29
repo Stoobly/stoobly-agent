@@ -9,9 +9,15 @@ from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.cli.scaffold.app import App
-from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE
+from stoobly_agent.app.cli.scaffold.constants import (
+    CONFIG_FILE,
+    SERVICE_PORT_ENV,
+    SERVICE_UPSTREAM_PORT_ENV,
+    WORKFLOW_RECORD_TYPE,
+)
 from stoobly_agent.app.cli.scaffold.service import Service
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
+from stoobly_agent.app.cli.scaffold.workflow_run_command import WorkflowRunCommand
 from stoobly_agent.config.constants import env_vars
 from stoobly_agent.config.data_dir import DATA_DIR_NAME, DataDir
 from stoobly_agent.test.app.cli.scaffold.local.cli_invoker import LocalScaffoldCliInvoker
@@ -170,6 +176,142 @@ class TestScaffoldServiceUpdate:
             service_config = ServiceConfig(service.dir_path)
             assert service_config.port != 80
             assert service_config.port == updated_port
+
+        def test_update_port_without_explicit_upstream_port_updates_default(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            service_name = 'port-default-upstream-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'default-upstream.example.com',
+                '--port', '8080',
+                '--local',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            raw_before = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_before[SERVICE_PORT_ENV] == 8080
+            assert SERVICE_UPSTREAM_PORT_ENV not in raw_before
+            assert ServiceConfig(service.dir_path).upstream_port == 8080
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '9090',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            raw_after = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_after[SERVICE_PORT_ENV] == 9090
+            assert SERVICE_UPSTREAM_PORT_ENV not in raw_after
+
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.port == 9090
+            assert service_config.upstream_port == 9090
+
+            command = WorkflowRunCommand(
+                app, service_name=service_name, workflow_name=WORKFLOW_RECORD_TYPE
+            )
+            env_vars = command.write_env()
+            assert env_vars[SERVICE_PORT_ENV] == 9090
+            assert env_vars[SERVICE_UPSTREAM_PORT_ENV] == 9090
+
+        def test_update_port_preserves_explicit_upstream_port(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            service_name = 'port-explicit-upstream-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'explicit-upstream.example.com',
+                '--port', '8080',
+                '--upstream-port', '8080',
+                '--local',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            raw_before = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_before[SERVICE_UPSTREAM_PORT_ENV] == 8080
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '9090',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            raw_after = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_after[SERVICE_PORT_ENV] == 9090
+            assert raw_after[SERVICE_UPSTREAM_PORT_ENV] == 8080
+
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.port == 9090
+            assert service_config.upstream_port == 8080
+
+            command = WorkflowRunCommand(
+                app, service_name=service_name, workflow_name=WORKFLOW_RECORD_TYPE
+            )
+            env_vars = command.write_env()
+            assert env_vars[SERVICE_PORT_ENV] == 9090
+            assert env_vars[SERVICE_UPSTREAM_PORT_ENV] == 8080
+
+        def test_update_port_and_upstream_port_together(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            service_name = 'port-both-upstream-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'both-upstream.example.com',
+                '--port', '8080',
+                '--upstream-port', '3000',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--port', '9090',
+                '--upstream-port', '4000',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            raw_after = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_after[SERVICE_PORT_ENV] == 9090
+            assert raw_after[SERVICE_UPSTREAM_PORT_ENV] == 4000
+
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.port == 9090
+            assert service_config.upstream_port == 4000
 
     class TestUpdateName:
 

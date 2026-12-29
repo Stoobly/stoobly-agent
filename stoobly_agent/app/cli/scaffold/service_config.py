@@ -539,8 +539,8 @@ class ServiceConfig(Config):
     if self.upstream_hostname:
       config[SERVICE_UPSTREAM_HOSTNAME_ENV] = self.upstream_hostname
 
-    if self.upstream_port:
-      config[SERVICE_UPSTREAM_PORT_ENV] = self.upstream_port
+    if self.__upstream_port:
+      config[SERVICE_UPSTREAM_PORT_ENV] = self.__upstream_port
 
     if self.upstream_scheme:
       config[SERVICE_UPSTREAM_SCHEME_ENV] = self.upstream_scheme
