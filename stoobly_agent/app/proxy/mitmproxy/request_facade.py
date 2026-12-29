@@ -14,6 +14,7 @@ from stoobly_agent.config.constants import custom_headers
 from stoobly_agent.config.constants.mode import AgentMode
 from stoobly_agent.lib.utils import jmespath
 
+from ..replay.body_parser_service import is_traversable, is_www_form_urlencoded, parse_www_form_params
 from .request_body_facade import MitmproxyRequestBodyFacade
 from .request import Request
 
@@ -255,9 +256,13 @@ class MitmproxyRequestFacade(Request):
             return
 
         content_type = self.content_type
-        parsed_content = self.__body.get(content_type)
+        parsed_content = self.__body.get_params(content_type)
 
-        if not self.__is_iterable(parsed_content):
+        if is_www_form_urlencoded(content_type):
+            if not is_traversable(parsed_content):
+                # Not a form, drop it since a value to rewrite can't be found by name
+                parsed_content = parse_www_form_params(b'')
+        elif not self.__is_iterable(parsed_content):
             content_type = 'application/json'
             self.request.headers['content-type'] = content_type
             parsed_content = {}

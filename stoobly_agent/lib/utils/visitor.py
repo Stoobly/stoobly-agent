@@ -168,6 +168,9 @@ class TreeInterpreter(Visitor):
             if 'handle_replace' in options:
                 self.handle_replace: Callable = options['handle_replace']
 
+            if 'replacement_number' in options:
+                self.replacement_number: int = options['replacement_number']
+
             options = None
 
         if options is None:
