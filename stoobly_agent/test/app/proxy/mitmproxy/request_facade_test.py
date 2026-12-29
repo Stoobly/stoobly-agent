@@ -262,6 +262,12 @@ class TestRewriteParams():
       body = self.rewrite(b'%7B%22token%22%3A%22abc%22%7D=', 'token')
       assert body == b'{"token": "REDACTED"}'
 
+    def test_replaces_named_field_in_json_body_with_trailing_equals_and_special_chars(self):
+      # Form parsing would split on '=' and '&' inside the JSON strings and decode '+'
+      assert self.rewrite(b'{"token":"a=b"}=', 'token') == b'{"token": "REDACTED"}'
+      assert self.rewrite(b'{"token":"abc","q":"a&b"}=', 'token') == b'{"token": "REDACTED", "q": "a&b"}'
+      assert self.rewrite(b'{"phone":"+1555","token":"abc"}=', 'token') == b'{"phone": "+1555", "token": "REDACTED"}'
+
     def test_keeps_blank_form_fields_that_are_not_json(self):
       assert self.rewrite(b'a=', 'token') == b'a=&token=REDACTED'
       assert self.rewrite(b'a=1&b=', 'token') == b'a=1&b=&token=REDACTED'
