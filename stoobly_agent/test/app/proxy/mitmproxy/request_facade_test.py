@@ -258,6 +258,17 @@ class TestRewriteParams():
       body = self.rewrite(b'{"token":"abc"}=', 'token')
       assert body == b'{"token": "REDACTED"}'
 
+    @pytest.mark.parametrize('body,expected', [
+      (b'{"token":"a=b"}=', b'{"token": "REDACTED"}'),
+      (b'{"token":"abc","q":"a&b"}=', b'{"token": "REDACTED", "q": "a&b"}'),
+      (b'{"phone":"+1555","token":"abc"}=', b'{"phone": "+1555", "token": "REDACTED"}'),
+      (b'{"note":"a%20b","token":"abc"}=', b'{"note": "a%20b", "token": "REDACTED"}'),
+    ])
+    def test_replaces_field_in_json_body_with_trailing_equals_and_special_chars(
+      self, body: bytes, expected: bytes
+    ):
+      assert self.rewrite(body, 'token') == expected
+
     def test_replaces_only_named_field_in_percent_encoded_json_body_with_trailing_equals(self):
       body = self.rewrite(b'%7B%22token%22%3A%22abc%22%7D=', 'token')
       assert body == b'{"token": "REDACTED"}'
