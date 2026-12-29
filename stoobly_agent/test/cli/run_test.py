@@ -78,6 +78,28 @@ class TestRunExit:
 
       assert 'address already in use' in (tmp_path / 'run.log').read_text()
 
+  def test_exits_when_ui_fails_to_bind_with_proxy(self, tmp_path) -> None:
+    """A busy UI port must fail before the proxy starts."""
+    with socket.socket() as holder:
+      holder.bind((HOST, 0))
+      holder.listen()
+
+      process = start_run(
+        tmp_path,
+        '--ui-port', str(holder.getsockname()[1]),
+        '--proxy-host', HOST,
+        '--proxy-port', str(free_port()),
+      )
+      try:
+        assert process.wait(timeout=TIMEOUT) == 1
+      finally:
+        stop(process)
+
+      output = (tmp_path / 'run.log').read_text()
+      assert os.strerror(errno.EADDRINUSE) in output
+      assert 'Error logged during startup, exiting...' in output.splitlines()
+      assert 'Proxy starting' not in output
+
   def test_proxyless_exits_when_ui_fails_to_bind(self, tmp_path) -> None:
     """A busy UI port must fail the command even when no proxy is running."""
     with socket.socket() as holder:
