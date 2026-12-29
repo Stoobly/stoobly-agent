@@ -244,3 +244,63 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       (1, 'name', 'name', 'String', True, None),
       (2, 'tag', 'tag', 'String', False, None),
     ]
+
+  def test_dereference_non_component_ref_without_spec_raises_error(self, open_api_endpoint_adapter):
+    """Test that a non-component ref cannot be resolved without a spec"""
+    # adapt() always stores the spec first, so call the resolver directly
+    # to cover its guard against a missing spec.
+    dereference = getattr(open_api_endpoint_adapter, '_OpenApiEndpointAdapter__dereference')
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Non-component reference requires spec parameter: #/paths/~1pets/get/parameters/0'
+    )):
+      dereference({}, '#/paths/~1pets/get/parameters/0')
+
+  def test_dereference_ref_with_out_of_range_index_raises_error(self, open_api_endpoint_adapter):
+    """Test that a ref index past the end of a list raises an error"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1pets/get/parameters/99'}],
+          'responses': _OK,
+        }
+      }
+    })
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Could not resolve reference path "#/paths/~1pets/get/parameters/99" at "99"'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
+
+  def test_dereference_ref_with_non_index_segment_into_list_raises_error(self, open_api_endpoint_adapter):
+    """Test that a named segment into a list raises an error"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1pets/get/parameters/foo'}],
+          'responses': _OK,
+        }
+      }
+    })
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Could not resolve reference path "#/paths/~1pets/get/parameters/foo" at "foo"'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
+
+  def test_dereference_ref_through_non_container_raises_error(self, open_api_endpoint_adapter):
+    """Test that a ref traversing through a scalar value raises an error"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/x-count/value'}],
+          'responses': _OK,
+        }
+      }
+    })
+    spec['x-count'] = 3
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Could not navigate reference "#/x-count/value" at "value"'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
