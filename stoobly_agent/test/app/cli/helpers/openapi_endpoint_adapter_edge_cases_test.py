@@ -270,7 +270,7 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (3, 'c', 'b.c', 2),
     ]
 
-  def test_normalize_additional_properties_unwraps_schema_path_bool(self):
+  def test_normalize_additional_properties_schema_path_bool(self):
     from jsonschema_path import SchemaPath
 
     from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import (
@@ -307,7 +307,7 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     params = _summarize(endpoints[0]['body_param_names'], 'body_param_name_id')
 
     assert params == [(1, 'payload', 'payload', None, False)]
-    assert 'body_param_names' not in _adapt(tmp_path, _body({}))[0]
+    assert 'body_param_names' not in _adapt(tmp_path, _body({'description': 'Anything'}))[0]
 
   def test_request_body_media_type_without_schema_adds_no_body_params(self, tmp_path):
     operation = {'requestBody': {'content': {'application/octet-stream': {}}}}
