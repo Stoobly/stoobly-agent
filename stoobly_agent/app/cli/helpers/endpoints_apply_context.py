@@ -8,21 +8,16 @@ from stoobly_agent.lib.api.interfaces.endpoints import EndpointShowResponse
 from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.app.settings import Settings
 
-from .endpoints_context import EndpointsSourceMixin
+from .endpoints_context import EndpointsContext
 
-class EndpointsApplyContext(EndpointsSourceMixin):
+class EndpointsApplyContext(EndpointsContext):
 
   def __init__(self):
-    self.endpoints = []
-    self.endpoint_handlers  = []
+    super().__init__()
     self.lifecycle_hooks = {}
     self.request_handlers = []
     self.request_model = None
     self.scenario_id = None
-
-  def with_endpoint_handler(self, handler: Callable[[EndpointShowResponse], None]):
-    self.endpoint_handlers.append(handler)
-    return self
 
   def with_lifecycle_hooks_path(self, path: str):
     try:

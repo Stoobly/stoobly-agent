@@ -1,24 +1,18 @@
-from typing import Callable, TypedDict
+from typing import TypedDict
 
-from .endpoints_context import EndpointsSourceMixin
+from .endpoints_context import EndpointsContext
 from stoobly_agent.lib.api.body_param_names_resource import BodyParamNamesResource
 from stoobly_agent.lib.api.endpoints_resource import EndpointsResource
 from stoobly_agent.lib.api.header_names_resource import HeaderNamesResource
-from stoobly_agent.lib.api.interfaces.endpoints import EndpointShowResponse
 from stoobly_agent.lib.api.query_param_names_resource import QueryParamNamesResource
 from stoobly_agent.lib.api.response_param_names_resource import ResponseParamNamesResource
 from stoobly_agent.lib.api.response_header_names_resource import ResponseHeaderNamesResource
 
-class EndpointsImportContext(EndpointsSourceMixin):
+class EndpointsImportContext(EndpointsContext):
   def __init__(self):
-    self.endpoints = []
-    self.endpoint_handlers = []
+    super().__init__()
     self.resources = {}
     self.project_id = None
-
-  def with_endpoint_handler(self, handler: Callable[[EndpointShowResponse], None]):
-    self.endpoint_handlers.append(handler)
-    return self
   
   def with_project(self, project_id: int):
     self.project_id = project_id
