@@ -498,6 +498,7 @@ class TestDockerRecordRequestLogE2e():
                 f'http://localhost:80{DEFAULT_PATH}',
                 headers={'Host': hostname},
             )
+            assert res.status_code == 200, "Expected the local app's response"
 
             entry = poll_for_log_entry(runner, target_workflow_name, app_dir_path, 'Record success', DEFAULT_PATH)
             assert entry is not None, "Expected 'Record success' log entry but none appeared"
