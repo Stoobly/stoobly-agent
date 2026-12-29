@@ -254,6 +254,18 @@ class TestRewriteParams():
       body = self.rewrite(b'{"token": "a=b", "other": [1]}', 'token')
       assert body == b'{"token": "REDACTED", "other": [1]}'
 
+    def test_replaces_only_named_field_in_json_body_with_trailing_equals(self):
+      body = self.rewrite(b'{"token":"abc"}=', 'token')
+      assert body == b'{"token": "REDACTED"}'
+
+    def test_replaces_only_named_field_in_percent_encoded_json_body_with_trailing_equals(self):
+      body = self.rewrite(b'%7B%22token%22%3A%22abc%22%7D=', 'token')
+      assert body == b'{"token": "REDACTED"}'
+
+    def test_keeps_blank_form_fields_that_are_not_json(self):
+      assert self.rewrite(b'a=', 'token') == b'a=&token=REDACTED'
+      assert self.rewrite(b'a=1&b=', 'token') == b'a=1&b=&token=REDACTED'
+
     def test_drops_body_that_is_not_a_form(self):
       assert self.rewrite(b'token: abc', 'token') == b'token=REDACTED'
 
