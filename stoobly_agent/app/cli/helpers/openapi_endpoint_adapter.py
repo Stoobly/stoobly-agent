@@ -601,15 +601,24 @@ class OpenApiEndpointAdapter():
     return node
 
   # Returns the schema object located at the given reference path
-  def __dereference(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __dereference(self, components: SchemaPath, reference: str, spec: SchemaPath = None,
+      seen: tuple = ()):
     # '#/components/schemas/NewPet' or '#/paths/~1users~1{id}/get/responses/200'
+    # `seen` holds the references already followed in this alias chain. A
+    # reference that leads back to itself can never resolve to a schema, so
+    # name it instead of recursing until RecursionError. Recursive schemas
+    # are unaffected: their nested $refs start a fresh chain when walked.
+    if reference in seen:
+      raise ValueError(f'Circular reference: {reference}')
+    seen = seen + (reference,)
+
     if not reference.startswith('#'):
       return self.__resolve_external(reference)
 
     if reference.startswith('#/components'):
-      return self.__resolve_component(components, reference, spec)
+      return self.__resolve_component(components, reference, spec, seen)
 
-    return self.__resolve_json_pointer(components, reference, spec)
+    return self.__resolve_json_pointer(components, reference, spec, seen)
 
   # External reference (e.g., 'external-file.yaml#/components/schemas/Pet')
   def __resolve_external(self, reference: str):
@@ -626,7 +635,8 @@ class OpenApiEndpointAdapter():
     }
 
   # Component reference: #/components/schemas/Pet
-  def __resolve_component(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __resolve_component(self, components: SchemaPath, reference: str, spec: SchemaPath = None,
+      seen: tuple = ()):
     ref_split = reference.split('#/components/')
     component_data = ref_split[1].split('/')
     component_type = component_data[0]
@@ -639,12 +649,13 @@ class OpenApiEndpointAdapter():
       raise ValueError(f'Component "{component_name}" not found in "{component_type}"')
 
     if '$ref' in body_spec.keys():
-      body_spec = self.__dereference(components, body_spec.get('$ref'), spec)
+      body_spec = self.__dereference(components, body_spec.get('$ref'), spec, seen)
 
     return body_spec
 
   # Non-component reference: #/paths/~1users/get/parameters/0
-  def __resolve_json_pointer(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __resolve_json_pointer(self, components: SchemaPath, reference: str, spec: SchemaPath = None,
+      seen: tuple = ()):
     if spec is None:
       raise ValueError(f'Non-component reference requires spec parameter: {reference}')
 
@@ -679,7 +690,7 @@ class OpenApiEndpointAdapter():
     
     # If the resolved value itself has a $ref, recursively resolve it
     if isinstance(current, dict) and '$ref' in current:
-      current = self.__dereference(components, current['$ref'], spec)
+      current = self.__dereference(components, current['$ref'], spec, seen)
     
     return current 
   

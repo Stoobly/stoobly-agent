@@ -304,3 +304,55 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       'Could not navigate reference "#/x-count/value" at "value"'
     )):
       open_api_endpoint_adapter.adapt(spec)
+
+
+  def test_self_referencing_parameter_ref_raises_circular_error(self, open_api_endpoint_adapter):
+    """A $ref that points back to itself is a clear error, not RecursionError"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/paths/~1pets/get/parameters/0'}],
+          'responses': _OK,
+        },
+      },
+    })
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Circular reference: #/paths/~1pets/get/parameters/0'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
+
+  def test_self_referencing_component_ref_raises_circular_error(self, open_api_endpoint_adapter):
+    """A component that only references itself is a clear error"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/components/parameters/A'}],
+          'responses': _OK,
+        },
+      },
+    }, {'parameters': {'A': {'$ref': '#/components/parameters/A'}}})
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Circular reference: #/components/parameters/A'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
+
+  def test_mutually_referencing_components_raise_circular_error(self, open_api_endpoint_adapter):
+    """An alias cycle through two components names the repeated reference"""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': '#/components/parameters/A'}],
+          'responses': _OK,
+        },
+      },
+    }, {'parameters': {
+      'A': {'$ref': '#/components/parameters/B'},
+      'B': {'$ref': '#/components/parameters/A'},
+    }})
+
+    with pytest.raises(ValueError, match=re.escape(
+      'Circular reference: #/components/parameters/A'
+    )):
+      open_api_endpoint_adapter.adapt(spec)
