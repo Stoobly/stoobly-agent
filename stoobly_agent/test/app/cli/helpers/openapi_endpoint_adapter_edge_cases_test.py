@@ -577,6 +577,41 @@ class TestOpenApiEndpointAdapterSchemaWalking():
 
     assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('p', False)]
 
+  @pytest.mark.parametrize('schema', [
+    {'type': 'array', 'items': _STRING},
+    {'items': _STRING},
+    {'type': 'array', 'items': _object({'name': _STRING}, required=['name'])},
+    {'allOf': [{'$ref': '#/components/schemas/Pet'}, _object({'id': _STRING}, required=['id'])]},
+    {'type': 'object', 'oneOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+    {'type': 'object', 'anyOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+  ], ids=['array', 'untyped-array', 'array-of-objects', 'all-of', 'one-of', 'any-of'])
+  @pytest.mark.parametrize('nested', [False, True], ids=['root', 'nested'])
+  def test_additional_properties_false_does_not_hide_other_contents(
+    self, tmp_path: Path, schema: dict, nested: bool,
+  ) -> None:
+    """The flag must not change how arrays and composed schemas are walked."""
+    def params(value: dict) -> Optional[List[dict]]:
+      root = _object({'p': value}, required=['p']) if nested else value
+      return _adapt(tmp_path, _body(root))[0].get('body_param_names')
+
+    assert params({**schema, 'additionalProperties': False}) == params(schema)
+
+  @pytest.mark.parametrize(('schema', 'inferred_type'), [
+    ({'type': 'array'}, 'Array'),
+    ({'type': 'object', 'patternProperties': {'^x-': _STRING}}, 'Hash'),
+  ], ids=['array-without-items', 'pattern-properties'])
+  def test_schema_with_unlisted_contents_is_not_marked_closed(
+    self, schema: dict, inferred_type: str,
+  ) -> None:
+    """Uses a plain dict because these schemas are not valid in an OpenAPI 3.0 file."""
+    body = _body(_object({'p': {**schema, 'additionalProperties': False}}))
+
+    params = _adapt_plain_dict(body)['body_param_names']
+
+    assert [
+      (p['query'], p['inferred_type'], p.get('allows_additional_properties')) for p in params
+    ] == [('p', inferred_type, None)]
+
   def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
     schema = _object({
       'owner': _object({'name': _STRING}, required=['id']),
