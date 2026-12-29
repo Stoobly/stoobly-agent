@@ -298,6 +298,52 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (3, 'c', 'b.c', 2),
     ]
 
+  def test_normalize_additional_properties_schema_path_bool(self):
+    from jsonschema_path import SchemaPath
+
+    from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import (
+      _normalize_additional_properties,
+    )
+
+    assert _normalize_additional_properties(
+      SchemaPath.from_dict({'additionalProperties': False})
+    ) is False
+    assert _normalize_additional_properties(
+      SchemaPath.from_dict({'additionalProperties': True})
+    ) is True
+
+  def test_recursive_ref_at_anonymous_root_stops_without_wildcard(self):
+    schemas = {
+      'Node': {
+        'allOf': [
+          {'$ref': '#/components/schemas/Node'},
+          _object({'id': _STRING}),
+        ]
+      }
+    }
+
+    endpoint = _adapt_plain_dict(
+      _body({'$ref': '#/components/schemas/Node'}),
+      components={'schemas': schemas},
+    )
+    params = _summarize(endpoint['body_param_names'], 'body_param_name_id')
+
+    assert params == [(1, 'id', 'id', None, False)]
+
+  def test_schema_without_type_items_or_all_of_is_treated_as_leaf(self, tmp_path):
+    endpoints = _adapt(tmp_path, _body(_object({'payload': {}})))
+    params = _summarize(endpoints[0]['body_param_names'], 'body_param_name_id')
+
+    assert params == [(1, 'payload', 'payload', None, False)]
+    assert 'body_param_names' not in _adapt(tmp_path, _body({'description': 'Anything'}))[0]
+
+  def test_request_body_media_type_without_schema_adds_no_body_params(self, tmp_path):
+    operation = {'requestBody': {'content': {'application/octet-stream': {}}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert 'body_param_names' not in endpoints[0]
+
   def test_additional_properties_schema_emits_wildcard_params(self, tmp_path):
     # Shape: { status: string, [k: string]: string[] }
     # Named field + open map of string arrays at the root.
