@@ -73,12 +73,14 @@ def search(query: str, o: Union[dict, list], options: Options = {}):
     try:
       # Read first, so a path that fails halfway leaves the object unchanged.
       value = path.search(o)
-      if is_replace:
-        path_options = {**options, 'handle_after_replace': handle_after_replace}
-        value = path.search(o, options=path_options)
     except (jmespath.exceptions.JMESPathError, TypeError) as e:
       # Names such as `price(usd-cents)` parse, but fail when evaluated.
       error = e
+    else:
+      if is_replace:
+        # Outside the try, so errors raised by the handlers are not hidden.
+        path_options = {**options, 'handle_after_replace': handle_after_replace}
+        value = path.search(o, options=path_options)
 
   if has_literal_key:
     if is_replace:
@@ -91,7 +93,7 @@ def search(query: str, o: Union[dict, list], options: Options = {}):
     if not is_replace:
       raise error
     Logger.instance(LOG_ID).warning(
-      f"{query} is not a valid path and no key has that name, skipping"
+      f"{query} can't be used for rewriting and no key has that name, skipping"
     )
   return value
 

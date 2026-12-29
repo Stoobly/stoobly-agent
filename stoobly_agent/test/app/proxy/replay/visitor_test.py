@@ -42,7 +42,7 @@ class TestReplace():
         assert data == {'id': 1}
 
     @pytest.mark.parametrize('name', [
-        'price(usd-cents)', 'user-data[token]', 'items[*.token',
+        'price(usd-cents)', 'user-data[token]', 'items[*.token', 'items[0:2]',
     ])
     def test_replace_warns_when_nothing_can_match(self, name: str) -> None:
         data = {'items': [{'token': 'secret'}]}
@@ -52,6 +52,15 @@ class TestReplace():
         warning = instance.return_value.warning
         warning.assert_called_once()
         assert name in warning.call_args.args[0]
+
+    def test_replace_does_not_hide_handler_errors(self) -> None:
+        def handle_replace(name, value, i):
+            raise TypeError('handler failed')
+
+        with pytest.raises(TypeError, match='handler failed'):
+            jmespath.search('user.api-key', {'user': {'api-key': 'a'}}, {
+                'handle_replace': handle_replace,
+            })
 
     def test_replace_counts_across_path_and_literal_key(self) -> None:
         data = {'user': {'api-key': 'a'}, 'user.api-key': 'b'}
