@@ -409,6 +409,24 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
+def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
+  """Return an error naming the first invalid segment of a local pointer."""
+  current = spec
+  # The loader decodes the whole fragment before splitting it.
+  for token in unquote(reference[2:]).split('/'):
+    key = _unescape_json_pointer_token(token)
+    try:
+      if isinstance(current, dict):
+        current = current[key]
+      elif isinstance(current, list):
+        current = current[int(key)]
+      else:
+        raise TypeError
+    except (KeyError, IndexError, TypeError, ValueError):
+      return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+  return None
+
+
 def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
   """
   Find an invalid non-component local reference in a spec that failed to load.
@@ -436,27 +454,9 @@ def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
     if (isinstance(reference, str) and reference.startswith('#/')
         and not reference.startswith('#/components') and reference not in checked):
       checked.add(reference)
-      # The loader decodes the whole fragment before splitting it.
-      decoded = unquote(reference[2:])
-      current = spec
-      for token in decoded.split('/'):
-        key = _unescape_json_pointer_token(token)
-        found = False
-        if isinstance(current, dict):
-          found = key in current
-          if found:
-            current = current[key]
-        elif isinstance(current, list):
-          try:
-            index = int(token)
-          except ValueError:
-            index = None
-          if (isinstance(current, list) and index is not None
-              and -len(current) <= index < len(current)):
-            current = current[index]
-            found = True
-        if not found:
-          return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+      error = _local_reference_error(spec, reference)
+      if error is not None:
+        return error
 
     pending.extend(reversed(list(node.values())))
   return None
@@ -490,8 +490,7 @@ class OpenApiEndpointAdapter():
         reference and the path segment at which resolution failed.
     """
     from openapi_core import OpenAPI
-
-    spec = {}
+    from referencing.exceptions import PointerToNowhere
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -504,20 +503,24 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
+    try:
       try:
-        openApi = OpenAPI.from_dict(file_data)
-        spec = openApi.spec
-      except Exception as error:
-        # openapi-core validates references while loading the file.
-        from referencing.exceptions import Unresolvable
-
-        if isinstance(error, (Unresolvable, KeyError, IndexError, TypeError, ValueError)):
-          reference_error = _find_invalid_local_reference(file_data)
-          if reference_error is not None:
-            raise reference_error from error
+        spec = OpenAPI.from_dict(file_data).spec
+      except (KeyError, IndexError, TypeError, ValueError) as error:
+        # Some invalid array indices and scalar traversals lack pointer metadata.
+        reference_error = _find_invalid_local_reference(file_data)
+        if reference_error is not None:
+          raise reference_error from error
         raise
 
-    return self.adapt(spec)
+      return self.adapt(spec)
+    except PointerToNowhere as error:
+      # Request body schemas can be resolved lazily during adaptation.
+      if error.resource.contents is file_data and error.ref.startswith('/'):
+        reference_error = _local_reference_error(file_data, '#' + error.ref)
+        if reference_error is not None:
+          raise reference_error from None
+      raise
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:
     self.spec = spec  # Store spec for use in __dereference
