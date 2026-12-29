@@ -44,6 +44,26 @@ class Test():
     expected_id = resolved_alias_values[0]
     assert response['id'] == expected_id, self.value_not_match_error(response['id'], expected_id)
 
+  def test_passes_matching_alias_for_path_and_literal_key(self, trace):
+    params = {'user': {'api-key': 'a'}, 'user.api-key': 'b'}
+    param_names = [{'alias_id': 1, 'name': 'api-key', 'query': 'user.api-key'}]
+    id_to_alias = {1: {'name': ':apiKey'}}
+    calls = []
+
+    def handle_replace(name, value, alias_context):
+      alias_context.resolved_aliases.append(f"alias-{value}")
+      return f"new-{value}"
+
+    rewrite_params(
+      params, param_names, id_to_alias,
+      AliasResolver(trace, alias_resolve_strategy.LIFO),
+      handle_replace=handle_replace,
+      handle_after_replace=lambda name, value, alias: calls.append((value, alias)),
+    )
+
+    assert params == {'user': {'api-key': 'new-a'}, 'user.api-key': 'new-b'}
+    assert calls == [('a', 'alias-a'), ('b', 'alias-b')]
+
   def test_rewrites_list_of_dicts(self, trace):
     response = [{
       'id': 1,

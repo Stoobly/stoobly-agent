@@ -538,6 +538,21 @@ class TestScenarioChange:
         assert delimiter_count > 1
         assert sorted(messages) == sorted(f'Request {i}' for i in range(400))
 
+    def test_own_message_uses_active_scenario(self, data_rules, log_path):
+        """A message the logger writes itself is labelled with the active scenario."""
+        data_rules.scenario_key = 'scenario-a'
+
+        # Log directly, as the logger does for its own messages, so no
+        # scenario_key is attached to the record beforehand
+        InterceptedRequestsLogger._logger.error('Failed to read log file')
+
+        entries = [
+            entry for entry in self.read_entries(log_path)
+            if entry.get('message') == 'Failed to read log file'
+        ]
+        assert len(entries) == 1
+        assert entries[0]['scenario_key'] == 'scenario-a'
+
 
 class TestFileOperations:
     """Tests for file operations."""

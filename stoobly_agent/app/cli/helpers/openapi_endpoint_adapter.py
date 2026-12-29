@@ -41,6 +41,9 @@ _OPENAPI_DEFAULT_TYPES = {
   'object': dict,
 }
 
+# Keywords other than `properties` that describe what a schema contains
+_CONTENT_KEYWORDS = ('allOf', 'anyOf', 'items', 'oneOf', 'patternProperties')
+
 
 def _md5_hex(value: str) -> str:
   return hashlib.md5(value.encode('utf-8')).hexdigest()
@@ -192,6 +195,27 @@ def _normalize_additional_properties(schema):
   return additional
 
 
+def _allows_only_named_properties(schema: SchemaPath | dict) -> bool:
+  """
+  Whether an object is closed and only ``properties`` can declare its keys.
+
+  Arrays ignore ``additionalProperties: false``. Next to a keyword that describes the
+  contents another way (e.g. ``allOf``), it must not replace those contents.
+
+  Args:
+    schema: A dereferenced schema.
+
+  Returns:
+    True if any key missing from ``properties`` can be rejected.
+  """
+  if _normalize_additional_properties(schema) is not False:
+    return False
+  if schema.get('type') == 'array':
+    return False
+
+  return not any(keyword in schema.keys() for keyword in _CONTENT_KEYWORDS)
+
+
 @dataclass
 class _AllOfScope:
   """Required names and emitted properties for one composed object."""
@@ -273,18 +297,20 @@ class _SchemaParamWalker():
     # Explicit scalar types win over a leftover `items` key (invalid but common when editing specs)
     scalar_types = ('string', 'number', 'integer', 'boolean')
 
+    # A closed object is walked even without properties, to preserve its closed constraint
+    closed_object = _allows_only_named_properties(schema)
+
     # A schema is traversable if it has nested schema objects (including additionalProperties)
-    # An object with additionalProperties: false is also traversable to preserve the closed constraint
-    # If additionalProperties is false without an explicit object type, we also treat it as an object
     traversable = (
-      schema.get('properties') or schema.get('items') or schema.get('allOf') or has_additional_schema or (additional is False)
+      schema.get('properties') or schema.get('items') or schema.get('allOf')
+      or has_additional_schema or closed_object
     )
 
     if explicit_type in scalar_types:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
     elif not traversable:
       self.__visit_leaf(name, schema, node_id, parent_id, query, override_required)
-    elif 'properties' in schema.keys() or has_additional_schema or additional is False:
+    elif 'properties' in schema.keys() or has_additional_schema or closed_object:
       self.__visit_object(
         name, schema, node_id, parent_id, query, override_required, children_parent_id,
         all_of_scope,
@@ -592,15 +618,6 @@ class OpenApiEndpointAdapter():
     if client_credentials and client_credentials.get('scopes') is None:
       client_credentials['scopes'] = {}
 
-  def __get_most_recent_param(self, literal_params: dict):
-    return list(literal_params)[-1] if literal_params else None
-
-  def __get_second_most_recent_param(self, literal_params: dict):
-    if not literal_params or len(literal_params) < 2:
-      return None
-
-    return list(literal_params)[-2]
-
   # Returns the node's referenced schema, if it is a $ref
   def __deref(self, node):
     if '$ref' in node.keys():
@@ -725,49 +742,6 @@ class OpenApiEndpointAdapter():
 
   def __urljoin(self, *args: str):
     return reduce(self.__join_slash, args) if args else ''
-
-  def __to_simple_dict(self, complex_dict):
-    simple_dict = {}
-    for key, val in complex_dict.items():
-      simple_dict[key] = val['value']
-
-    return simple_dict
-
-  def __build_url(self, host, scheme, port, path, query):
-    s = host
-    if scheme and len(scheme) > 0:
-      s = f"{scheme}://{s}"
-
-    if port != None:
-      if not ((scheme == 'https' and port == 443) or (scheme == 'http' and port == 80)):
-        s = f"{s}:{port}"
-
-    s += path
-
-    _query = query
-    if _query and len(_query) > 0:
-      s = f"{s}?{_query}"
-
-    return s
-
-  # https://swagger.io/docs/specification/data-models/data-types/
-  def __convert_open_api_type(self, open_api_type: str) -> str:
-    type_map = {
-      'string': str(str),
-      'number': str(float),
-      'integer': str(int),
-      'boolean': str(bool),
-      'array': str(list),
-      'object': str(dict)
-    }
-    return type_map.get(open_api_type, str(dict))
-
-  def __open_api_to_default_python_type(self, open_api_type: str):
-    return _default_python_value(open_api_type)
-
-  def __num_variables(self, url: str) -> int:
-    num = url.count('{')
-    return num
 
   def __evaluate_servers(self, servers: SchemaPath) -> List[dict]:
     if not servers:

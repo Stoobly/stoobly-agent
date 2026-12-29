@@ -2,7 +2,7 @@ import pdb
 import pytest
 import base64
 
-from stoobly_agent.app.proxy.replay.body_parser_service import decode_response, encode_response
+from stoobly_agent.app.proxy.replay.body_parser_service import decode_params, decode_response, encode_response
 
 @pytest.fixture
 def multipart_string():
@@ -118,3 +118,23 @@ class TestMultipart():
     
     result = decode(headers, 123)  # int instead of bytes/str
     assert result == 123
+
+class TestFormUrlencoded():
+
+  @pytest.fixture
+  def form_content_type(self):
+    return 'application/x-www-form-urlencoded'
+
+  @pytest.mark.parametrize('body', [
+    'a=1&b=2&a=3', 'a=&b=1', 'a=x+y%26z', 'a=%C3%A9', 'a=%E9', ''
+  ])
+  def test_params_round_trip(self, body: str, form_content_type: str):
+    for content in [body, body.encode()]:
+      assert encode_response(decode_params(content, form_content_type), form_content_type) == body
+
+  def test_encodes_list_as_repeated_fields(self, form_content_type: str):
+    assert encode_response({'a': ['1', '2'], 'b': 3}, form_content_type) == 'a=1&a=2&b=3'
+
+  def test_encodes_decoded_response(self, form_content_type: str):
+    decoded = decode_response(b'a=1&b=2&a=3', form_content_type)
+    assert encode_response(decoded, form_content_type) == 'a=1&a=3&b=2'

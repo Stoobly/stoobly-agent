@@ -1,11 +1,13 @@
 import datetime
 from pathlib import Path
 from typing import List, Optional
+from unittest.mock import patch
 
 import pytest
 import yaml
 
 from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
+from stoobly_agent.app.cli.helpers import openapi_endpoint_adapter as _adapter_module
 from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import OpenApiEndpointAdapter
 
 _STRING = {'type': 'string'}
@@ -601,6 +603,41 @@ class TestOpenApiEndpointAdapterSchemaWalking():
 
     assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('p', False)]
 
+  @pytest.mark.parametrize('schema', [
+    {'type': 'array', 'items': _STRING},
+    {'items': _STRING},
+    {'type': 'array', 'items': _object({'name': _STRING}, required=['name'])},
+    {'allOf': [{'$ref': '#/components/schemas/Pet'}, _object({'id': _STRING}, required=['id'])]},
+    {'type': 'object', 'oneOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+    {'type': 'object', 'anyOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+  ], ids=['array', 'untyped-array', 'array-of-objects', 'all-of', 'one-of', 'any-of'])
+  @pytest.mark.parametrize('nested', [False, True], ids=['root', 'nested'])
+  def test_additional_properties_false_does_not_hide_other_contents(
+    self, tmp_path: Path, schema: dict, nested: bool,
+  ) -> None:
+    """The flag must not change how arrays and composed schemas are walked."""
+    def params(value: dict) -> Optional[List[dict]]:
+      root = _object({'p': value}, required=['p']) if nested else value
+      return _adapt(tmp_path, _body(root))[0].get('body_param_names')
+
+    assert params({**schema, 'additionalProperties': False}) == params(schema)
+
+  @pytest.mark.parametrize(('schema', 'inferred_type'), [
+    ({'type': 'array'}, 'Array'),
+    ({'type': 'object', 'patternProperties': {'^x-': _STRING}}, 'Hash'),
+  ], ids=['array-without-items', 'pattern-properties'])
+  def test_schema_with_unlisted_contents_is_not_marked_closed(
+    self, schema: dict, inferred_type: str,
+  ) -> None:
+    """Uses a plain dict because these schemas are not valid in an OpenAPI 3.0 file."""
+    body = _body(_object({'p': {**schema, 'additionalProperties': False}}))
+
+    params = _adapt_plain_dict(body)['body_param_names']
+
+    assert [
+      (p['query'], p['inferred_type'], p.get('allows_additional_properties')) for p in params
+    ] == [('p', inferred_type, None)]
+
   def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
     schema = _object({
       'owner': _object({'name': _STRING}, required=['id']),
@@ -686,6 +723,50 @@ class TestOpenApiEndpointAdapterPathAliases():
     endpoint = OpenApiEndpointAdapter().adapt(spec)[0]
 
     assert endpoint['aliases'] == [{'id': 1, 'name': '{id}'}]
+
+  # Merging dedupes by (name, in) before aliases are built, so a duplicate path
+  # parameter never reaches the alias guard through a spec; exercise the guard
+  # directly and check it keeps one entry
+  def test_path_alias_guard_ignores_a_second_entry_for_the_same_name(self):
+    endpoint = {'aliases': [{'id': 1, 'name': '{id}'}]}
+
+    adapter = OpenApiEndpointAdapter()
+    adapter._OpenApiEndpointAdapter__add_path_alias(endpoint, {'name': 'id'})
+
+    assert endpoint['aliases'] == [{'id': 1, 'name': '{id}'}]
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterCookieParameters():
+  # There is no cookie component on an endpoint, so a cookie parameter is
+  # ignored while its query and header siblings are still applied
+  def test_cookie_parameter_is_ignored_and_siblings_are_kept(self, tmp_path):
+    operation = {'parameters': [
+      {'name': 'session', 'in': 'cookie', 'required': True, 'schema': _STRING},
+      {'name': 'q', 'in': 'query', 'schema': _STRING},
+      {'name': 'X-Trace', 'in': 'header', 'schema': _STRING},
+    ]}
+
+    endpoint = _adapt(tmp_path, operation)[0]
+
+    assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
+      (1, 'q', 'q', None, False),
+    ]
+    assert [header['name'] for header in endpoint['header_names']] == ['X-Trace']
+    assert 'cookies' not in endpoint
+    assert 'aliases' not in endpoint
+
+  def test_cookie_parameter_is_ignored_in_a_plain_dict_spec(self):
+    endpoint = _adapt_plain_dict({'parameters': [
+      {'name': 'session', 'in': 'cookie', 'schema': _STRING},
+      {'name': 'q', 'in': 'query', 'schema': _STRING},
+    ]})
+
+    assert _summarize(endpoint['query_param_names'], 'query_param_name_id') == [
+      (1, 'q', 'q', None, False),
+    ]
+    assert 'header_names' not in endpoint
+    assert 'aliases' not in endpoint
 
 
 @pytest.mark.openapi
@@ -1029,3 +1110,124 @@ class TestOpenApiEndpointAdapterOauth2Scopes():
     schemes = {'oauth': {'type': 'oauth2', 'flows': {'implicit': {'authorizationUrl': 'https://example.com/auth', 'scopes': {}}}}}
 
     assert len(_adapt(tmp_path, security_schemes=schemes)) == 1
+
+  # No oauth2 scheme among the security schemes leaves the spec untouched
+  def test_no_oauth2_scheme_among_the_security_schemes(self, tmp_path):
+    schemes = {'key': {'type': 'apiKey', 'in': 'header', 'name': 'X-Api-Key'}}
+
+    endpoints = _adapt(tmp_path, security_schemes=schemes)
+
+    assert len(endpoints) == 1
+    assert endpoints[0]['method'] == 'POST'
+    assert endpoints[0]['path'] == '/pets'
+
+  def test_no_oauth2_scheme_with_multiple_non_oauth2_schemes(self, tmp_path):
+    schemes = {
+      'key': {'type': 'apiKey', 'in': 'header', 'name': 'X-Api-Key'},
+      'basic': {'type': 'http', 'scheme': 'basic'},
+    }
+
+    assert len(_adapt(tmp_path, security_schemes=schemes)) == 1
+
+  def test_empty_security_schemes_has_no_oauth2_scheme(self, tmp_path):
+    spec_path = tmp_path / 'spec.yaml'
+    spec_path.write_text(yaml.safe_dump({
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {'/pets': {'post': {'responses': {'200': {'description': 'ok'}}}}},
+      'components': {'securitySchemes': {}},
+    }, sort_keys=False))
+
+    assert len(OpenApiEndpointAdapter().adapt_from_file(spec_path)) == 1
+
+
+@pytest.mark.openapi
+class TestOpenApiEndpointAdapterRequiredParamValues():
+  # A required leaf, object, or array param gets one default value of its type
+  def test_required_query_param_gets_a_single_default_value(self):
+    endpoint = _adapt_plain_dict({'parameters': [
+      {'name': 'q', 'in': 'query', 'required': True, 'schema': _STRING},
+    ]})
+
+    assert endpoint['query_param_names'][0]['is_required'] is True
+    assert endpoint['query_param_names'][0]['values'] == ['']
+
+  def test_required_object_body_param_gets_an_empty_object_value(self, tmp_path):
+    schema = _object(
+      {'meta': {'type': 'object', 'properties': {'x': _STRING}}},
+      required=['meta'],
+    )
+
+    endpoints = _adapt(tmp_path, _body(schema))
+
+    meta, child = endpoints[0]['body_param_names']
+    assert meta['is_required'] is True
+    assert meta['values'] == [{}]
+    assert child['name'] == 'x'
+    assert child['query'] == 'meta.x'
+    assert child['body_param_name_id'] == 1
+    assert 'values' not in child
+
+  def test_required_array_body_param_gets_an_empty_array_value(self, tmp_path):
+    schema = _object(
+      {'tags': {'type': 'array', 'items': _STRING}},
+      required=['tags'],
+    )
+
+    endpoints = _adapt(tmp_path, _body(schema))
+
+    tags, element = endpoints[0]['body_param_names']
+    assert tags['is_required'] is True
+    assert tags['values'] == [[]]
+    assert element['name'] == 'tagsElement'
+    assert element['query'] == 'tags[*]'
+    assert element['body_param_name_id'] == 1
+    assert 'values' not in element
+
+  # SchemaBuilder drops a literal param's own values when it builds the
+  # endpoint param, so conversion always starts from no values and appends
+  # the type default exactly once; forcing a build that keeps values covers
+  # the already-has-values path, which must append rather than replace
+  def test_required_param_that_already_has_values_keeps_them_and_appends(self):
+    class _ValuesKeepingBuilder:
+      def build(self, literal_params):
+        return [{
+          'name': 'q',
+          'query': 'q',
+          'is_required': True,
+          'inferred_type': 'String',
+          'is_deterministic': True,
+          'id': 1,
+          'query_param_name_id': None,
+          'values': ['hello'],
+        }]
+
+    endpoint = {'id': 42}
+    adapter = OpenApiEndpointAdapter()
+
+    with patch.object(_adapter_module, 'SchemaBuilder', lambda *args: _ValuesKeepingBuilder()):
+      adapter._OpenApiEndpointAdapter__convert_literal_component_param(
+        endpoint, [{'name': 'q'}], 'query_param_name',
+      )
+
+    assert endpoint['query_param_names'][0]['values'] == ['hello', '']
+    assert endpoint['query_param_names'][0]['is_required'] is True
+
+  # The public conversion paths (query, body, response) each run once per
+  # endpoint, so the extend branch is exercised directly: new params are
+  # appended after the ones already on the endpoint
+  def test_converting_params_twice_appends_to_the_existing_component(self):
+    endpoint = {'id': 42, 'query_param_names': [{'name': 'preexisting'}]}
+
+    adapter = OpenApiEndpointAdapter()
+    adapter._OpenApiEndpointAdapter__convert_literal_component_param(
+      endpoint,
+      [{'name': 'q', 'query': 'q', 'required': False, 'id': 1, 'parent_id': None}],
+      'query_param_name',
+    )
+
+    assert [param['name'] for param in endpoint['query_param_names']] == ['preexisting', 'q']
+    assert endpoint['query_param_names'][0] == {'name': 'preexisting'}
+    converted = endpoint['query_param_names'][1]
+    assert converted['is_required'] is False
+    assert 'values' not in converted

@@ -126,7 +126,59 @@ class TestRewriteParams():
 
     query_params = facade.query
     assert query_params['project_id'] == ''
- 
+
+  @pytest.mark.parametrize('present', [True, False])
+  def test_rewrites_header_that_looks_like_a_path(
+    self, mitmproxy_get_request: MitmproxyRequest, present: bool
+  ):
+    if present:
+      mitmproxy_get_request.headers['user.api-key'] = 'secret'
+
+    rewrite_rule = RewriteRule({
+      'methods': ['GET'],
+      'pattern': r'.*?/requests(?:\?.*)?',
+      'parameter_rules': [{
+        'modes': [intercept_mode.RECORD],
+        'name': 'user.api-key',
+        'type': request_component.HEADER,
+        'value': 'REDACTED',
+      }]
+    })
+
+    facade = MitmproxyRequestFacade(mitmproxy_get_request)
+    facade.with_parameter_rules([rewrite_rule])
+    facade.rewrite()
+
+    assert facade.headers['user.api-key'] == 'REDACTED'
+    assert facade.headers['access-token'] == '123'
+
+  @pytest.mark.parametrize('name', [
+    'user.api-key', 'card-numbers[]', 'user-data[token]',
+  ])
+  @pytest.mark.parametrize('present', [True, False])
+  def test_rewrites_query_param_that_looks_like_a_path(
+    self, mitmproxy_get_request: MitmproxyRequest, name: str, present: bool
+  ):
+    if present:
+      mitmproxy_get_request.query[name] = 'secret'
+
+    rewrite_rule = RewriteRule({
+      'methods': ['GET'],
+      'pattern': r'.*?/requests(?:\?.*)?',
+      'parameter_rules': [{
+        'modes': [intercept_mode.RECORD],
+        'name': name,
+        'type': request_component.QUERY_PARAM,
+        'value': 'REDACTED',
+      }]
+    })
+
+    facade = MitmproxyRequestFacade(mitmproxy_get_request)
+    facade.with_parameter_rules([rewrite_rule])
+    facade.rewrite()
+
+    assert dict(facade.query) == {'project_id': '1', name: 'REDACTED'}
+
   def test_rewrites_body_param(self, mitmproxy_post_request: MitmproxyRequest):
     parameter_rule = {
       'modes': [intercept_mode.RECORD],
@@ -147,6 +199,66 @@ class TestRewriteParams():
     body = facade.body
     body_params = json.loads(body)
     assert body_params['age'] == '' 
+
+  class TestWhenFormBody():
+
+    @staticmethod
+    def rewrite(body: bytes, *names, content_type='application/x-www-form-urlencoded') -> bytes:
+      request = MitmproxyRequest.make(
+        'POST', 'https://stoobly.com/users', body, {'content-type': content_type}
+      )
+      rewrite_rule = RewriteRule({
+        'methods': ['POST'],
+        'pattern': '.*',
+        'parameter_rules': [{
+          'modes': [intercept_mode.RECORD],
+          'name': name,
+          'type': request_component.BODY_PARAM,
+          'value': 'REDACTED',
+        } for name in names]
+      })
+
+      facade = MitmproxyRequestFacade(request)
+      facade.with_parameter_rules([rewrite_rule])
+      facade.rewrite()
+
+      assert request.headers['content-type'] == content_type
+      assert request.headers['content-length'] == str(len(request.raw_content))
+      return request.content
+
+    def test_replaces_only_named_field(self):
+      assert self.rewrite(b'token=abc&other=1', 'token') == b'token=REDACTED&other=1'
+
+    def test_replaces_when_content_type_has_charset(self):
+      content_type = 'application/x-www-form-urlencoded; charset=utf-8'
+      body = self.rewrite(b'a=1&x-token=abc', 'x-token', content_type=content_type)
+      assert body == b'a=1&x-token=REDACTED'
+
+    def test_applies_multiple_rules(self):
+      assert self.rewrite(b'token=abc&a=1&key=def', 'token', 'key') == b'token=REDACTED&a=1&key=REDACTED'
+
+    def test_keeps_other_repeated_and_blank_fields(self):
+      body = self.rewrite(b'tag=a&token=abc&tag=b&empty=&q=a+b%26c', 'token')
+      assert body == b'tag=a&token=REDACTED&tag=b&empty=&q=a+b%26c'
+
+    def test_leaves_no_original_value_when_named_field_repeats(self):
+      # Same as a repeated query param
+      assert self.rewrite(b'token=abc&a=1&token=def', 'token') == b'token=REDACTED&a=1'
+
+    def test_keeps_other_fields_when_named_field_is_missing(self):
+      # Same as query params and JSON bodies, the field is added
+      assert self.rewrite(b'a=1&a=2', 'token') == b'a=1&a=2&token=REDACTED'
+
+    def test_replaces_only_named_field_in_json_body(self):
+      # curl -d sends JSON with a form content type by default
+      body = self.rewrite(b'{"token": "a=b", "other": [1]}', 'token')
+      assert body == b'{"token": "REDACTED", "other": [1]}'
+
+    def test_drops_body_that_is_not_a_form(self):
+      assert self.rewrite(b'token: abc', 'token') == b'token=REDACTED'
+
+    def test_keeps_non_utf8_values(self):
+      assert self.rewrite(b'name=%E9&token=abc', 'token') == b'name=%E9&token=REDACTED'
 
 class TestRewriteUrl():
 
