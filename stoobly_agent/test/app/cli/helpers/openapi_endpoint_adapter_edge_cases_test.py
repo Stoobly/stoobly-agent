@@ -97,6 +97,32 @@ def _body_params(tmp_path, schema: dict) -> List[tuple]:
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterSchemaWalking():
+  def test_named_tmp_property_is_not_anonymous(self, tmp_path: Path) -> None:
+    """A literal schema property named tmp must retain its name and descendants."""
+    schema = _object({'tmp': _object({'child': _STRING}, required=['child'])}, required=['tmp'])
+
+    assert _body_params(tmp_path, schema) == [
+      (1, 'tmp', 'tmp', None, True),
+      (2, 'child', 'tmp.child', 1, True),
+    ]
+
+  def test_named_tmp_property_in_all_of_is_required(self, tmp_path: Path) -> None:
+    """A required literal property in an allOf must not be mistaken for the root."""
+    schema = {'allOf': [_object({'tmp': _STRING}), _object({}, required=['tmp'])]}
+
+    assert _body_params(tmp_path, schema) == [(1, 'tmp', 'tmp', None, True)]
+
+  def test_named_tmp_query_parameter_is_not_anonymous(self, tmp_path: Path) -> None:
+    """A query parameter named tmp must be preserved with its required flag."""
+    operation = {'parameters': [
+      {'name': 'tmp', 'in': 'query', 'required': True, 'schema': _STRING},
+    ]}
+
+    endpoints = _adapt(tmp_path, operation)
+    assert _summarize(endpoints[0]['query_param_names'], 'query_param_name_id') == [
+      (1, 'tmp', 'tmp', None, True),
+    ]
+
   def test_nested_object_params_reference_their_parent(self, tmp_path):
     params = _body_params(tmp_path, _object({'a': _STRING, 'b': _object({'c': _STRING})}))
 

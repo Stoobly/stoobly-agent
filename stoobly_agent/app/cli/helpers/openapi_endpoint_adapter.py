@@ -27,9 +27,9 @@ HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "tra
 
 _DEFAULT_PORTS = {'https': '443', 'http': '80'}
 
-# Name given to the schema object at the root of a body/response, or to an `allOf` part.
-# It is not a real property, so it never produces a param of its own.
-_ANONYMOUS = 'tmp'
+# Sentinel for the schema object at the root of a body/response or an `allOf` part.
+# None cannot collide with an actual property name (which is always a string).
+_ANONYMOUS = None
 
 # https://swagger.io/docs/specification/data-models/data-types/
 _OPENAPI_DEFAULT_TYPES = {
@@ -160,8 +160,8 @@ def _default_python_value(open_api_type: str):
 # Generates the entire query string for a property
 # Ex: Pets[*].name for property 'name' of a 'Pet' element in the 'Pets' array
 # Ex: message.* for an additionalProperties value under 'message'
-def _build_query(prefix: str, name: str) -> str:
-  if name == _ANONYMOUS:
+def _build_query(prefix: str, name: str | None) -> str:
+  if name is _ANONYMOUS:
     return prefix
   if name.endswith('Element'):
     return f"{prefix}[*]"
@@ -239,14 +239,14 @@ class _SchemaParamWalker():
     self._active_schemas = set()
 
   # Ids continue after the params collected so far, e.g. when walking several query params in a row
-  def walk_root(self, name: str, schema, override_required=False):
+  def walk_root(self, name: str | None, schema, override_required=False):
     self._last_id = len(self.params)
     self.walk(name, schema, override_required=override_required)
 
   # `name` is the name of the schema object, i.e. the name of the body_param_name or response_param_name component
   # An anonymous schema (the root of a body/response, or an allOf part) adds no param of its own
   def walk(
-    self, name: str, schema, parent_id=None, query_prefix='',
+    self, name: str | None, schema, parent_id=None, query_prefix='',
     override_required=False, all_of_scope: _AllOfScope | None = None,
   ) -> None:
     schema = self._dereference(schema)
@@ -269,7 +269,7 @@ class _SchemaParamWalker():
   # this property so strict contract tests still see the key, add an open wildcard
   # below it so any keys under the recursive value match, and stop descending.
   def __visit_recursive_reference(self, name, parent_id, query_prefix, override_required):
-    if name == _ANONYMOUS:
+    if name is _ANONYMOUS:
       return
 
     query = _build_query(query_prefix, name)
@@ -280,10 +280,10 @@ class _SchemaParamWalker():
     self.params.append(_make_param('AdditionalProperty', 'value', None, False, wildcard_query, wildcard_id, node_id))
 
   def __walk(
-    self, name: str, schema, parent_id, query_prefix: str,
+    self, name: str | None, schema, parent_id, query_prefix: str,
     override_required: bool, all_of_scope: _AllOfScope | None,
   ) -> None:
-    anonymous = name == _ANONYMOUS
+    anonymous = name is _ANONYMOUS
     query = _build_query(query_prefix, name)
 
     node_id = None if anonymous else self.__claim_id()
@@ -337,7 +337,7 @@ class _SchemaParamWalker():
 
   # Ex: {'name': {'type': 'string', 'description': 'Name of pet', 'Example': 'Buddy'}}
   def __visit_leaf(self, name, schema, node_id, parent_id, query, override_required):
-    if name == _ANONYMOUS:
+    if name is _ANONYMOUS:
       return
 
     default_value = _default_python_value(schema.get('type', 'object'))
@@ -354,7 +354,7 @@ class _SchemaParamWalker():
     )
     additional = _normalize_additional_properties(schema)
 
-    if name != _ANONYMOUS:
+    if name is not _ANONYMOUS:
       param = _make_param(name, 'value', {}, override_required, query, node_id, parent_id)
       if additional is False:
         param['allows_additional_properties'] = False
@@ -370,8 +370,7 @@ class _SchemaParamWalker():
         )
         # A named property emits its own parameter before any descendants.
         if (
-          all_of_scope is not None and property_key != _ANONYMOUS
-          and len(self.params) > param_index
+          all_of_scope is not None and len(self.params) > param_index
         ):
           all_of_scope.properties.append(self.params[param_index])
 
@@ -381,7 +380,7 @@ class _SchemaParamWalker():
 
   # Ex: {'tmp': {'type': 'array', 'items': {'$ref': '#/components/schemas/NewPet'}}}
   def __visit_array(self, name, schema, node_id, parent_id, query, override_required):
-    if name == _ANONYMOUS:
+    if name is _ANONYMOUS:
       self.walk('Element', schema['items'], parent_id, query)
       return
 
@@ -393,7 +392,7 @@ class _SchemaParamWalker():
     self, name, schema, node_id, parent_id, query, override_required,
     children_parent_id, all_of_scope: _AllOfScope | None,
   ) -> None:
-    if name != _ANONYMOUS:
+    if name is not _ANONYMOUS:
       self.params.append(_make_param(name, 'value', {}, override_required, query, node_id, parent_id))
 
     owns_scope = all_of_scope is None
