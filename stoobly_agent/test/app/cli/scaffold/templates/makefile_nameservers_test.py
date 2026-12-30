@@ -11,17 +11,9 @@ MAKEFILE_PATH = os.path.join(os.path.dirname(templates_pkg.__file__), 'app', '.M
 
 # The VPN connection is listed first, the default route connection (wlp2s0) second.
 RESOLVECTL_VPN_FIRST = """\
-Global
-       Protocols: +LLMNR +mDNS -DNSOverTLS DNSSEC=no/unsupported
-
-Link 2 (tun0)
-      DNS Servers: 10.8.0.1
-       DNS Domain: ~corp.example
-
-Link 3 (wlp2s0)
-    Current Scopes: DNS
-Current DNS Server: 192.168.1.1
-       DNS Servers: 192.168.1.1 192.168.1.2
+Global:
+Link 2 (tun0): 10.8.0.1
+Link 3 (wlp2s0): 192.168.1.1 192.168.1.2
 """
 
 DEFAULT_ROUTES = """\
@@ -43,7 +35,7 @@ class TestNameserversTarget:
 
     Args:
       tmp_path: Directory for the fake commands and the app dir.
-      resolvectl_output: What the fake `resolvectl status` prints.
+      resolvectl_output: What the fake `resolvectl dns` prints.
       routes: What the fake `ip -4 route show default` prints.
 
     Returns:
@@ -51,10 +43,10 @@ class TestNameserversTarget:
     """
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
-    (tmp_path / 'resolvectl_status').write_text(resolvectl_output)
+    (tmp_path / 'resolvectl_dns').write_text(resolvectl_output)
     (tmp_path / 'default_routes').write_text(routes)
 
-    _fake_command(bin_dir, 'resolvectl', f'cat "{tmp_path}/resolvectl_status"\n')
+    _fake_command(bin_dir, 'resolvectl', f'cat "{tmp_path}/resolvectl_dns"\n')
     _fake_command(bin_dir, 'ip', f'cat "{tmp_path}/default_routes"\n')
     # The target reads /etc/resolv.conf, pretend the host uses the stub resolver
     _fake_command(bin_dir, 'grep', f"""\
@@ -98,15 +90,40 @@ class TestNameserversTarget:
     assert nameserver == '10.8.0.1'
 
   def test_prefers_global_servers_over_default_route_connection(self, tmp_path):
-    output = RESOLVECTL_VPN_FIRST.replace(
-      'Global\n', 'Global\n       DNS Servers: 172.17.0.1 192.0.2.53\n'
-    )
+    output = RESOLVECTL_VPN_FIRST.replace('Global:', 'Global: 172.17.0.1 192.0.2.53')
 
     assert self._run(tmp_path, output, DEFAULT_ROUTES) == '172.17.0.1'
 
   def test_skips_loopback_global_server(self, tmp_path):
-    output = RESOLVECTL_VPN_FIRST.replace(
-      'Global\n', 'Global\n       DNS Servers: 127.0.0.1\n'
-    )
+    output = RESOLVECTL_VPN_FIRST.replace('Global:', 'Global: 127.0.0.1')
 
     assert self._run(tmp_path, output, DEFAULT_ROUTES) == '192.168.1.1'
+
+  def test_uses_any_link_when_global_only_has_a_loopback_server(self, tmp_path):
+    output = RESOLVECTL_VPN_FIRST.replace('Global:', 'Global: 127.0.0.1')
+
+    assert self._run(tmp_path, output, '') == '10.8.0.1'
+
+  def test_skips_ipv6_server_listed_before_ipv4(self, tmp_path):
+    output = RESOLVECTL_VPN_FIRST.replace('192.168.1.1 192.168.1.2', 'fe80::1%3 192.168.1.1')
+
+    assert self._run(tmp_path, output, DEFAULT_ROUTES) == '192.168.1.1'
+
+  def test_uses_default_route_without_metric_first(self, tmp_path):
+    routes = DEFAULT_ROUTES + 'default dev ppp0 scope link\n'
+    output = RESOLVECTL_VPN_FIRST + 'Link 4 (ppp0): 172.16.0.1\n'
+
+    assert self._run(tmp_path, output, routes) == '172.16.0.1'
+
+  def test_writes_no_server_when_none_is_reachable(self, tmp_path):
+    assert self._run(tmp_path, 'Global: 127.0.0.1\nLink 2 (eth0): fe80::1%2\n', '') == ''
+
+  @pytest.mark.parametrize('target', ['record', 'mock', 'develop'])
+  def test_runs_before_workflow_up(self, target):
+    """`workflow/up` reads .nameservers to set SERVICE_DNS, so it has to exist by then."""
+    result = subprocess.run(
+      ['make', '-n', '-f', MAKEFILE_PATH, target],
+      check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+
+    assert result.stdout.index('/.nameservers') < result.stdout.index('EXEC_COMMAND=scaffold/.up')
