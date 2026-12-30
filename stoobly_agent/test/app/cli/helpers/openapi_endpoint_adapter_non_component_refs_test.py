@@ -29,14 +29,18 @@ def _spec(paths: Dict, components: Dict = None) -> Dict:
   return spec
 
 
-def _write_body_spec(tmp_path: Path, reference: str) -> Path:
+def _write_body_spec(tmp_path: Path, schema: Dict, **sections: Dict) -> Path:
   """Write a request with a schema pointer and a literal $ref in example data."""
-  media = {'example': {'$ref': '#/data/1'}, 'schema': {'$ref': reference}}
+  media = {'example': {'$ref': '#/data/1'}, 'schema': schema}
   spec = _spec({'/pets': {'post': {
     'requestBody': {'content': {'application/json': media}},
     'responses': _OK,
   }}})
-  spec.update({'x-schemas': {}, 'x-l': [_PET], 'x-s': {'a': 5}})
+  spec.update({
+    'x-schemas': {}, 'x-l': [_PET], 'x-s': {'a': 5}, 'x-text': 'abc',
+    'x-alias': {'$ref': '#/x-l/0'}, 'x-broken': {'$ref': '#/x-l/foo'},
+  })
+  spec.update(sections)
   path = tmp_path / 'spec.json'
   path.write_text(json.dumps(spec))
   return path
@@ -326,7 +330,7 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
     ('#/x-count/value', 'value'),
     ('#/x-note/1', '1'),
     ('#/x-note/text', 'text'),
-    ('#/x-list/²', '²'),
+    ('#/x-list/Ã‚Â²', 'Ã‚Â²'),
   ])
   def test_invalid_reference_reports_reference_and_failed_part(
       self, open_api_endpoint_adapter, tmp_path, from_file, reference, failed_part):
@@ -379,25 +383,35 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
 
     assert [p['name'] for p in endpoints[0]['query_param_names']] == ['limit']
 
+  @pytest.mark.parametrize('reference', ['#/x-l/0', '#/x-alias'])
   def test_request_body_schema_at_list_index(
-      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path) -> None:
-    """A numeric index resolves the schema without interpreting the example."""
-    path = _write_body_spec(tmp_path, '#/x-l/0')
+      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path,
+      reference: str) -> None:
+    """Direct and chained references resolve without interpreting example data."""
+    path = _write_body_spec(tmp_path, {'$ref': reference})
 
     endpoints = open_api_endpoint_adapter.adapt_from_file(path)
 
     assert [p['name'] for p in endpoints[0]['body_param_names']] == ['name', 'tag']
 
-  @pytest.mark.parametrize('reference,failed_part', [
-    ('#/x-schemas/Nope', 'Nope'),
-    ('#/x-l/foo', 'foo'),
-    ('#/x-s/a/b', 'b'),
+  @pytest.mark.parametrize('schema,reference,failed_part', [
+    ({'$ref': '#/x-schemas/Nope'}, '#/x-schemas/Nope', 'Nope'),
+    ({'$ref': '#/x-l/foo'}, '#/x-l/foo', 'foo'),
+    ({'$ref': '#/x-s/a/b'}, '#/x-s/a/b', 'b'),
+    ({'$ref': '#/x-text/0'}, '#/x-text/0', '0'),
+    ({'$ref': '#/x-broken'}, '#/x-l/foo', 'foo'),
+    ({'type': 'object', 'properties': {'child': {'$ref': '#/x-s/a/b'}}},
+     '#/x-s/a/b', 'b'),
+    ({'type': 'array', 'items': {'$ref': '#/x-l/foo'}}, '#/x-l/foo', 'foo'),
+    ({'allOf': [{'$ref': '#/x-s/a/b'}]}, '#/x-s/a/b', 'b'),
+    ({'type': 'object', 'additionalProperties': {'$ref': '#/x-broken'}},
+     '#/x-l/foo', 'foo'),
   ])
   def test_invalid_request_body_schema_reference(
       self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path,
-      reference: str, failed_part: str) -> None:
-    """Report the failing schema pointer even when example data has a $ref."""
-    path = _write_body_spec(tmp_path, reference)
+      schema: Dict, reference: str, failed_part: str) -> None:
+    """Report the failing pointer even with unrelated example and extension data."""
+    path = _write_body_spec(tmp_path, schema)
 
     with pytest.raises(ValueError) as exc_info:
       open_api_endpoint_adapter.adapt_from_file(path)
@@ -405,6 +419,32 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
     assert str(exc_info.value) == (
       f'Could not resolve reference path "{reference}" at "{failed_part}"'
     )
+
+  def test_component_schema_error_ignores_example(
+      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path) -> None:
+    """Component validation can fail while loading, before adaptation starts."""
+    parent = {'type': 'object', 'properties': {'child': {'$ref': '#/x-s/a/b'}}}
+    path = _write_body_spec(
+      tmp_path, {'$ref': '#/components/schemas/Parent'},
+      components={'schemas': {'Parent': parent}},
+    )
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == 'Could not resolve reference path "#/x-s/a/b" at "b"'
+
+  def test_unrelated_adaptation_error_ignores_example(
+      self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preserve unrelated errors even with broken-looking example data."""
+    def fail_adaptation(spec: object) -> None:
+      raise ValueError('unrelated error')
+
+    adapter = OpenApiEndpointAdapter()
+    monkeypatch.setattr(adapter, 'adapt', fail_adaptation)
+    path = _write_body_spec(tmp_path, {'type': 'object'})
+    with pytest.raises(ValueError, match='^unrelated error$'):
+      adapter.adapt_from_file(path)
 
   def test_missing_parameter_does_not_blame_response_example(
       self, open_api_endpoint_adapter, tmp_path: Path) -> None:

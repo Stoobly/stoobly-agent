@@ -3,15 +3,17 @@ import itertools
 import json
 import logging
 import re
-import yaml
 
 from dataclasses import dataclass, field
 from functools import reduce
-from jsonschema_path import SchemaPath
+from traceback import walk_tb
 from typing import Callable, Dict, List, Tuple, Union
 from urllib.parse import unquote, urlparse
 
-logger = logging.getLogger(__name__)
+import yaml
+from jsonschema_path import SchemaPath
+from referencing import Resource
+from referencing.exceptions import PointerToNowhere
 
 from stoobly_agent.lib.api.interfaces.endpoints import (
   Alias,
@@ -21,6 +23,8 @@ from stoobly_agent.lib.api.interfaces.endpoints import (
 from stoobly_agent.lib.utils.python_to_ruby_type import convert_reverse
 
 from .schema_builder import SchemaBuilder
+
+logger = logging.getLogger(__name__)
 
 
 HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"]
@@ -423,38 +427,34 @@ def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
   return None
 
 
-def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
-  """
-  Find an invalid non-component local reference in a spec that failed to load.
+def _failed_local_reference(spec: Dict, error: Exception) -> str | None:
+  """Identify the local reference being resolved without searching example data."""
+  if isinstance(error, PointerToNowhere):
+    if error.resource.contents is spec:
+      return '#' + error.ref
+    return None
 
-  Args:
-    spec: The parsed OpenAPI specification.
+  # The resolver lets int() and scalar indexing errors escape without a
+  # pointer. Use only the arguments of the failing Resource.pointer call.
+  for frame, _ in walk_tb(error.__traceback__):
+    if frame.f_code is Resource.pointer.__code__:
+      resource = frame.f_locals.get('self')
+      pointer = frame.f_locals.get('pointer')
+      if getattr(resource, 'contents', None) is spec and isinstance(pointer, str):
+        return '#' + pointer
 
-  Returns:
-    An error describing the invalid reference, or None if no such reference is found.
-  """
-  pending = [spec]
-  seen = set()
-  checked = set()
-  while pending:
-    node = pending.pop()
-    if not isinstance(node, (dict, list)) or id(node) in seen:
-      continue
-    seen.add(id(node))
-
-    if isinstance(node, list):
-      pending.extend(reversed(node))
-      continue
-
-    reference = node.get('$ref')
-    if (isinstance(reference, str) and reference.startswith('#/')
-        and not reference.startswith('#/components') and reference not in checked):
-      checked.add(reference)
-      error = _local_reference_error(spec, reference)
-      if error is not None:
-        return error
-
-    pending.extend(reversed(list(node.values())))
+    # Indexing a string can succeed but leave a scalar where a mapping is
+    # expected. Recover the raw reference from the path that failed to read.
+    if isinstance(error, KeyError) and frame.f_code in (
+        SchemaPath.__getitem__.__code__, SchemaPath.__len__.__code__):
+      path = frame.f_locals.get('self')
+      if isinstance(path, SchemaPath) and path.parts:
+        try:
+          node = path.parent.read_value()[path.parts[-1]]
+        except (LookupError, TypeError, ValueError, PointerToNowhere):
+          return None
+        if isinstance(node, dict):
+          return node.get('$ref')
   return None
 
 
@@ -486,7 +486,6 @@ class OpenApiEndpointAdapter():
         reference and the path segment at which resolution failed.
     """
     from openapi_core import OpenAPI
-    from referencing.exceptions import PointerToNowhere
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -500,20 +499,12 @@ class OpenApiEndpointAdapter():
       self.__ensure_oauth2_scopes(file_data)
 
     try:
-      try:
-        spec = OpenAPI.from_dict(file_data).spec
-      except (KeyError, IndexError, TypeError, ValueError) as error:
-        # Some invalid array indices and scalar traversals lack pointer metadata.
-        reference_error = _find_invalid_local_reference(file_data)
-        if reference_error is not None:
-          raise reference_error from error
-        raise
-
+      spec = OpenAPI.from_dict(file_data).spec
       return self.adapt(spec)
-    except PointerToNowhere as error:
-      # Request body schemas can be resolved lazily during adaptation.
-      if error.resource.contents is file_data and error.ref.startswith('/'):
-        reference_error = _local_reference_error(file_data, '#' + error.ref)
+    except (PointerToNowhere, KeyError, TypeError, ValueError) as error:
+      reference = _failed_local_reference(file_data, error)
+      if isinstance(reference, str) and reference.startswith('#/'):
+        reference_error = _local_reference_error(file_data, reference)
         if reference_error is not None:
           raise reference_error from None
       raise
@@ -669,21 +660,7 @@ class OpenApiEndpointAdapter():
     # Only support first media type
     for _, media_type in content.items():
       schema = media_type.get('schema')
-      try:
-        # SchemaPath resolves the pointer lazily when testing for an empty schema.
-        has_schema = bool(schema)
-      except (TypeError, ValueError) as error:
-        # Invalid indices and scalar lookups lack pointer metadata. Inspect only
-        # this schema, since examples can contain literal $ref values.
-        raw_schema = _read_value(media_type)['schema']
-        reference = raw_schema.get('$ref') if isinstance(raw_schema, dict) else None
-        if isinstance(reference, str) and reference.startswith('#/'):
-          failure = _local_reference_error(_read_value(self.spec), reference)
-          if failure is not None:
-            raise failure from error
-        raise
-
-      if has_schema:
+      if schema:
         walker.walk_root(_ANONYMOUS, schema)
       break
 
