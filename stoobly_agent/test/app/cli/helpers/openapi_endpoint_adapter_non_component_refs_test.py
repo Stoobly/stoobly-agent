@@ -385,6 +385,69 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       'Could not resolve reference path "#/x-schemas/Nope" at "Nope"'
     )
 
+  @pytest.mark.parametrize('reference, failed_part', [
+    ('#/x-list/foo', 'foo'),
+    ('#/x-scalar/a/b', 'b'),
+  ], ids=['list', 'scalar'])
+  @pytest.mark.parametrize('wrap', [
+    lambda ref: ref,
+    lambda ref: {'type': 'object', 'properties': {'pet': ref}},
+    lambda ref: {'type': 'array', 'items': ref},
+    lambda ref: {'allOf': [_PET, ref]},
+    lambda ref: {'type': 'object', 'additionalProperties': ref},
+    lambda ref: {'$ref': '#/x-schemas/Chained'},
+  ], ids=['root', 'property', 'items', 'all_of', 'additional_properties', 'chained'])
+  def test_request_body_schema_reference_through_list_or_scalar(
+      self, open_api_endpoint_adapter, tmp_path: Path, wrap, reference: str,
+      failed_part: str) -> None:
+    """Name the pointer and its invalid part, not a literal $ref in an example."""
+    spec = _spec({'/pets': {'post': {
+      'requestBody': {'content': {'application/json': {
+        'schema': wrap({'$ref': reference}),
+        'example': {'$ref': '#/x-list/example'},
+      }}},
+      'responses': _OK,
+    }}})
+    spec['x-list'] = [{}]
+    spec['x-scalar'] = {'a': 5}
+    spec['x-schemas'] = {'Chained': {'$ref': reference}}
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == (
+      f'Could not resolve reference path "{reference}" at "{failed_part}"'
+    )
+
+  def test_unrelated_request_body_error_does_not_blame_example(
+      self, open_api_endpoint_adapter, tmp_path: Path, monkeypatch) -> None:
+    """An error with no invalid schema reference keeps its original message."""
+    def fail(*args, **kwargs):
+      raise ValueError('unrelated')
+
+    monkeypatch.setattr(
+      'stoobly_agent.app.cli.helpers.openapi_endpoint_adapter'
+      '._SchemaParamWalker.walk_root',
+      fail,
+    )
+    schema = {
+      'type': 'object',
+      'properties': {'pet': _PET},
+      'example': {'$ref': '#/x-list/foo'},
+    }
+    spec = _spec({'/pets': {'post': {
+      'requestBody': {'content': {'application/json': {'schema': schema}}},
+      'responses': _OK,
+    }}})
+    spec['x-list'] = [{}]
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError, match='^unrelated$'):
+      open_api_endpoint_adapter.adapt_from_file(path)
+
   def test_missing_parameter_does_not_blame_response_example(
       self, open_api_endpoint_adapter, tmp_path: Path) -> None:
     """A literal $ref in example data is unrelated to a missing parameter."""

@@ -405,8 +405,20 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
-def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
-  """Return an error naming the first invalid segment of a local pointer."""
+def _resolve_local_reference(spec: Dict, reference: str):
+  """
+  Return the value a local pointer refers to.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+    reference: A local reference, e.g. '#/x-schemas/Pet'.
+
+  Returns:
+    The referenced value.
+
+  Raises:
+    ValueError: If the pointer is invalid. The error names its first invalid segment.
+  """
   current = spec
   # The loader decodes the whole fragment before splitting it.
   for token in unquote(reference[2:]).split('/'):
@@ -419,7 +431,58 @@ def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
       else:
         raise TypeError
     except (KeyError, IndexError, TypeError, ValueError):
-      return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+      raise ValueError(
+        f'Could not resolve reference path "{reference}" at "{key}"'
+      ) from None
+  return current
+
+
+def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
+  """Return an error naming the first invalid segment of a local pointer."""
+  try:
+    _resolve_local_reference(spec, reference)
+  except ValueError as error:
+    return error
+  return None
+
+
+def _find_invalid_schema_reference(spec: Dict, schema: Dict) -> ValueError | None:
+  """
+  Find an invalid local reference in a schema that failed to be walked.
+
+  Only looks where a schema can contain other schemas, so a literal $ref in example
+  data is never reported.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+    schema: The schema, with its references unresolved.
+
+  Returns:
+    An error describing the invalid reference, or None if no such reference is found.
+  """
+  pending = [schema]
+  seen = set()
+  while pending:
+    node = pending.pop()
+    if not isinstance(node, dict) or id(node) in seen:
+      continue
+    seen.add(id(node))
+
+    reference = node.get('$ref')
+    if isinstance(reference, str):
+      if reference.startswith('#/'):
+        try:
+          pending.append(_resolve_local_reference(spec, reference))
+        except ValueError as error:
+          return error
+      continue
+
+    children = [node.get('items'), node.get('additionalProperties')]
+    if isinstance(node.get('properties'), dict):
+      children.extend(node['properties'].values())
+    if isinstance(node.get('allOf'), list):
+      children.extend(node['allOf'])
+    pending.extend(reversed(children))
   return None
 
 
@@ -669,8 +732,18 @@ class OpenApiEndpointAdapter():
     # Only support first media type
     for _, media_type in content.items():
       schema = media_type.get('schema')
-      if schema:
-        walker.walk_root(_ANONYMOUS, schema)
+      try:
+        if schema:
+          walker.walk_root(_ANONYMOUS, schema)
+      except (TypeError, ValueError) as error:
+        # References through a list or scalar fail without naming the pointer.
+        if isinstance(media_type, SchemaPath):
+          reference_error = _find_invalid_schema_reference(
+            self.spec.read_value(), media_type.read_value().get('schema')
+          )
+          if reference_error is not None:
+            raise reference_error from error
+        raise
       break
 
     return walker.params
