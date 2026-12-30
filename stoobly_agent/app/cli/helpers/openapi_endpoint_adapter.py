@@ -388,6 +388,59 @@ class _CircularReferenceError(ValueError):
   """A local reference chain loops without reaching a concrete definition."""
 
 
+def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
+  """
+  Find an invalid non-component local reference in a spec that failed to load.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+
+  Returns:
+    An error describing the invalid reference, or None if no such reference is found.
+  """
+  pending = [spec]
+  seen = set()
+  checked = set()
+  while pending:
+    node = pending.pop()
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+      continue
+    seen.add(id(node))
+
+    if isinstance(node, list):
+      pending.extend(reversed(node))
+      continue
+
+    reference = node.get('$ref')
+    if (isinstance(reference, str) and reference.startswith('#/')
+        and not reference.startswith('#/components') and reference not in checked):
+      checked.add(reference)
+      # The loader decodes the whole fragment before splitting it.
+      decoded = unquote(reference[2:])
+      current = spec
+      for token in decoded.split('/'):
+        key = _unescape_json_pointer_token(token)
+        found = False
+        if isinstance(current, dict):
+          found = key in current
+          if found:
+            current = current[key]
+        elif isinstance(current, list):
+          try:
+            index = int(token)
+          except ValueError:
+            index = None
+          if (isinstance(current, list) and index is not None
+              and -len(current) <= index < len(current)):
+            current = current[index]
+            found = True
+        if not found:
+          return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+
+    pending.extend(reversed(list(node.values())))
+  return None
+
+
 class OpenApiEndpointAdapter():
   def __init__(self, strict_refs=False):
     """
@@ -419,13 +472,23 @@ class OpenApiEndpointAdapter():
 
       try:
         openApi = OpenAPI.from_dict(file_data)
+        spec = openApi.spec
       except RecursionError:
-        # Validation can follow a cycle before the adapter sees the spec.
         self.__check_reference_cycles(file_data)
         raise
-      spec = openApi.spec
+      except Exception as error:
+        from referencing.exceptions import Unresolvable
+        if isinstance(error, (Unresolvable, KeyError, IndexError, TypeError, ValueError)):
+          reference_error = _find_invalid_local_reference(file_data)
+          if reference_error is not None:
+            raise reference_error from error
+        raise
 
-    return self.adapt(spec)
+      try:
+        return self.adapt(spec)
+      except RecursionError:
+        self.__check_reference_cycles(file_data)
+        raise
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:
     self.spec = spec  # Store spec for use in __dereference

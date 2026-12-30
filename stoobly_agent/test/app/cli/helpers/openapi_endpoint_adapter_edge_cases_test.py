@@ -614,6 +614,24 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       else:
         _adapt_plain_dict(operation, components)
 
+  def test_circular_request_body_from_file(self, tmp_path: Path) -> None:
+    """Report a request body cycle encountered after validation."""
+    ref = '#/components/requestBodies/A'
+    operation = {'requestBody': {'$ref': ref}}
+    components = {'requestBodies': {'A': {'$ref': ref}}}
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      _adapt(tmp_path, operation, components=components)
+
+  def test_circular_response_header_from_file(self, tmp_path: Path) -> None:
+    """Report a response header cycle encountered after validation."""
+    ref = '#/components/headers/A'
+    response = {'description': 'ok', 'headers': {'X-Pet': {'$ref': ref}}}
+    components = {'headers': {'A': {'$ref': ref}}}
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      _adapt(tmp_path, {'responses': {'200': response}}, components=components)
+
   def test_unrelated_validation_recursion_error(self, tmp_path: Path) -> None:
     """Preserve validation failures when no local reference forms a cycle."""
     with patch('openapi_core.OpenAPI.from_dict', side_effect=RecursionError('deep')):
