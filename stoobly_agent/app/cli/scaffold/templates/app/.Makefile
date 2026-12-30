@@ -95,6 +95,9 @@ nameservers: workflow/namespace
 		if [ "$$nameserver" = "127.0.0.53" ]; then \
 			echo "Nameserver is 127.0.0.53. Checking resolvectl status..."; \
 			nameserver=$$(resolvectl status | sed -n '/DNS Servers:/s/.*DNS Servers:\s*\([^ ]*\).*/\1/p' | head -n 1); \
+			iface=$$(ip -4 route show default 2>/dev/null | awk '{d="";m=0;for(i=1;i<NF;i++){if($$i=="dev")d=$$(i+1);if($$i=="metric")m=$$(i+1)} if(d!=""&&(!n++||m+0<b+0)){b=m;r=d}} END{print r}'); \
+			preferred=$$(resolvectl status | awk -v dev="$$iface" '/^Global[ \t]*$$/{s="g";next} /^Link [0-9]+ \(/{l=$$0;sub(/^Link [0-9]+ \(/,"",l);s=(dev!=""&&l==dev")")?"l":"";next} s!=""&&/^[ \t]*DNS Servers:/{sub(/.*DNS Servers:/,"");for(i=1;i<=NF;i++)if($$i~/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$$/&&$$i!~/^127\./&&!(s in f))f[s]=$$i} END{print (f["g"]!=""?f["g"]:f["l"])}'); \
+			if [ -n "$$preferred" ]; then nameserver="$$preferred"; fi; \
 		fi; \
 		echo "$$nameserver" > $(workflow_namespace_dir)/.nameservers; \
 	else \
