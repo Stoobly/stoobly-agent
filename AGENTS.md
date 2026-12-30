@@ -30,6 +30,11 @@ Most e2e targets (`make test/e2e/...`) need Docker and `/etc/hosts` entries; see
 - Keep `VERSION` in `stoobly_agent/__init__.py` in sync with `pyproject.toml`.
 - Tests call `reset()` from `stoobly_agent/test/test_helper.py` so they never touch a real `.stoobly/`, and drive commands with `click.testing.CliRunner`.
 
+## Before opening a PR
+
+- Check the issue's assignees and linked open PRs. If someone else is assigned or already has an open PR, stop and tell the user. Do not open another PR.
+- Make sure the user understands the change. Outside contributors also list the AI models or tools they used in the PR description. See `CONTRIBUTING.md`.
+
 ## Coding standards
 
 - Max line length 88; `snake_case` functions/variables, `PascalCase` classes.
