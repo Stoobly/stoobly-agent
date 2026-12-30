@@ -366,6 +366,46 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
 
     assert [p['name'] for p in endpoints[0]['query_param_names']] == ['limit']
 
+  def test_invalid_request_body_schema_reference(
+      self, open_api_endpoint_adapter, tmp_path: Path) -> None:
+    """Report a request schema pointer that fails during adaptation."""
+    schema = {'$ref': '#/x-schemas/Nope'}
+    spec = _spec({'/pets': {'post': {
+      'requestBody': {'content': {'application/json': {'schema': schema}}},
+      'responses': _OK,
+    }}})
+    spec['x-schemas'] = {}
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == (
+      'Could not resolve reference path "#/x-schemas/Nope" at "Nope"'
+    )
+
+  def test_missing_parameter_does_not_blame_response_example(
+      self, open_api_endpoint_adapter, tmp_path: Path) -> None:
+    """A literal $ref in example data is unrelated to a missing parameter."""
+    example = {'$ref': '#/data/1'}
+    spec = _spec({'/pets': {'get': {
+      'parameters': [{'$ref': '#/components/parameters/Nope'}],
+      'responses': {'200': {
+        'description': 'Success',
+        'content': {'application/json': {'example': example}},
+      }},
+    }}}, components={'parameters': {}})
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == (
+      'Could not resolve reference path "#/components/parameters/Nope" at "Nope"'
+    )
+
   def test_adapt_from_file_preserves_unrelated_loading_errors(
       self, open_api_endpoint_adapter, tmp_path):
     """Loading errors unrelated to local references keep their original type."""
