@@ -669,7 +669,21 @@ class OpenApiEndpointAdapter():
     # Only support first media type
     for _, media_type in content.items():
       schema = media_type.get('schema')
-      if schema:
+      try:
+        # SchemaPath resolves the pointer lazily when testing for an empty schema.
+        has_schema = bool(schema)
+      except (TypeError, ValueError) as error:
+        # Invalid indices and scalar lookups lack pointer metadata. Inspect only
+        # this schema, since examples can contain literal $ref values.
+        raw_schema = _read_value(media_type)['schema']
+        reference = raw_schema.get('$ref') if isinstance(raw_schema, dict) else None
+        if isinstance(reference, str) and reference.startswith('#/'):
+          failure = _local_reference_error(_read_value(self.spec), reference)
+          if failure is not None:
+            raise failure from error
+        raise
+
+      if has_schema:
         walker.walk_root(_ANONYMOUS, schema)
       break
 

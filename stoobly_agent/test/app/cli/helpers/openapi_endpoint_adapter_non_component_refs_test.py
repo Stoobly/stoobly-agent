@@ -29,6 +29,19 @@ def _spec(paths: Dict, components: Dict = None) -> Dict:
   return spec
 
 
+def _write_body_spec(tmp_path: Path, reference: str) -> Path:
+  """Write a request with a schema pointer and a literal $ref in example data."""
+  media = {'example': {'$ref': '#/data/1'}, 'schema': {'$ref': reference}}
+  spec = _spec({'/pets': {'post': {
+    'requestBody': {'content': {'application/json': media}},
+    'responses': _OK,
+  }}})
+  spec.update({'x-schemas': {}, 'x-l': [_PET], 'x-s': {'a': 5}})
+  path = tmp_path / 'spec.json'
+  path.write_text(json.dumps(spec))
+  return path
+
+
 def _summarize(params: List[dict], parent_key: str) -> List[tuple]:
   return [(p['id'], p['name'], p['query'], p['inferred_type'], p['is_required'], p[parent_key]) for p in params]
 
@@ -366,23 +379,31 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
 
     assert [p['name'] for p in endpoints[0]['query_param_names']] == ['limit']
 
+  def test_request_body_schema_at_list_index(
+      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path) -> None:
+    """A numeric index resolves the schema without interpreting the example."""
+    path = _write_body_spec(tmp_path, '#/x-l/0')
+
+    endpoints = open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert [p['name'] for p in endpoints[0]['body_param_names']] == ['name', 'tag']
+
+  @pytest.mark.parametrize('reference,failed_part', [
+    ('#/x-schemas/Nope', 'Nope'),
+    ('#/x-l/foo', 'foo'),
+    ('#/x-s/a/b', 'b'),
+  ])
   def test_invalid_request_body_schema_reference(
-      self, open_api_endpoint_adapter, tmp_path: Path) -> None:
-    """Report a request schema pointer that fails during adaptation."""
-    schema = {'$ref': '#/x-schemas/Nope'}
-    spec = _spec({'/pets': {'post': {
-      'requestBody': {'content': {'application/json': {'schema': schema}}},
-      'responses': _OK,
-    }}})
-    spec['x-schemas'] = {}
-    path = tmp_path / 'spec.json'
-    path.write_text(json.dumps(spec))
+      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path,
+      reference: str, failed_part: str) -> None:
+    """Report the failing schema pointer even when example data has a $ref."""
+    path = _write_body_spec(tmp_path, reference)
 
     with pytest.raises(ValueError) as exc_info:
       open_api_endpoint_adapter.adapt_from_file(path)
 
     assert str(exc_info.value) == (
-      'Could not resolve reference path "#/x-schemas/Nope" at "Nope"'
+      f'Could not resolve reference path "{reference}" at "{failed_part}"'
     )
 
   def test_missing_parameter_does_not_blame_response_example(
