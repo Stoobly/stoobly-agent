@@ -42,7 +42,7 @@ class TestReplace():
         assert data == {'id': 1}
 
     @pytest.mark.parametrize('name', [
-        'price(usd-cents)', 'user-data[token]', 'items[*.token', 'items[0:2]',
+        'price(usd-cents)', 'user-data[token]', 'items[*.token',
     ])
     def test_replace_warns_when_nothing_can_match(self, name: str) -> None:
         data = {'items': [{'token': 'secret'}]}
@@ -187,3 +187,55 @@ class TestSearch():
 
     def equals(self, a, b):
         return json.dumps(a) == json.dumps(b)
+
+class TestSlices():
+    def test_query_slices(self) -> None:
+        """Return only the items selected by each slice."""
+        data = {'cards': ['a', 'b', 'c', 'd']}
+        assert jmespath.search('cards[0:2]', data) == ['a', 'b']
+        assert jmespath.search('cards[:1]', data) == ['a']
+        assert jmespath.search('cards[1:]', data) == ['b', 'c', 'd']
+        assert jmespath.search('cards[::2]', data) == ['a', 'c']
+        assert jmespath.search('cards[-2:]', data) == ['c', 'd']
+        assert data == {'cards': ['a', 'b', 'c', 'd']}
+
+    def test_query_slice_projection(self) -> None:
+        """Project a field from the items selected by a slice."""
+        data = {'cards': [{'name': 'a'}, {'name': 'b'}, {'name': 'c'}]}
+        assert jmespath.search('cards[0:2].name', data) == ['a', 'b']
+
+    def test_rewrite_slices(self) -> None:
+        """Rewrite only the list items selected by the slice."""
+        cases = [
+            ('cards[0:2]', ['a', 'b']),
+            ('cards[:1]', ['a']),
+            ('cards[1:4:2]', ['b', 'd']),
+            ('cards[-2:]', ['c', 'd']),
+            ('cards[::-2]', ['d', 'b']),
+            ('cards[10:12]', []),
+        ]
+        original = ['a', 'b', 'c', 'd']
+        for query, selected in cases:
+            data = {'cards': original.copy()}
+            jmespath.search(query, data, {'replacements': ['*']})
+            expected = ['*' if item in selected else item for item in original]
+            assert data == {'cards': expected}, query
+
+    def test_rewrite_slice_projection(self) -> None:
+        """Rewrite only the selected field of the items within the slice."""
+        data = {'cards': [
+            {'name': 'a', 'id': 1},
+            {'name': 'b', 'id': 2},
+            {'name': 'c', 'id': 3},
+        ]}
+        jmespath.search('cards[0:2].name', data, {'replacements': ['x', 'y']})
+        assert data == {'cards': [
+            {'name': 'x', 'id': 1},
+            {'name': 'y', 'id': 2},
+            {'name': 'c', 'id': 3},
+        ]}
+
+    def test_rewrite_slice_after_index(self) -> None:
+        data = {'cards': [['a', 'b', 'c'], ['d', 'e']]}
+        jmespath.search('cards[0][0:2]', data, {'replacements': ['*']})
+        assert data == {'cards': [['*', '*', 'c'], ['d', 'e']]}
