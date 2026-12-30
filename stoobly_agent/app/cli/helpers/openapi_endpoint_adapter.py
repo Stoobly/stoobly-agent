@@ -381,11 +381,20 @@ class _SchemaParamWalker():
   # Ex: {'tmp': {'type': 'array', 'items': {'$ref': '#/components/schemas/NewPet'}}}
   def __visit_array(self, name, schema, node_id, parent_id, query, override_required):
     if name is _ANONYMOUS:
-      self.walk('Element', schema['items'], parent_id, query)
+      if( 'items' in list(schema.keys())):
+        self.walk("Element", schema['items'], parent_id, query)
+      else:
+        for x in schema['allOf']:
+          self.walk(_ANONYMOUS, x, parent_id, query)
       return
 
     self.params.append(_make_param(name, 'value', [], override_required, query, node_id, parent_id))
-    self.walk(f"{name}Element", schema['items'], node_id, query)
+    
+    if( 'items' in list(schema.keys())):
+      self.walk(f"{name}Element", schema['items'], node_id, query)
+    else:
+      for x in schema['allOf']:
+        self.walk(_ANONYMOUS, x, node_id, query)
 
   # Ex: {'Element': {'type': 'object', 'allOf': [{'$ref': '#/components/schemas/NewPet'}, {'type': 'object', 'required': ['id'], 'properties': {'id': {'type': 'integer', 'format': 'int64'}}}]}}
   def __visit_all_of(

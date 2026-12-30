@@ -353,3 +353,100 @@ class TestOpenApiEndpointAdapterAllOf():
     # Should have nested properties
     assert 'name' in param_names
     assert 'address' in param_names
+
+  def test_for_nested_arrays(self, open_api_endpoint_adapter):
+    """Test that a nested array keeps its element param when items is only inside allOf"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'tags': {
+                        'type': 'array',
+                        'allOf': [
+                          {'$ref': '#/components/schemas/Tags'}
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            'responses': {
+              '200': {'description': 'Success'}
+            }
+          }
+        }
+      },
+      'components': {
+        'schemas': {
+          'Tags': {'type': 'array', 'items': {'type': 'string'}}
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    params_by_query = {p['query']: p for p in body_params}
+    # The array and its element should each appear exactly once
+    assert len(body_params) == 2
+    assert 'tags' in params_by_query
+    assert 'tags[*]' in params_by_query
+    # The element type should come from the items inside allOf
+    assert params_by_query['tags[*]']['inferred_type'] == 'String'
+
+  def test_for_root_array(self, open_api_endpoint_adapter):
+    """Test that a root array keeps its element param when items is only inside allOf"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                    'schema': {
+                    'type': 'array',
+                    'allOf': [
+                      {'$ref': '#/components/schemas/Tags'}
+                    ]
+                  }
+                }
+              }
+            },
+            'responses': {
+              '200': {'description': 'Success'}
+            }
+          }
+        }
+      },
+      'components': {
+        'schemas': {
+          'Tags': {'type': 'array', 'items': {'type': 'string'}}
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    params_by_query = {p['query']: p for p in body_params}
+    # Only the element appears, since a root array has no name
+    assert len(body_params) == 1
+    assert '[*]' in params_by_query
+    # The element type should come from the items inside allOf
+    assert params_by_query['[*]']['inferred_type'] == 'String'
+
