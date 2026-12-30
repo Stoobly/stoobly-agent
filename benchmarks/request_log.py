@@ -41,17 +41,19 @@ def parse_args() -> argparse.Namespace:
   return args
 
 
-def measure(log, threads: int, calls: int, pause: float) -> tuple:
+def measure(log, flush, threads: int, calls: int, pause: float) -> tuple:
   """Call log() from several threads at once.
 
   Args:
-      log: Function that writes one log entry.
+      log: Function that logs one entry.
+      flush: Function that blocks until logged entries are written.
       threads: Number of threads.
       calls: Calls made by each thread.
       pause: Seconds each thread sleeps between calls.
 
   Returns:
-      p50 and p99 seconds per call, and calls per second.
+      p50 and p99 seconds per call, calls per second, and entries written per
+      second. Writing happens on another thread, so only the last one includes it.
 
   Raises:
       RuntimeError: If a call raised in any thread.
@@ -77,13 +79,15 @@ def measure(log, threads: int, calls: int, pause: float) -> tuple:
   for worker in workers:
     worker.join()
   elapsed = time.perf_counter() - start
+  flush()
+  drained = time.perf_counter() - start
 
   if errors:
     raise RuntimeError(f"{len(errors)} threads failed, first error: {errors[0]!r}")
 
   latencies.sort()
   count = len(latencies)
-  return latencies[count // 2], latencies[int(count * 0.99)], count / elapsed
+  return latencies[count // 2], latencies[int(count * 0.99)], count / elapsed, count / drained
 
 
 def count_lines(path: str) -> int:
@@ -115,24 +119,23 @@ def run(args: argparse.Namespace, work_dir: str) -> None:
     return lambda: InterceptedRequestsLogger.info('benchmark', request=f.request, response=f.response)
 
   print(f"measuring {os.path.dirname(stoobly_agent.__file__)}")
-  print(f"{'case':26}{'p50':>10}{'p99':>10}{'calls/s':>10}")
+  print(f"{'case':26}{'p50':>10}{'p99':>10}{'calls/s':>10}{'written/s':>11}")
 
-  measure(log_call(flow), 1, 300, 0)  # warm up
+  flush = InterceptedRequestsLogger.flush
+  measure(log_call(flow), flush, 1, 300, 0)  # warm up
   for name, threads, calls, pause, has_project_header in CASES:
     log = log_call(project_flow if has_project_header else flow)
     calls = max(1, int(calls * args.scale))
     results = []
     for _ in range(args.runs):
-      InterceptedRequestsLogger.flush()
       before = count_lines(log_path)
-      results.append(measure(log, threads, calls, pause))
-      InterceptedRequestsLogger.flush()
+      results.append(measure(log, flush, threads, calls, pause))
       # Guard against timing a logger that is silently dropping entries.
       written = count_lines(log_path) - before
       if written < threads * calls:
         raise RuntimeError(f"{name}: expected {threads * calls} entries, found {written}")
-    p50, p99, rate = (statistics.median(values) for values in zip(*results))
-    print(f"{name:26}{p50 * 1e6:>8.0f}us{p99 * 1e6:>8.0f}us{rate:>10.0f}")
+    p50, p99, rate, written_rate = (statistics.median(values) for values in zip(*results))
+    print(f"{name:26}{p50 * 1e6:>8.0f}us{p99 * 1e6:>8.0f}us{rate:>10.0f}{written_rate:>11.0f}")
 
   settings = Settings.instance(os.path.join(work_dir, 'settings'))
   settings.commit()
