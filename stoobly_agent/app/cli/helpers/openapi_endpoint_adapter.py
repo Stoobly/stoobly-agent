@@ -188,6 +188,11 @@ def _normalize_additional_properties(schema):
   if additional is True or additional is False:
     return additional
 
+  # A $ref is a SchemaPath. read_value() yields the target, including a boolean schema.
+  value = _read_value(additional)
+  if value is True or value is False:
+    return value
+
   return additional
 
 
