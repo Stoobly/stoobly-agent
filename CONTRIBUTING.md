@@ -62,7 +62,7 @@ poetry run pytest -m "not e2e" stoobly_agent/test/
 
 AI tools are fine to use, as long as you:
 
-- understand the change and can explain it in review
-- list the AI models or tools you used in the PR description, such as "Claude Code with Opus 5.6"
+- Understand the change and can explain it in review
+- List the AI models or tools you used in the PR description, such as "Claude Code with Opus 5.6"
 
 We may close PRs that were generated without meaningful human review.
