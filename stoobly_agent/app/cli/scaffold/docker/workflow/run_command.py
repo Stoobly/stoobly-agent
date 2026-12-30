@@ -103,6 +103,7 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
 
       # Sort commands by priority and execute
       commands = sorted(commands, key=lambda command: command.service_config.priority)
+      build_init_started = False
       for index, command in enumerate(commands):
         if print_service_header:
           print_service_header(command.service_name)
@@ -123,10 +124,18 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
         
         if exec_command and self.script:
           self.exec(exec_command)
+          if command.service_name == CORE_BUILD_SERVICE_NAME:
+            build_init_started = True
 
         if not self.dry_run:
           self.__create_timestamp_file()
-    except Exception as e:
+
+      # build.init resets and configures intercept settings on first up.
+      # Returning before it finishes lets a later `intercept enable` be
+      # silently undone, so wait for it and fail if it failed.
+      if build_init_started:
+        self.exec(self.build_init_wait_command(namespace=options.get('namespace')))
+    except BaseException as e:
       if not self.dry_run:
         self.__release()
       raise e
@@ -441,6 +450,27 @@ class DockerWorkflowRunCommand(WorkflowRunCommand):
     self.write_env(**options)
 
     return ' '.join(command)
+
+  def build_init_wait_command(self, namespace: str = None) -> str:
+    """Build the shell command that waits for the build.init container.
+
+    Args:
+      namespace: Compose project namespace. Defaults to the workflow name,
+        matching how service_up names the project.
+
+    Returns:
+      A shell command that exits non-zero if build.init cannot be waited
+      on or exited with a non-zero status. `docker wait` itself exits 0
+      and prints the container exit code, so the code is checked with
+      `test`.
+    """
+    container_name = self._container_name(
+      f"{CORE_BUILD_SERVICE_NAME}.init", namespace or self.workflow_name
+    )
+    return (
+      f'build_init_exit_code=$(docker wait {container_name}) '
+      f'&& test "$build_init_exit_code" -eq 0'
+    )
 
   def service_down(self, **options: DownOptions):
     """Stop the workflow using Docker Compose."""
