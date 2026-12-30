@@ -11,7 +11,7 @@ Thanks for helping! Small, focused pull requests are the easiest to review and m
 ## Before you start on an issue
 
 - Check that nobody is assigned and that no open PR is linked to the issue. If either is true, assume someone is already working on it and pick another issue.
-- To claim a free issue, comment on it and wait to be assigned before you open a PR.
+- To claim a free issue, we'd prefer that you comment on it and wait to be assigned. Opening a PR linked to the issue also claims it.
 - If there's no PR or update within 7 days of being assigned, we may give the issue to someone else. Need more time? Just leave a comment.
 - We may close PRs that duplicate work already in progress.
 
