@@ -245,7 +245,6 @@ def run(**kwargs):
     if kwargs.get('detached'):
       # Run in detached mode with output redirection
       import subprocess
-      import sys
       
       # Build the command to run in background
       cmd = [sys.executable, '-m', 'stoobly_agent'] + sys.argv[1:]
@@ -279,7 +278,12 @@ def run(**kwargs):
       ui_thread = None
       if not kwargs.get('headless'):
         from .app.api import run as run_api
-        ui_thread = run_api(**kwargs)
+        try:
+          ui_thread = run_api(**kwargs)
+        except OSError as e:
+          click.echo(str(e), err=True)
+          click.echo('Error logged during startup, exiting...', err=True)
+          sys.exit(1)
 
       if not kwargs.get('proxyless'):
         log_id = 'Proxy'
