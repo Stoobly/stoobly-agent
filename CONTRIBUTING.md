@@ -42,7 +42,9 @@ poetry run pytest -m "not e2e" stoobly_agent/test/
 ```
 
 - Without Docker running, `test_service_delete` and `test_service_delete_https` fail with a Docker connection error. You can ignore those two.
+- A few tests need internet access and fail if they can't reach `www.google.com`.
 - You don't need to run the end-to-end tests. CI runs them on your PR.
+- Running the tests may change `stoobly_agent/test/app/models/schemas/.stoobly/db/VERSION`. Don't commit that change.
 
 ## Make your change
 
