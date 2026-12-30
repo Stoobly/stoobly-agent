@@ -53,6 +53,16 @@ class TestReplace():
         warning.assert_called_once()
         assert name in warning.call_args.args[0]
 
+    def test_replace_warns_when_slice_step_is_zero(self) -> None:
+        data = {'s': [1, 2, 3]}
+        with patch.object(jmespath.Logger, 'instance') as instance:
+            jmespath.search('s[::0]', data, {'replacements': ['X']})
+        assert data == {'s': [1, 2, 3]}
+        warning = instance.return_value.warning
+        warning.assert_called_once()
+        assert "can't be used for rewriting" in warning.call_args.args[0]
+        assert 's[::0]' in warning.call_args.args[0]
+
     def test_replace_does_not_hide_handler_errors(self) -> None:
         def handle_replace(name, value, i):
             raise TypeError('handler failed')
