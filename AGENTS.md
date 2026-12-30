@@ -33,7 +33,7 @@ Most e2e targets (`make test/e2e/...`) need Docker and `/etc/hosts` entries; see
 ## Before opening a PR
 
 - Check the issue's assignees and linked open PRs. If someone else is assigned or already has an open PR, stop and tell the user. Do not open another PR.
-- List the AI models or tools used in the PR description, and make sure the user understands the change. See `CONTRIBUTING.md`.
+- Make sure the user understands the change. Outside contributors also list the AI models or tools they used in the PR description. See `CONTRIBUTING.md`.
 
 ## Coding standards
 
