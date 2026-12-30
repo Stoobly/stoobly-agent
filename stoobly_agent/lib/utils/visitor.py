@@ -160,6 +160,8 @@ class TreeInterpreter(Visitor):
         self.replacement_number = 0
         self.handle_after_replace = None
         self.handle_replace = None
+        # Lists produced by a slice or projection, mapped back to the original list.
+        self._detached = {}
 
         if isinstance(options, dict):
             if 'replacements' in options:
@@ -208,6 +210,22 @@ class TreeInterpreter(Visitor):
 
         if self.__do_replace():
             self.replace(obj, key)
+
+    def _remember_list(self, produced, original, indices):
+        if not self.__do_replace() or not isinstance(produced, list):
+            return
+        source = self._detached.get(id(original))
+        if source is not None:
+            original, outer = source
+            indices = tuple(outer[i] for i in indices)
+        self._detached[id(produced)] = (original, tuple(indices))
+
+    def _write_target(self, value, index):
+        source = self._detached.get(id(value))
+        if source is None:
+            return value, index
+        original, indices = source
+        return original, indices[index]
 
     def __handle_replace(self, name, value):
         replacement_value = None
@@ -360,7 +378,10 @@ class TreeInterpreter(Visitor):
         try:
             cur_value = value[node['value']]
 
-            self.on_visit_leaf(value, node['value']) # ADDED
+            target, key = value, node['value']
+            if self.__do_replace():
+                target, key = self._write_target(value, node['value'])
+            self.on_visit_leaf(target, key) # ADDED
 
             return cur_value
         except IndexError:
@@ -384,9 +405,11 @@ class TreeInterpreter(Visitor):
             # Keep the original list so the projection can rewrite selected items.
             indices = tuple(range(*s.indices(len(value))))
             self._last_slice = (node, result, value, indices)
+            self._remember_list(result, value, indices)
             if self.is_leaf():
                 for i in indices:
-                    self.on_visit_leaf(value, i)
+                    target, key = self._write_target(value, i)
+                    self.on_visit_leaf(target, key)
         return result
 
     def visit_key_val_pair(self, node, value):
@@ -463,10 +486,18 @@ class TreeInterpreter(Visitor):
 
             # ADDED, replacement won't happen if child is identity, try it here
             if child['type'] == 'identity':
-                self.on_visit_leaf(target, indices[i] if indices is not None else i)
+                write_index = indices[i] if indices is not None else i
+                write_list = target
+                if self.__do_replace():
+                    write_list, write_index = self._write_target(target, write_index)
+                self.on_visit_leaf(write_list, write_index)
 
             if current is not None:
                 collected.append(current)
+
+        if node['children'][1]['type'] == 'identity':
+            selected = indices if indices is not None else tuple(range(len(base)))
+            self._remember_list(collected, target, selected)
 
         return collected
 
