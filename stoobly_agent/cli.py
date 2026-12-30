@@ -245,7 +245,6 @@ def run(**kwargs):
     if kwargs.get('detached'):
       # Run in detached mode with output redirection
       import subprocess
-      import sys
       
       # Build the command to run in background
       cmd = [sys.executable, '-m', 'stoobly_agent'] + sys.argv[1:]

@@ -98,6 +98,7 @@ class TestRunExit:
       output = (tmp_path / 'run.log').read_text()
       assert os.strerror(errno.EADDRINUSE) in output
       assert 'Error logged during startup, exiting...' in output.splitlines()
+      assert 'Traceback' not in output
       assert 'Proxy starting' not in output
 
   def test_proxyless_exits_when_ui_fails_to_bind(self, tmp_path) -> None:
@@ -117,6 +118,7 @@ class TestRunExit:
       output = (tmp_path / 'run.log').read_text()
       assert os.strerror(errno.EADDRINUSE) in output
       assert 'Error logged during startup, exiting...' in output.splitlines()
+      assert 'Traceback' not in output
 
   def test_proxyless_serves_ui_until_interrupted(self, tmp_path):
     ui_port = free_port()
