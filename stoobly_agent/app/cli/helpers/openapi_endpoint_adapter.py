@@ -6,13 +6,13 @@ import re
 
 from dataclasses import dataclass, field
 from functools import reduce
-from traceback import walk_tb
-from typing import Callable, Dict, List, Tuple, Union
+from typing import Callable, Dict, List, Sequence, Tuple, Union
 from urllib.parse import unquote, urlparse
 
 import yaml
 from jsonschema_path import SchemaPath
-from referencing import Resource
+from jsonschema_path.accessors import SchemaAccessor
+from jsonschema_path.typing import SchemaKey, SchemaNode
 from referencing.exceptions import PointerToNowhere
 
 from stoobly_agent.lib.api.interfaces.endpoints import (
@@ -409,53 +409,67 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
-def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
-  """Return an error naming the first invalid segment of a local pointer."""
-  current = spec
-  # The loader decodes the whole fragment before splitting it.
-  for token in unquote(reference[2:]).split('/'):
-    key = _unescape_json_pointer_token(token)
+class _OpenApiAccessor(SchemaAccessor):
+  """Report broken local pointers at the schema path being read."""
+
+  def __getitem__(self, parts: Sequence[SchemaKey]) -> SchemaNode:
+    """Read a node, reporting the failing segment of a broken local pointer.
+
+    Args:
+      parts: Path to the node requested by the validator or adapter.
+
+    Returns:
+      The node resolved by the schema library.
+
+    Raises:
+      ValueError: A local pointer cannot be followed.
+    """
     try:
-      if isinstance(current, dict):
-        current = current[key]
-      elif isinstance(current, list):
-        current = current[int(key)]
-      else:
-        raise TypeError
-    except (KeyError, IndexError, TypeError, ValueError):
-      return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
-  return None
+      node = super().__getitem__(parts)
+    except (PointerToNowhere, TypeError, ValueError):
+      self._check_reference(parts)
+      raise
 
+    # The resolver can index a string as a sequence, but JSON pointers
+    # can only traverse objects and arrays.
+    if isinstance(node, str):
+      self._check_reference(parts)
+    return node
 
-def _failed_local_reference(spec: Dict, error: Exception) -> str | None:
-  """Identify the local reference being resolved without searching example data."""
-  if isinstance(error, PointerToNowhere):
-    if error.resource.contents is spec:
-      return '#' + error.ref
-    return None
+  def _check_reference(self, parts: Sequence[SchemaKey]) -> None:
+    """Follow only the requested node's chain of local references.
 
-  # The resolver lets int() and scalar indexing errors escape without a
-  # pointer. Use only the arguments of the failing Resource.pointer call.
-  for frame, _ in walk_tb(error.__traceback__):
-    if frame.f_code is Resource.pointer.__code__:
-      resource = frame.f_locals.get('self')
-      pointer = frame.f_locals.get('pointer')
-      if getattr(resource, 'contents', None) is spec and isinstance(pointer, str):
-        return '#' + pointer
+    Args:
+      parts: Path to the original, unresolved node.
 
-    # Indexing a string can succeed but leave a scalar where a mapping is
-    # expected. Recover the raw reference from the path that failed to read.
-    if isinstance(error, KeyError) and frame.f_code in (
-        SchemaPath.__getitem__.__code__, SchemaPath.__len__.__code__):
-      path = frame.f_locals.get('self')
-      if isinstance(path, SchemaPath) and path.parts:
+    Raises:
+      ValueError: A reference contains an invalid key or index.
+    """
+    if not parts:
+      return
+    current = super().__getitem__(parts[:-1])[parts[-1]]
+    seen = set()
+    while isinstance(current, dict):
+      reference = current.get('$ref')
+      if not isinstance(reference, str) or not reference.startswith('#/'):
+        return
+      if reference in seen:
+        return
+      seen.add(reference)
+      current = self.node
+      for token in unquote(reference[2:]).split('/'):
+        key = _unescape_json_pointer_token(token)
         try:
-          node = path.parent.read_value()[path.parts[-1]]
-        except (LookupError, TypeError, ValueError, PointerToNowhere):
-          return None
-        if isinstance(node, dict):
-          return node.get('$ref')
-  return None
+          if isinstance(current, dict):
+            current = current[key]
+          elif isinstance(current, list):
+            current = current[int(key)]
+          else:
+            raise TypeError
+        except (KeyError, IndexError, TypeError, ValueError):
+          raise ValueError(
+            f'Could not resolve reference path "{reference}" at "{key}"'
+          ) from None
 
 
 class OpenApiEndpointAdapter():
@@ -485,7 +499,9 @@ class OpenApiEndpointAdapter():
       ValueError: If a local reference cannot be resolved. The error names the
         reference and the path segment at which resolution failed.
     """
-    from openapi_core import OpenAPI
+    from openapi_core.exceptions import SpecError
+    from openapi_spec_validator.shortcuts import get_validator_cls
+    from openapi_spec_validator.validation.exceptions import ValidatorDetectError
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -498,16 +514,15 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
+    # OpenAPI.from_dict creates a separate path for validation. Use the same
+    # accessor for references resolved during validation and adaptation.
+    path = SchemaPath(_OpenApiAccessor.from_schema(file_data))
     try:
-      spec = OpenAPI.from_dict(file_data).spec
-      return self.adapt(spec)
-    except (PointerToNowhere, KeyError, TypeError, ValueError) as error:
-      reference = _failed_local_reference(file_data, error)
-      if isinstance(reference, str) and reference.startswith('#/'):
-        reference_error = _local_reference_error(file_data, reference)
-        if reference_error is not None:
-          raise reference_error from None
-      raise
+      validator = get_validator_cls(file_data)
+    except ValidatorDetectError:
+      raise SpecError("spec not detected")
+    validator(path).validate()
+    return self.adapt(path)
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:
     self.spec = spec  # Store spec for use in __dereference

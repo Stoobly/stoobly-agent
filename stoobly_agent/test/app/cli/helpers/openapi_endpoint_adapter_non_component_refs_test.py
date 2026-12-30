@@ -467,6 +467,19 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       'Could not resolve reference path "#/components/parameters/Nope" at "Nope"'
     )
 
+  def test_missing_openapi_version_preserves_spec_error(
+      self, open_api_endpoint_adapter: OpenApiEndpointAdapter, tmp_path: Path) -> None:
+    """Keep OpenAPI's error when no validator can be selected."""
+    from openapi_core.exceptions import SpecError
+
+    spec = _spec({})
+    del spec['openapi']
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(SpecError, match='spec not detected'):
+      open_api_endpoint_adapter.adapt_from_file(path)
+
   def test_adapt_from_file_preserves_unrelated_loading_errors(
       self, open_api_endpoint_adapter, tmp_path):
     """Loading errors unrelated to local references keep their original type."""
