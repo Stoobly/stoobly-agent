@@ -184,11 +184,7 @@ def _normalize_additional_properties(schema):
   if not hasattr(schema, 'keys') or 'additionalProperties' not in schema.keys():
     return True
 
-  additional = schema.get('additionalProperties')
-  if additional is True or additional is False:
-    return additional
-
-  return additional
+  return schema.get('additionalProperties')
 
 
 def _allows_only_named_properties(schema: SchemaPath | dict) -> bool:
