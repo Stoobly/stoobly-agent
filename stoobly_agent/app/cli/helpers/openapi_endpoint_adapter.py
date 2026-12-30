@@ -188,10 +188,6 @@ def _normalize_additional_properties(schema):
   if additional is True or additional is False:
     return additional
 
-  value = _read_value(additional)
-  if value is True or value is False:
-    return value
-
   return additional
 
 
