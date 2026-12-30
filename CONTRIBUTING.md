@@ -12,6 +12,7 @@ Thanks for helping! Small, focused pull requests are the easiest to review and m
 
 - Check that nobody is assigned and that no open PR is linked to the issue. If either is true, assume someone is already working on it and pick another issue.
 - To claim a free issue, comment on it and wait to be assigned before you open a PR.
+- If there's no PR or update within 7 days of being assigned, we may give the issue to someone else. Need more time? Just leave a comment.
 - We may close PRs that duplicate work already in progress.
 
 ## Set up
@@ -63,3 +64,5 @@ AI tools are fine to use, as long as you:
 
 - understand the change and can explain it in review
 - list the AI models or tools you used in the PR description, such as "Claude Code with Opus 5.6"
+
+We may close PRs that were generated without meaningful human review.
