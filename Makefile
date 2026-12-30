@@ -12,6 +12,10 @@ cert:
 	cp $$HOSTNAME.pem $$HOSTNAME.crt && \
 	cp $$HOSTNAME-key.pem $$HOSTNAME.key
 
+bench/request-log:
+	poetry install
+	PYTHONPATH=$(CURDIR) poetry run python benchmarks/request_log.py
+
 clean:
 	rm -rf dist
 	rm -rf build

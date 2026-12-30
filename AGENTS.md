@@ -18,6 +18,7 @@ poetry install --with test,dev
 make test                                   # everything except e2e; stops at the first failure
 poetry run pytest stoobly_agent/test/path/to/file_test.py::TestClass::test_name
 poetry run ruff check --target-version=py37 .
+make bench/request-log                      # request logger timings; compare on one machine
 ```
 
 Most e2e targets (`make test/e2e/...`) need Docker and `/etc/hosts` entries; see `.github/workflows/tests.yaml`. Run them only when changing scaffold workflows or request logging.
