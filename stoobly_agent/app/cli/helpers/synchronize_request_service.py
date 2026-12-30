@@ -18,6 +18,7 @@ from stoobly_agent.app.proxy.replay.body_parser_service import (
   encode_response,
   is_traversable,
   normalize_header,
+  parse_www_form_params,
 )
 from stoobly_agent.app.proxy.test.context import TestContext
 from stoobly_agent.app.proxy.test.helpers.endpoint_facade import EndpointFacade
@@ -65,10 +66,7 @@ class SynchronizeRequestService():
     content_type = headers.get('content-type')
     is_form = self.__is_www_form_urlencoded(content_type)
     if is_form:
-      # decode_response returns bytes keys with list values for forms, which match no param names
-      # Lazy import for runtime usage
-      from mitmproxy.coretypes.multidict import MultiDict
-      body_params = MultiDict(mitmproxy_request.urlencoded_form.items(multi=True))
+      body_params = parse_www_form_params(mitmproxy_request.content)
     else:
       body_params = decode_response(mitmproxy_request.content, content_type)
     endpoint_body_params = endpoint.get('body_param_names')
@@ -81,7 +79,7 @@ class SynchronizeRequestService():
       success = result[0]
       if success:
         if is_form:
-          # mitmproxy decodes form values with surrogateescape; round-trip non-UTF-8 bytes the same way
+          # Match parse_www_form_params to preserve non-UTF-8 bytes.
           encoded_response = urlencode(self.__multi_items(body_params), encoding='utf-8', errors='surrogateescape')
         elif is_traversable(body_params):
           encoded_response = encode_response(body_params, content_type)
