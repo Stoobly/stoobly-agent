@@ -72,6 +72,27 @@ class TestReplace():
         assert replaced == [('a', 0), ('b', 1)]
         assert data == {'user': {'api-key': 0}, 'user.api-key': 1}
 
+    @pytest.mark.parametrize('name, expected', [
+        ('cards[*].tokens[*]', [['X', 'X', 'X'], ['X', 'X']]),
+        ('cards[*].tokens[0]', [['X', 'a2', 'a3'], ['X', 'b2']]),
+        ('cards[*].tokens[-1]', [['a1', 'a2', 'X'], ['b1', 'X']]),
+        ('cards[*].tokens[0:2]', [['X', 'X', 'a3'], ['X', 'X']]),
+        ('cards[0:2].tokens[*]', [['X', 'X', 'X'], ['X', 'X']]),
+    ])
+    def test_replace_list_in_every_object(self, name: str, expected: list) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2', 'a3']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search(name, data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': tokens} for tokens in expected]}
+
+    def test_replace_three_nested_lists(self) -> None:
+        data = {'a': [{'b': [{'c': [1, 2]}, {'c': [3]}]}, {'b': [{'c': [4, 5]}]}]}
+        jmespath.search('a[*].b[*].c[*]', data, {
+            'handle_replace': lambda name, value, i: value * 10,
+        })
+        assert data == {
+            'a': [{'b': [{'c': [10, 20]}, {'c': [30]}]}, {'b': [{'c': [40, 50]}]}],
+        }
+
     def test_a(self):
         a = {'foo': 1}
         jmespath.search('foo', a, { 'replacements': ['*'] })

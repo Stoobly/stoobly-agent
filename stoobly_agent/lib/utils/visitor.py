@@ -456,9 +456,13 @@ class TreeInterpreter(Visitor):
                     and last[1] is base):
                 target, indices = last[2], last[3]
 
+        # Every element is visited from the same position in the path
+        visited_nodes = self.visited_nodes.copy()
+
         for i, element in enumerate(base):
             child = node['children'][1]
 
+            self.visited_nodes = visited_nodes.copy()
             current = self.visit(child, element)
 
             # ADDED, replacement won't happen if child is identity, try it here
