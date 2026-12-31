@@ -13,11 +13,10 @@ from stoobly_agent.app.models.factories.resource.local_db.request_adapter import
   LocalDBRequestAdapter,
 )
 from stoobly_agent.app.proxy.replay.body_parser_service import (
-  WWW_FORM_URLENCODED,
+  decode_params,
   decode_response,
-  encode_response,
+  encode_params,
   is_traversable,
-  normalize_header,
 )
 from stoobly_agent.app.proxy.test.context import TestContext
 from stoobly_agent.app.proxy.test.helpers.endpoint_facade import EndpointFacade
@@ -63,14 +62,7 @@ class SynchronizeRequestService():
     # Body
     headers = mitmproxy_request.headers
     content_type = headers.get('content-type')
-    is_form = self.__is_www_form_urlencoded(content_type)
-    if is_form:
-      # decode_response returns bytes keys with list values for forms, which match no param names
-      # Lazy import for runtime usage
-      from mitmproxy.coretypes.multidict import MultiDict
-      body_params = MultiDict(mitmproxy_request.urlencoded_form.items(multi=True))
-    else:
-      body_params = decode_response(mitmproxy_request.content, content_type)
+    body_params = decode_params(mitmproxy_request.content, content_type)
     endpoint_body_params = endpoint.get('body_param_names')
 
     if body_params or endpoint_body_params:
@@ -80,11 +72,8 @@ class SynchronizeRequestService():
 
       success = result[0]
       if success:
-        if is_form:
-          # mitmproxy decodes form values with surrogateescape; round-trip non-UTF-8 bytes the same way
-          encoded_response = urlencode(self.__multi_items(body_params), encoding='utf-8', errors='surrogateescape')
-        elif is_traversable(body_params):
-          encoded_response = encode_response(body_params, content_type)
+        if is_traversable(body_params):
+          encoded_response = encode_params(body_params, content_type)
         else:
           # Only dict and list bodies are synchronized (see the TODO in contract.matches).
           # Keep an empty or unparseable body as recorded instead of serializing it, e.g. '' to '""'
@@ -160,9 +149,6 @@ class SynchronizeRequestService():
           for v in value:
             items.append((key, v))
     return items
-
-  def __is_www_form_urlencoded(self, content_type) -> bool:
-    return bool(content_type) and normalize_header(content_type) == WWW_FORM_URLENCODED
 
   def __find_required_params(self, endpoint: EndpointShowResponse, param_name: str) -> List:
     result = []
