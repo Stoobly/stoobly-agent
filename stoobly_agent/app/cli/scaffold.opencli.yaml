@@ -274,6 +274,8 @@ command:
               description: Additional public host (host[:port]) for this service. Inherits the primary scheme. When provided, replaces the full extra-host list. Does not replace the primary --hostname/--port. May be specified multiple times.
               arguments:
                 - name: host
+            - name: clear-extra-hosts
+              description: Remove all extra hosts from this service. Cannot be combined with --extra-host.
             - name: app-dir-path
               description: Path to application directory.
               arguments:
@@ -334,6 +336,7 @@ command:
                   acceptedValues: [http, https]
           examples:
             - stoobly-agent scaffold service update api --extra-host api.staging.example.com --extra-host api.local:8080
+            - stoobly-agent scaffold service update api --clear-extra-hosts
 
     - name: workflow
       description: Manage workflow scaffold
