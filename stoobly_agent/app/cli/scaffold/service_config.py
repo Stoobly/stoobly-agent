@@ -542,8 +542,8 @@ class ServiceConfig(Config):
     if self.__upstream_port:
       config[SERVICE_UPSTREAM_PORT_ENV] = self.__upstream_port
 
-    if self.upstream_scheme:
-      config[SERVICE_UPSTREAM_SCHEME_ENV] = self.upstream_scheme
+    if self.__upstream_scheme:
+      config[SERVICE_UPSTREAM_SCHEME_ENV] = self.__upstream_scheme
 
     config[SERVICE_DETACHED_ENV] = bool(self.detached)
     config[SERVICE_ID_ENV] = self.id

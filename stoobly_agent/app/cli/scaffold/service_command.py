@@ -5,7 +5,12 @@ import pdb
 from .app import App
 from .app_command import AppCommand
 from .app_config import AppConfig
-from .constants import SERVICE_PORT_ENV, SERVICE_UPSTREAM_PORT_ENV
+from .constants import (
+  SERVICE_PORT_ENV,
+  SERVICE_SCHEME_ENV,
+  SERVICE_UPSTREAM_PORT_ENV,
+  SERVICE_UPSTREAM_SCHEME_ENV,
+)
 from .service_config import ServiceConfig
 
 
@@ -75,6 +80,10 @@ class ServiceCommand(AppCommand):
       SERVICE_PORT_ENV in _config or os.path.exists(self.service_config_path)
     ) and self.service_config.upstream_port:
       _config[SERVICE_UPSTREAM_PORT_ENV] = self.service_config.upstream_port
+    if not _config.get(SERVICE_UPSTREAM_SCHEME_ENV) and (
+      SERVICE_SCHEME_ENV in _config or os.path.exists(self.service_config_path)
+    ) and self.service_config.upstream_scheme:
+      _config[SERVICE_UPSTREAM_SCHEME_ENV] = self.service_config.upstream_scheme
     _config.update(_c)
     return _config
 

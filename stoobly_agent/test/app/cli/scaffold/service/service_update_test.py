@@ -12,7 +12,9 @@ from stoobly_agent.app.cli.scaffold.app import App
 from stoobly_agent.app.cli.scaffold.constants import (
     CONFIG_FILE,
     SERVICE_PORT_ENV,
+    SERVICE_SCHEME_ENV,
     SERVICE_UPSTREAM_PORT_ENV,
+    SERVICE_UPSTREAM_SCHEME_ENV,
     WORKFLOW_RECORD_TYPE,
 )
 from stoobly_agent.app.cli.scaffold.service import Service
@@ -312,6 +314,105 @@ class TestScaffoldServiceUpdate:
             service_config = ServiceConfig(service.dir_path)
             assert service_config.port == 9090
             assert service_config.upstream_port == 4000
+
+        def test_update_scheme_without_explicit_upstream_scheme_updates_default(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            service_name = 'scheme-default-upstream-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'default-scheme.example.com',
+                '--scheme', 'https',
+                '--local',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            raw_before = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_before[SERVICE_SCHEME_ENV] == 'https'
+            assert SERVICE_UPSTREAM_SCHEME_ENV not in raw_before
+            assert ServiceConfig(service.dir_path).upstream_scheme == 'https'
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--scheme', 'http',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            raw_after = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_after[SERVICE_SCHEME_ENV] == 'http'
+            assert SERVICE_UPSTREAM_SCHEME_ENV not in raw_after
+
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.scheme == 'http'
+            assert service_config.upstream_scheme == 'http'
+
+            command = WorkflowRunCommand(
+                app, service_name=service_name, workflow_name=WORKFLOW_RECORD_TYPE
+            )
+            env_vars = command.write_env()
+            assert env_vars[SERVICE_SCHEME_ENV] == 'http'
+            assert env_vars[SERVICE_UPSTREAM_SCHEME_ENV] == 'http'
+
+        def test_update_scheme_preserves_explicit_upstream_scheme(
+            self, runner: CliRunner, app_dir_path: str
+        ):
+            service_name = 'scheme-explicit-upstream-service'
+            result = runner.invoke(scaffold, [
+                'service', 'create',
+                '--apply',
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'explicit-scheme.example.com',
+                '--scheme', 'https',
+                '--upstream-scheme', 'https',
+                '--local',
+                '--quiet',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            app = App(app_dir_path)
+            service = Service(service_name, app)
+            raw_before = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_before[SERVICE_UPSTREAM_SCHEME_ENV] == 'https'
+
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--scheme', 'http',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            raw_after = yaml.safe_load(
+                (pathlib.Path(service.dir_path) / CONFIG_FILE).read_text()
+            )
+            assert raw_after[SERVICE_SCHEME_ENV] == 'http'
+            assert raw_after[SERVICE_UPSTREAM_SCHEME_ENV] == 'https'
+
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.scheme == 'http'
+            assert service_config.upstream_scheme == 'https'
+
+            command = WorkflowRunCommand(
+                app, service_name=service_name, workflow_name=WORKFLOW_RECORD_TYPE
+            )
+            env_vars = command.write_env()
+            assert env_vars[SERVICE_SCHEME_ENV] == 'http'
+            assert env_vars[SERVICE_UPSTREAM_SCHEME_ENV] == 'https'
 
     class TestUpdateName:
 
