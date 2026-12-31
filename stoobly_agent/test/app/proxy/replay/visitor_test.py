@@ -249,3 +249,13 @@ class TestSlices():
         data = {'cards': [['a', 'b', 'c'], ['d', 'e']]}
         jmespath.search('cards[0][0:2]', data, {'replacements': ['*']})
         assert data == {'cards': [['*', '*', 'c'], ['d', 'e']]}
+
+    def test_rewrite_pipe_after_projection(self) -> None:
+        data = {'s': ['s1', 's2', 's3']}
+        jmespath.search('s[*]|[0]', data, {'replacements': ['X']})
+        assert data == {'s': ['X', 's2', 's3']}
+
+    def test_rewrite_pipe_after_slice(self) -> None:
+        data = {'s': ['s1', 's2', 's3']}
+        jmespath.search('s[0:2]|[0]', data, {'replacements': ['X']})
+        assert data == {'s': ['X', 's2', 's3']}
