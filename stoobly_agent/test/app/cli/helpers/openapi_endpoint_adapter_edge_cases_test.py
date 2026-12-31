@@ -739,6 +739,55 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
       _adapt(tmp_path, {'responses': {'200': response}}, components=components)
 
+  def test_circular_component_subpath_reference(self, tmp_path: Path) -> None:
+    """Report a cycle that returns to a nested component pointer."""
+    ref = '#/components/schemas/S/properties/x'
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {
+        '/pets': {
+          'get': {
+            'parameters': [
+              {'name': 'q', 'in': 'query', 'schema': {'$ref': '#/components/schemas/S'}},
+            ],
+            'responses': {'200': {'description': 'ok'}},
+          },
+        },
+      },
+      'components': {
+        'schemas': {
+          'S': {'type': 'object', 'properties': {'x': {'$ref': ref}}},
+        },
+      },
+    }
+    path = tmp_path / 'spec.yaml'
+    path.write_text(yaml.safe_dump(spec))
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      OpenApiEndpointAdapter().adapt_from_file(path)
+
+  def test_circular_percent_encoded_pointer_reference(self, tmp_path: Path) -> None:
+    """Report a cycle whose pointer resolves only after percent-decoding."""
+    ref = '#/paths/~1pets~1%7Bid%7D/get/parameters/0'
+    spec = {
+      'openapi': '3.0.0',
+      'info': {'title': 'test', 'version': '1.0.0'},
+      'paths': {
+        '/pets/{id}': {
+          'get': {
+            'parameters': [{'$ref': ref}],
+            'responses': {'200': {'description': 'ok'}},
+          },
+        },
+      },
+    }
+    path = tmp_path / 'spec.yaml'
+    path.write_text(yaml.safe_dump(spec))
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      OpenApiEndpointAdapter().adapt_from_file(path)
+
   def test_unrelated_validation_recursion_error(self, tmp_path: Path) -> None:
     """Preserve validation failures when no local reference forms a cycle."""
     with patch('openapi_core.OpenAPI.from_dict', side_effect=RecursionError('deep')):

@@ -735,7 +735,7 @@ class OpenApiEndpointAdapter():
         raise _CircularReferenceError('Circular reference: ' + ' -> '.join(cycle))
       seen[reference] = len(seen)
       if reference.startswith('#/components'):
-        target = self.__resolve_component(components, reference)
+        target = self.__resolve_component(components, reference, spec)
       else:
         target = self.__resolve_json_pointer(reference, spec)
       if not isinstance(target, (dict, SchemaPath)) or '$ref' not in target.keys():
@@ -759,9 +759,9 @@ class OpenApiEndpointAdapter():
     }
 
   # Component reference: #/components/schemas/Pet
-  def __resolve_component(self, components: SchemaPath, reference: str):
+  def __resolve_component(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
     ref_split = reference.split('#/components/')
-    component_data = ref_split[1].split('/')
+    component_data = unquote(ref_split[1]).split('/')
     component_type = component_data[0]
     component_name = component_data[1]
     component = components.get(component_type, {})
@@ -771,6 +771,9 @@ class OpenApiEndpointAdapter():
     if body_spec is None:
       raise ValueError(f'Component "{component_name}" not found in "{component_type}"')
 
+    if len(component_data) > 2:
+      return self.__resolve_json_pointer(reference, spec)
+
     return body_spec
 
   # Non-component reference: #/paths/~1users/get/parameters/0
@@ -778,8 +781,8 @@ class OpenApiEndpointAdapter():
     if spec is None:
       raise ValueError(f'Non-component reference requires spec parameter: {reference}')
 
-    # Split path by '/' and navigate through spec
-    path_parts = reference[1:].split('/')[1:]  # Skip empty string from leading '/'
+    # The fragment is percent-encoded before JSON Pointer unescaping (RFC 6901)
+    path_parts = unquote(reference[1:]).split('/')[1:]  # Skip empty string from leading '/'
 
     current = spec
     for i, part in enumerate(path_parts):
