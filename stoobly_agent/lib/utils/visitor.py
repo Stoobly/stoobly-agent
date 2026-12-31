@@ -481,7 +481,12 @@ class TreeInterpreter(Visitor):
         except AttributeError:
             return None
         collected = []
+
+        # Same reset as in visit_projection
+        visited_nodes = self.visited_nodes.copy()
+
         for element in base:
+            self.visited_nodes = visited_nodes.copy()
             current = self.visit(node['children'][1], element)
             if current is not None:
                 collected.append(current)

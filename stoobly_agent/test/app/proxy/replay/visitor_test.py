@@ -84,6 +84,15 @@ class TestReplace():
         jmespath.search(name, data, {'replacements': ['X']})
         assert data == {'cards': [{'tokens': tokens} for tokens in expected]}
 
+    @pytest.mark.parametrize('name, expected', [
+        ('*.tokens[*]', [['X', 'X'], ['X', 'X']]),
+        ('*.tokens[0]', [['X', 2], ['X', 4]]),
+    ])
+    def test_replace_list_in_every_value(self, name: str, expected: list) -> None:
+        data = {'a': {'tokens': [1, 2]}, 'b': {'tokens': [3, 4]}}
+        jmespath.search(name, data, {'replacements': ['X']})
+        assert data == {'a': {'tokens': expected[0]}, 'b': {'tokens': expected[1]}}
+
     def test_replace_three_nested_lists(self) -> None:
         data = {'a': [{'b': [{'c': [1, 2]}, {'c': [3]}]}, {'b': [{'c': [4, 5]}]}]}
         jmespath.search('a[*].b[*].c[*]', data, {
