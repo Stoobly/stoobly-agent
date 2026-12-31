@@ -73,7 +73,7 @@ def search(query: str, o: Union[dict, list], options: Options = {}):
     try:
       # Read first, so a path that fails halfway leaves the object unchanged.
       value = path.search(o)
-    except (jmespath.exceptions.JMESPathError, TypeError) as e:
+    except (jmespath.exceptions.JMESPathError, TypeError, ValueError) as e:
       # Names such as `price(usd-cents)` parse, but fail when evaluated.
       error = e
     else:
