@@ -97,6 +97,32 @@ def _body_params(tmp_path, schema: dict) -> List[tuple]:
 
 @pytest.mark.openapi
 class TestOpenApiEndpointAdapterSchemaWalking():
+  def test_named_tmp_property_is_not_anonymous(self, tmp_path: Path) -> None:
+    """A literal schema property named tmp must retain its name and descendants."""
+    schema = _object({'tmp': _object({'child': _STRING}, required=['child'])}, required=['tmp'])
+
+    assert _body_params(tmp_path, schema) == [
+      (1, 'tmp', 'tmp', None, True),
+      (2, 'child', 'tmp.child', 1, True),
+    ]
+
+  def test_named_tmp_property_in_all_of_is_required(self, tmp_path: Path) -> None:
+    """A required literal property in an allOf must not be mistaken for the root."""
+    schema = {'allOf': [_object({'tmp': _STRING}), _object({}, required=['tmp'])]}
+
+    assert _body_params(tmp_path, schema) == [(1, 'tmp', 'tmp', None, True)]
+
+  def test_named_tmp_query_parameter_is_not_anonymous(self, tmp_path: Path) -> None:
+    """A query parameter named tmp must be preserved with its required flag."""
+    operation = {'parameters': [
+      {'name': 'tmp', 'in': 'query', 'required': True, 'schema': _STRING},
+    ]}
+
+    endpoints = _adapt(tmp_path, operation)
+    assert _summarize(endpoints[0]['query_param_names'], 'query_param_name_id') == [
+      (1, 'tmp', 'tmp', None, True),
+    ]
+
   def test_nested_object_params_reference_their_parent(self, tmp_path):
     params = _body_params(tmp_path, _object({'a': _STRING, 'b': _object({'c': _STRING})}))
 
@@ -271,6 +297,52 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (2, 'b', 'b', None),
       (3, 'c', 'b.c', 2),
     ]
+
+  def test_normalize_additional_properties_schema_path_bool(self):
+    from jsonschema_path import SchemaPath
+
+    from stoobly_agent.app.cli.helpers.openapi_endpoint_adapter import (
+      _normalize_additional_properties,
+    )
+
+    assert _normalize_additional_properties(
+      SchemaPath.from_dict({'additionalProperties': False})
+    ) is False
+    assert _normalize_additional_properties(
+      SchemaPath.from_dict({'additionalProperties': True})
+    ) is True
+
+  def test_recursive_ref_at_anonymous_root_stops_without_wildcard(self):
+    schemas = {
+      'Node': {
+        'allOf': [
+          {'$ref': '#/components/schemas/Node'},
+          _object({'id': _STRING}),
+        ]
+      }
+    }
+
+    endpoint = _adapt_plain_dict(
+      _body({'$ref': '#/components/schemas/Node'}),
+      components={'schemas': schemas},
+    )
+    params = _summarize(endpoint['body_param_names'], 'body_param_name_id')
+
+    assert params == [(1, 'id', 'id', None, False)]
+
+  def test_schema_without_type_items_or_all_of_is_treated_as_leaf(self, tmp_path):
+    endpoints = _adapt(tmp_path, _body(_object({'payload': {}})))
+    params = _summarize(endpoints[0]['body_param_names'], 'body_param_name_id')
+
+    assert params == [(1, 'payload', 'payload', None, False)]
+    assert 'body_param_names' not in _adapt(tmp_path, _body({'description': 'Anything'}))[0]
+
+  def test_request_body_media_type_without_schema_adds_no_body_params(self, tmp_path):
+    operation = {'requestBody': {'content': {'application/octet-stream': {}}}}
+
+    endpoints = _adapt(tmp_path, operation)
+
+    assert 'body_param_names' not in endpoints[0]
 
   def test_additional_properties_schema_emits_wildcard_params(self, tmp_path):
     # Shape: { status: string, [k: string]: string[] }
@@ -576,6 +648,41 @@ class TestOpenApiEndpointAdapterSchemaWalking():
     params = _adapt(tmp_path, _body(schema))[0]['body_param_names']
 
     assert [(p['query'], p.get('allows_additional_properties')) for p in params] == [('p', False)]
+
+  @pytest.mark.parametrize('schema', [
+    {'type': 'array', 'items': _STRING},
+    {'items': _STRING},
+    {'type': 'array', 'items': _object({'name': _STRING}, required=['name'])},
+    {'allOf': [{'$ref': '#/components/schemas/Pet'}, _object({'id': _STRING}, required=['id'])]},
+    {'type': 'object', 'oneOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+    {'type': 'object', 'anyOf': [_object({'a': _STRING}), _object({'b': _STRING})]},
+  ], ids=['array', 'untyped-array', 'array-of-objects', 'all-of', 'one-of', 'any-of'])
+  @pytest.mark.parametrize('nested', [False, True], ids=['root', 'nested'])
+  def test_additional_properties_false_does_not_hide_other_contents(
+    self, tmp_path: Path, schema: dict, nested: bool,
+  ) -> None:
+    """The flag must not change how arrays and composed schemas are walked."""
+    def params(value: dict) -> Optional[List[dict]]:
+      root = _object({'p': value}, required=['p']) if nested else value
+      return _adapt(tmp_path, _body(root))[0].get('body_param_names')
+
+    assert params({**schema, 'additionalProperties': False}) == params(schema)
+
+  @pytest.mark.parametrize(('schema', 'inferred_type'), [
+    ({'type': 'array'}, 'Array'),
+    ({'type': 'object', 'patternProperties': {'^x-': _STRING}}, 'Hash'),
+  ], ids=['array-without-items', 'pattern-properties'])
+  def test_schema_with_unlisted_contents_is_not_marked_closed(
+    self, schema: dict, inferred_type: str,
+  ) -> None:
+    """Uses a plain dict because these schemas are not valid in an OpenAPI 3.0 file."""
+    body = _body(_object({'p': {**schema, 'additionalProperties': False}}))
+
+    params = _adapt_plain_dict(body)['body_param_names']
+
+    assert [
+      (p['query'], p['inferred_type'], p.get('allows_additional_properties')) for p in params
+    ] == [('p', inferred_type, None)]
 
   def test_required_name_without_a_matching_property_does_not_mark_a_sibling_required(self, tmp_path):
     schema = _object({

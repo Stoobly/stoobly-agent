@@ -128,6 +128,9 @@ class Visitor(object):
             self.nodes.append(node)
 
         for node in node.get('children'):
+            # Slice bounds are integers or None, not AST nodes.
+            if not isinstance(node, dict):
+                continue
             self.nodes.append(node)
 
             if len(node['children']) > 0:
@@ -167,6 +170,9 @@ class TreeInterpreter(Visitor):
 
             if 'handle_replace' in options:
                 self.handle_replace: Callable = options['handle_replace']
+
+            if 'replacement_number' in options:
+                self.replacement_number: int = options['replacement_number']
 
             options = None
 
@@ -373,7 +379,15 @@ class TreeInterpreter(Visitor):
         if not isinstance(value, list):
             return None
         s = slice(*node['children'])
-        return value[s]
+        result = value[s]
+        if self.__do_replace():
+            # Keep the original list so the projection can rewrite selected items.
+            indices = tuple(range(*s.indices(len(value))))
+            self._last_slice = (node, result, value, indices)
+            if self.is_leaf():
+                for i in indices:
+                    self.on_visit_leaf(value, i)
+        return result
 
     def visit_key_val_pair(self, node, value):
         return self.visit(node['children'][0], value)
@@ -431,6 +445,17 @@ class TreeInterpreter(Visitor):
             return None
         collected = []
 
+        target = base
+        indices = None
+        left = node['children'][0]
+        if (self.__do_replace() and node['children'][1]['type'] == 'identity'
+                and left['type'] == 'index_expression'
+                and left['children'][-1]['type'] == 'slice'):
+            last = getattr(self, '_last_slice', None)
+            if (last is not None and last[0] is left['children'][-1]
+                    and last[1] is base):
+                target, indices = last[2], last[3]
+
         for i, element in enumerate(base):
             child = node['children'][1]
 
@@ -438,7 +463,7 @@ class TreeInterpreter(Visitor):
 
             # ADDED, replacement won't happen if child is identity, try it here
             if child['type'] == 'identity':
-                self.on_visit_leaf(base, i)
+                self.on_visit_leaf(target, indices[i] if indices is not None else i)
 
             if current is not None:
                 collected.append(current)

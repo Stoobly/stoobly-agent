@@ -5,7 +5,7 @@ import pdb
 from urllib.parse import urlparse
 from typing import List, Union
 
-from stoobly_agent.app.proxy.replay.body_parser_service import decode_response, encode_response, is_traversable
+from stoobly_agent.app.proxy.replay.body_parser_service import decode_params, encode_params, is_traversable
 from stoobly_agent.lib.api.interfaces.endpoints import RequestComponentName
 from stoobly_agent.lib.api.interfaces import RequestShowResponse
 
@@ -154,7 +154,7 @@ class Request():
   @property
   def body_params(self):
     _body = self.body
-    return decode_response(_body, self.headers.get('content-type'))
+    return decode_params(_body, self.headers.get('content-type'))
 
   @body_params.setter
   def body_params(self, v):
@@ -163,7 +163,7 @@ class Request():
     else:
       content_type = self.headers.get('content-type')
       if content_type:
-        self.body = encode_response(v, content_type)
+        self.body = encode_params(v, content_type)
 
   def __set_dict(self, component_name_str, v):
     # Lazy import for runtime usage
