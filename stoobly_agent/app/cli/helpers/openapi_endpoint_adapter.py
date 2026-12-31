@@ -372,12 +372,24 @@ class _SchemaParamWalker():
 
   # Ex: {'tmp': {'type': 'array', 'items': {'$ref': '#/components/schemas/NewPet'}}}
   def __visit_array(self, name, schema, node_id, parent_id, query, override_required):
-    if name is _ANONYMOUS:
-      self.walk('Element', schema['items'], parent_id, query)
-      return
+    element_name = 'Element'
+    if name is not _ANONYMOUS:
+      self.params.append(_make_param(name, 'value', [], override_required, query, node_id, parent_id))
+      element_name = f"{name}Element"
+      parent_id = node_id
 
-    self.params.append(_make_param(name, 'value', [], override_required, query, node_id, parent_id))
-    self.walk(f"{name}Element", schema['items'], node_id, query)
+    for items in self.__array_items(schema):
+      self.walk(element_name, items, parent_id, query)
+
+  def __array_items(self, schema: SchemaPath | dict) -> list:
+    """Return the array's own items, or else those declared by its allOf parts."""
+    schema = self._dereference(schema)
+    if 'items' in schema.keys():
+      return [schema['items']]
+    return [
+      items for part in schema.get('allOf') or []
+      for items in self.__array_items(part)
+    ]
 
   # Ex: {'Element': {'type': 'object', 'allOf': [{'$ref': '#/components/schemas/NewPet'}, {'type': 'object', 'required': ['id'], 'properties': {'id': {'type': 'integer', 'format': 'int64'}}}]}}
   def __visit_all_of(
