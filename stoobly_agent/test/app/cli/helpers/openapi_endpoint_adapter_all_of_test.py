@@ -404,6 +404,7 @@ class TestOpenApiEndpointAdapterAllOf():
     assert 'tags[*]' in params_by_query
     # The element type should come from the items inside allOf
     assert params_by_query['tags[*]']['inferred_type'] == 'String'
+    assert params_by_query['tags[*]']['name'] == 'tagsElement'
 
   def test_for_root_array(self, open_api_endpoint_adapter):
     """Test that a root array keeps its element param when items is only inside allOf"""
@@ -418,7 +419,7 @@ class TestOpenApiEndpointAdapterAllOf():
             'requestBody': {
               'content': {
                 'application/json': {
-                    'schema': {
+                  'schema': {
                     'type': 'array',
                     'allOf': [
                       {'$ref': '#/components/schemas/Tags'}
@@ -449,4 +450,5 @@ class TestOpenApiEndpointAdapterAllOf():
     assert '[*]' in params_by_query
     # The element type should come from the items inside allOf
     assert params_by_query['[*]']['inferred_type'] == 'String'
+    assert params_by_query['[*]']['name'] == 'Element'
 
