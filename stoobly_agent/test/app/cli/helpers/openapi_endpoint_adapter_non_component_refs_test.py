@@ -330,7 +330,7 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
     ('#/x-count/value', 'value'),
     ('#/x-note/1', '1'),
     ('#/x-note/text', 'text'),
-    ('#/x-list/Ã‚Â²', 'Ã‚Â²'),
+    ('#/x-list/²', '²'),
   ])
   def test_invalid_reference_reports_reference_and_failed_part(
       self, open_api_endpoint_adapter, tmp_path, from_file, reference, failed_part):
