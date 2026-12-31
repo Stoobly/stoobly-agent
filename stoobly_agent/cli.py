@@ -281,7 +281,11 @@ def run(**kwargs):
         try:
           ui_thread = run_api(**kwargs)
         except OSError as e:
-          click.echo(str(e), err=True)
+          click.echo(
+            f"UI failed to listen on {kwargs['ui_host']}:{kwargs['ui_port']} with {e}",
+            err=True,
+          )
+          click.echo('Choose another UI port with --ui-port.', err=True)
           click.echo('Error logged during startup, exiting...', err=True)
           sys.exit(1)
 
