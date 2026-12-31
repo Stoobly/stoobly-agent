@@ -298,6 +298,48 @@ class TestLoopbackNameservers:
 
     assert command.nameservers == ['10.127.0.1', '192.168.127.1']
 
+  @pytest.mark.parametrize(
+    'resolver_nameservers',
+    [
+      ['127.0.0.54'],
+      ['127.0.0.100', '127.0.0.53'],
+    ],
+  )
+  def test_queries_resolvectl_for_other_loopback_resolv_conf_entries(self, tmp_path, resolver_nameservers):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, resolver_nameservers, RESOLVECTL_WITH_DOMAIN)
+
+    assert command.nameservers == ['10.0.0.2']
+
+  def test_falls_back_to_other_link_when_global_is_loopback_and_default_link_has_none(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    self._write(command, ['127.0.0.53'], (
+      'Global\n'
+      '       DNS Servers: 127.0.0.1\n'
+      '\n'
+      'Link 2 (eth0)\n'
+      '    Current Scopes: none\n'
+      '\n'
+      'Link 3 (wlan0)\n'
+      '       DNS Servers: 10.0.0.2\n'
+    ))
+
+    assert command.nameservers == ['10.0.0.2']
+
+  def test_returns_empty_when_resolvectl_is_missing(self, tmp_path):
+    command = self._make_command(tmp_path / '.nameservers')
+
+    with patch('dns.resolver.Resolver') as resolver_cls, patch(
+      'stoobly_agent.app.cli.scaffold.workflow_run_command.subprocess.run',
+      side_effect=FileNotFoundError('resolvectl'),
+    ):
+      resolver_cls.return_value.nameservers = ['127.0.0.1']
+      command.write_nameservers()
+
+    assert command.nameservers == []
+
 
 class TestWriteNameservers:
   def _make_command(self, nameservers_path):
