@@ -401,6 +401,10 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
+class _CircularReferenceError(ValueError):
+  """A local reference chain loops without reaching a concrete definition."""
+
+
 def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
   """Return an error naming the first invalid segment of a local pointer."""
   current = spec
@@ -506,6 +510,9 @@ class OpenApiEndpointAdapter():
         raise
 
       return self.adapt(spec)
+    except RecursionError:
+      self.__check_reference_cycles(file_data)
+      raise
     except PointerToNowhere as error:
       # Request body schemas can be resolved lazily during adaptation.
       if error.resource.contents is file_data and error.ref.startswith('/'):
@@ -696,16 +703,46 @@ class OpenApiEndpointAdapter():
 
     return node
 
-  # Returns the schema object located at the given reference path
+  def __check_reference_cycles(self, spec: dict) -> None:
+    """Diagnose local reference cycles after file validation overflows."""
+    pending = [spec]
+    visited = set()
+    while pending:
+      node = pending.pop()
+      if not isinstance(node, (dict, list)) or id(node) in visited:
+        continue
+      visited.add(id(node))
+      if isinstance(node, list):
+        pending.extend(node)
+        continue
+      pending.extend(node.values())
+      ref = node.get('$ref')
+      if isinstance(ref, str) and ref.startswith('#/'):
+        try:
+          self.__dereference(spec.get('components', {}), ref, spec)
+        except _CircularReferenceError as error:
+          raise error from None
+        except (ValueError, IndexError, TypeError, AttributeError):
+          # A malformed pointer does not explain a recursion error.
+          continue
+
   def __dereference(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
-    # '#/components/schemas/NewPet' or '#/paths/~1users~1{id}/get/responses/200'
-    if not reference.startswith('#'):
-      return self.__resolve_external(reference)
+    # Track only this chain: recursive schemas can revisit a concrete object.
+    seen = {}
+    while reference.startswith('#'):
+      if reference in seen:
+        cycle = list(seen)[seen[reference]:] + [reference]
+        raise _CircularReferenceError('Circular reference: ' + ' -> '.join(cycle))
+      seen[reference] = len(seen)
+      if reference.startswith('#/components'):
+        target = self.__resolve_component(components, reference)
+      else:
+        target = self.__resolve_json_pointer(reference, spec)
+      if not isinstance(target, (dict, SchemaPath)) or '$ref' not in target.keys():
+        return target
+      reference = target.get('$ref')
 
-    if reference.startswith('#/components'):
-      return self.__resolve_component(components, reference, spec)
-
-    return self.__resolve_json_pointer(components, reference, spec)
+    return self.__resolve_external(reference)
 
   # External reference (e.g., 'external-file.yaml#/components/schemas/Pet')
   def __resolve_external(self, reference: str):
@@ -722,7 +759,7 @@ class OpenApiEndpointAdapter():
     }
 
   # Component reference: #/components/schemas/Pet
-  def __resolve_component(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __resolve_component(self, components: SchemaPath, reference: str):
     ref_split = reference.split('#/components/')
     component_data = ref_split[1].split('/')
     component_type = component_data[0]
@@ -734,13 +771,10 @@ class OpenApiEndpointAdapter():
     if body_spec is None:
       raise ValueError(f'Component "{component_name}" not found in "{component_type}"')
 
-    if '$ref' in body_spec.keys():
-      body_spec = self.__dereference(components, body_spec.get('$ref'), spec)
-
     return body_spec
 
   # Non-component reference: #/paths/~1users/get/parameters/0
-  def __resolve_json_pointer(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __resolve_json_pointer(self, reference: str, spec: SchemaPath = None):
     if spec is None:
       raise ValueError(f'Non-component reference requires spec parameter: {reference}')
 
@@ -777,12 +811,8 @@ class OpenApiEndpointAdapter():
         resolved_path = '/'.join(path_parts[:i+1])
         raise ValueError(f'Could not resolve reference path "{reference}" - path "{resolved_path}" not found')
     
-    # If the resolved value itself has a $ref, recursively resolve it
-    if isinstance(current, dict) and '$ref' in current:
-      current = self.__dereference(components, current['$ref'], spec)
-    
-    return current 
-  
+    return current
+
   def __convert_literal_component_param(self, endpoint: OpenApiEndpointShowResponse,
       literal_component_params: Union[dict, list], component_name: str) -> None:
 

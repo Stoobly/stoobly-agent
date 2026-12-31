@@ -699,6 +699,52 @@ class TestOpenApiEndpointAdapterSchemaWalking():
       (4, 'id', 'pet.id', 3, False),
     ]
 
+  @pytest.mark.parametrize('from_file', [False, True])
+  @pytest.mark.parametrize('kind', ['pointer', 'component', 'mixed'])
+  def test_circular_parameter_reference(
+    self, tmp_path: Path, from_file: bool, kind: str,
+  ) -> None:
+    """Report the repeated reference instead of exhausting the stack."""
+    method = 'post' if from_file else 'get'
+    pointer = f'#/paths/~1pets/{method}/parameters/0'
+    component = '#/components/parameters/A'
+    ref = pointer if kind == 'pointer' else component
+    operation = {'parameters': [{'$ref': ref}]}
+    components = {}
+    if kind != 'pointer':
+      target = pointer if kind == 'mixed' else component
+      components = {'parameters': {'A': {'$ref': target}}}
+
+    with pytest.raises(ValueError, match=f'Circular reference.*{ref}'):
+      if from_file:
+        _adapt(tmp_path, operation, components=components)
+      else:
+        _adapt_plain_dict(operation, components)
+
+  def test_circular_request_body_from_file(self, tmp_path: Path) -> None:
+    """Report a request body cycle encountered after validation."""
+    ref = '#/components/requestBodies/A'
+    operation = {'requestBody': {'$ref': ref}}
+    components = {'requestBodies': {'A': {'$ref': ref}}}
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      _adapt(tmp_path, operation, components=components)
+
+  def test_circular_response_header_from_file(self, tmp_path: Path) -> None:
+    """Report a response header cycle encountered after validation."""
+    ref = '#/components/headers/A'
+    response = {'description': 'ok', 'headers': {'X-Pet': {'$ref': ref}}}
+    components = {'headers': {'A': {'$ref': ref}}}
+
+    with pytest.raises(ValueError, match=f'Circular reference: {ref} -> {ref}'):
+      _adapt(tmp_path, {'responses': {'200': response}}, components=components)
+
+  def test_unrelated_validation_recursion_error(self, tmp_path: Path) -> None:
+    """Preserve validation failures when no local reference forms a cycle."""
+    with patch('openapi_core.OpenAPI.from_dict', side_effect=RecursionError('deep')):
+      with pytest.raises(RecursionError, match='deep'):
+        _adapt(tmp_path, _body({'$ref': '#/components/schemas/Pet'}))
+
   def test_self_referencing_schema_is_walked(self, tmp_path):
     node = _object({'name': _STRING, 'children': {'type': 'array', 'items': {'$ref': '#/components/schemas/Node'}}})
 
