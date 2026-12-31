@@ -431,6 +431,12 @@ def delete(**kwargs):
     'May be specified multiple times.'
   ),
 )
+@click.option(
+  '--clear-extra-hosts',
+  is_flag=True,
+  default=False,
+  help='Remove all extra hosts from this service. Cannot be combined with --extra-host.',
+)
 @click.option('--app-dir-path', default=None, help='Path to application directory.')
 @click.option(
   '--context-dir-path',
@@ -457,6 +463,13 @@ def delete(**kwargs):
 @click.option('--upstream-scheme', type=click.Choice(['http', 'https']), help='Upstream service scheme.')
 @click.argument('service_name')
 def update(**kwargs):
+  if kwargs.get('clear_extra_hosts') and kwargs.get('extra_host'):
+    print(
+      "Error: --clear-extra-hosts cannot be combined with --extra-host.",
+      file=sys.stderr,
+    )
+    sys.exit(1)
+
   context_dir_paths = kwargs.get('context_dir_path') or ()
   # App expects a single existing context path. New context dirs are initialized later
   # via add_context_service (same as service create --apply).
@@ -523,7 +536,9 @@ def update(**kwargs):
   # Apply after rename: rename reloads ServiceConfig from disk and would discard
   # an earlier in-memory extra-hosts assignment. Omitting --extra-host leaves
   # them unchanged.
-  if kwargs.get('extra_host'):
+  if kwargs.get('clear_extra_hosts'):
+    service_config.aliases = []
+  elif kwargs.get('extra_host'):
     service_config.aliases = list(kwargs['extra_host'])
 
   # Re-check after primary field mutations too: --port/--scheme/--hostname can

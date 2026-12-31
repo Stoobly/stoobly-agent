@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold_cli import scaffold
 from stoobly_agent.app.cli.scaffold.app import App
-from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE
+from stoobly_agent.app.cli.scaffold.constants import CONFIG_FILE, SERVICE_EXTRA_HOSTS_ENV
 from stoobly_agent.app.cli.scaffold.service import Service
 from stoobly_agent.app.cli.scaffold.service_config import ServiceConfig
 from stoobly_agent.config.constants import env_vars
@@ -593,3 +593,167 @@ class TestScaffoldServiceUpdate:
 
             service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
             assert service_config.port == 443
+
+    class TestClearExtraHosts:
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def service_name(cls):
+            return 'clear-alias-service'
+
+        @pytest.fixture(scope='class')
+        @classmethod
+        def initial_aliases(cls):
+            return ['clear-a.example.com', 'clear-b.local:8080']
+
+        @pytest.fixture(scope='class', autouse=True)
+        @classmethod
+        def create_service(cls, runner: CliRunner, app_dir_path: str, service_name: str, initial_aliases):
+            options = [
+                '--app-dir-path', app_dir_path,
+                '--hostname', 'clear-alias.example.com',
+                '--scheme', 'https',
+                '--extra-host', initial_aliases[0],
+                '--extra-host', initial_aliases[1],
+            ]
+            # Once with --apply for the service files, once to seed the scaffold.yml create step.
+            result = runner.invoke(scaffold, ['service', 'create', '--apply', '--quiet', *options, service_name])
+            assert result.exit_code == 0, result.output
+            result = runner.invoke(scaffold, ['service', 'create', *options, service_name])
+            assert result.exit_code == 0, result.output
+
+        def _create_step(self, app_dir_path: str, service_name: str) -> dict:
+            scaffold_data = _read_scaffold_yml(app_dir_path)
+            return next(
+                step for step in scaffold_data['commands']
+                if step.get('resource') == 'service'
+                and step.get('action') == 'create'
+                and (step.get('options') or {}).get('service_name') == service_name
+            )
+
+        def test_help_describes_clear_extra_hosts(self, runner: CliRunner):
+            result = runner.invoke(scaffold, ['service', 'update', '--help'])
+            assert result.exit_code == 0
+            help_text = ' '.join(result.output.split())
+            assert '--clear-extra-hosts' in help_text
+            assert 'Remove all extra hosts from this service.' in help_text
+
+        def test_combined_with_extra_host_fails(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, initial_aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--clear-extra-hosts',
+                '--extra-host', 'other.example.com',
+                service_name,
+            ])
+            assert result.exit_code == 1
+            assert '--clear-extra-hosts cannot be combined with --extra-host' in result.output
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(initial_aliases)
+            assert self._create_step(app_dir_path, service_name)['options']['extra_host'] == list(initial_aliases)
+
+        def test_empty_extra_host_still_fails(
+            self, runner: CliRunner, app_dir_path: str, service_name: str, initial_aliases
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--extra-host', '',
+                service_name,
+            ])
+            assert result.exit_code != 0
+
+            service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
+            assert service_config.aliases == list(initial_aliases)
+
+        def test_clear_removes_extra_hosts(
+            self, runner: CliRunner, app_dir_path: str, service_name: str
+        ):
+            result = runner.invoke(scaffold, [
+                'service', 'update',
+                '--app-dir-path', app_dir_path,
+                '--clear-extra-hosts',
+                service_name,
+            ])
+            assert result.exit_code == 0, result.output
+
+            service = Service(service_name, App(app_dir_path))
+            service_config = ServiceConfig(service.dir_path)
+            assert service_config.aliases == []
+            assert service_config.alias_proxy_targets() == []
+            with open(os.path.join(service.dir_path, CONFIG_FILE), 'r') as fp:
+                assert SERVICE_EXTRA_HOSTS_ENV not in (yaml.safe_load(fp) or {})
+
+            create_options = self._create_step(app_dir_path, service_name)['options']
+            assert 'extra_host' not in create_options
+            assert 'clear_extra_hosts' not in create_options
+            assert create_options['hostname'] == 'clear-alias.example.com'
+
+        def test_regenerated_workflow_has_no_extra_host_proxies(
+            self, app_dir_path: str, service_name: str
+        ):
+            from unittest.mock import MagicMock
+
+            from stoobly_agent.app.cli.scaffold.docker.service.builder import DockerServiceBuilder
+            from stoobly_agent.app.cli.scaffold.docker.workflow.builder import DockerWorkflowBuilder
+
+            service = Service(service_name, App(app_dir_path))
+            config = ServiceConfig(service.dir_path)
+            config.app_config.proxy_mode = 'reverse'
+
+            app_builder = MagicMock()
+            app_builder.compose_file_path = os.path.join(app_dir_path, '.docker-compose.base.yml')
+            app_builder.context_base = 'context_base'
+            app_builder.stoobly_base = 'stoobly_base'
+            app_builder.context_docker_file_path = os.path.join(app_dir_path, 'Dockerfile.context')
+            service_builder = DockerServiceBuilder(config, app_builder=app_builder)
+            service_builder.build_proxy_base()
+            service_builder.build_init_base()
+
+            workflow_dir = tempfile.mkdtemp()
+            try:
+                builder = DockerWorkflowBuilder(workflow_dir, service_builder)
+                builder.build_all()
+                assert builder.proxy_aliases == []
+                assert builder.proxy_services == [builder.proxy]
+                assert not any('.proxy' in name and name != builder.proxy for name in builder.services)
+            finally:
+                shutil.rmtree(workflow_dir)
+
+        def test_scaffold_apply_does_not_restore_extra_hosts(
+            self, runner: CliRunner, app_dir_path: str, service_name: str
+        ):
+            # Replay the scaffold.yml in a fresh copy of the app, like a new clone.
+            clone_dir = tempfile.mkdtemp()
+            try:
+                clone_app_dir = os.path.join(clone_dir, 'clone-app')
+                os.makedirs(os.path.join(clone_app_dir, DATA_DIR_NAME))
+                clone_scaffold_path = os.path.join(clone_app_dir, DATA_DIR_NAME, 'scaffold.yml')
+                # The app itself was created with --apply only, so add its create step.
+                create_step = self._create_step(app_dir_path, service_name)
+                with open(clone_scaffold_path, 'w') as fp:
+                    yaml.dump({
+                        'version': 1,
+                        'commands': [
+                            {
+                                'resource': 'app',
+                                'action': 'create',
+                                'options': {'app_name': 'clone-app', 'quiet': True},
+                            },
+                            create_step,
+                        ],
+                    }, fp)
+
+                result = runner.invoke(scaffold, ['apply', clone_scaffold_path])
+                assert result.exit_code == 0, result.output
+
+                clone_service = Service(service_name, App(clone_app_dir))
+                assert os.path.exists(clone_service.dir_path)
+                assert ServiceConfig(clone_service.dir_path).aliases == []
+                with open(os.path.join(clone_service.dir_path, CONFIG_FILE), 'r') as fp:
+                    assert SERVICE_EXTRA_HOSTS_ENV not in (yaml.safe_load(fp) or {})
+            finally:
+                shutil.rmtree(clone_dir)

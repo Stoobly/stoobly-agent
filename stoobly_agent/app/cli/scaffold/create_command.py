@@ -168,7 +168,9 @@ def create_scaffold_yml(path: str = None, app_name: str = None) -> str:
 EXCLUDED_SAVE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path'})
 
 # Update-only kwargs that must not be written into a create step.
-EXCLUDED_UPDATE_KWARGS = frozenset({'apply', 'quiet', 'save', 'service_path', 'name'})
+EXCLUDED_UPDATE_KWARGS = frozenset({
+  'apply', 'clear_extra_hosts', 'quiet', 'save', 'service_path', 'name',
+})
 
 
 def build_scaffold_command_step(resource: str, action: str, kwargs: dict) -> Dict[str, Any]:
@@ -452,6 +454,10 @@ def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> st
       existing_options = {}
 
     merged = _merge_options_into_create(dict(existing_options), patch)
+    if kwargs.get('clear_extra_hosts'):
+      # An empty list is skipped by the patch, so drop the key explicitly or
+      # `scaffold apply` would bring the old extra hosts back.
+      merged.pop('extra_host', None)
     merged[name_key] = target_name
     # Patch relativization only covers keys present on this update. Absolute
     # paths left on the create step (common when update omits --app-dir-path)
@@ -469,6 +475,7 @@ def update_scaffold_create_command(path: str, resource: str, kwargs: dict) -> st
   create_kwargs[name_key] = target_name
   if 'name' in create_kwargs:
     del create_kwargs['name']
+  create_kwargs.pop('clear_extra_hosts', None)
   step = _relativize_step_options(
     build_scaffold_command_step(resource, 'create', create_kwargs),
     path,
