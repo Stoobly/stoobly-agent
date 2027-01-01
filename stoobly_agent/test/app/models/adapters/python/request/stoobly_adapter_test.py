@@ -1,7 +1,11 @@
+import base64
+
+import pytest
 import requests
 
 from stoobly_agent.lib.api.interfaces import RequestShowResponse
 from stoobly_agent.app.models.adapters.python import PythonRequestAdapterFactory
+from stoobly_agent.app.models.schemas.request import Request
 
 class TestStooblyAdapter():
 
@@ -37,7 +41,7 @@ class TestStooblyAdapter():
   def __test_equivalence(self, stoobly_request: RequestShowResponse, request: requests.Request):
     assert stoobly_request['method'] == request.method
     assert stoobly_request['url'] == request.url
-    assert stoobly_request['body'] == request.data
+    assert Request(stoobly_request).body == (request.data or '')
 
     stoobly_request_headers = {}
     for header in stoobly_request['headers']:
@@ -45,4 +49,14 @@ class TestStooblyAdapter():
       
     for name, value in request.headers.items():
       assert value == stoobly_request_headers.get(name)
+
+  @pytest.mark.parametrize('data', ['abcd', 'x-token=secret', 'hello', b'abcd'])
+  def test_body_is_kept_as_given(self, data):
+    request = requests.Request(data=data, method='POST', url='http://127.0.0.1/')
+
+    stoobly_request = PythonRequestAdapterFactory(request).stoobly_request()
+
+    expected = data if isinstance(data, bytes) else data.encode()
+    assert base64.b64decode(stoobly_request['body']) == expected
+    assert Request(stoobly_request).body == expected
 

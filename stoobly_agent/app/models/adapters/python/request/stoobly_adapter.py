@@ -1,3 +1,4 @@
+import base64
 import pdb
 
 from typing import TYPE_CHECKING
@@ -15,13 +16,28 @@ class StooblyRequestAdapter():
     parsed_url = urlparse(self.__request.url)
 
     return {
-      'body': self.__request.data,
+      'body': self.adapt_body(),
       'headers': self.adapt_headers(),
       'method': self.__request.method,
       'path': parsed_url.path,
       'query_params': self.adapt_query_params(parsed_url.query),
       'url': self.__request.url,
     }
+
+  # The stoobly request schema stores the body base64 encoded, so encode it here.
+  # Otherwise a body that happens to be valid base64 (Ex: -d 'abcd') is decoded when it is read.
+  def adapt_body(self):
+    data = self.__request.data
+    if not data:
+      return data
+
+    if isinstance(data, str):
+      data = data.encode()
+
+    if isinstance(data, bytes):
+      return base64.b64encode(data)
+
+    return data
 
   def adapt_query_params(self, query = None):
     if not query:
