@@ -4,6 +4,9 @@ from typing import Literal
 
 from stoobly_agent.config.data_dir import CERTS_DIR_NAME, DATA_DIR_NAME
 
+# Click context meta key set while `scaffold apply` runs a command
+APPLYING_CONFIG = 'stoobly.scaffold.applying_config'
+
 APP_DIR = '${APP_DIR}'
 APP_DIR_ENV = 'APP_DIR'
 APP_DIR_MOUNT = '${APP_DIR_MOUNT}'

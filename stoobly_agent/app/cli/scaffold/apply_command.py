@@ -13,6 +13,7 @@ import yaml
 
 from stoobly_agent.app.cli.helpers.opencli_resolve import resolve_path
 from stoobly_agent.app.cli.scaffold.app import App
+from stoobly_agent.app.cli.scaffold.constants import APPLYING_CONFIG
 from stoobly_agent.app.cli.scaffold.path_options import expand_options
 from stoobly_agent.app.cli.scaffold.settings_init_manager import clear_init_sections
 from stoobly_agent.config.app_data_dir import AppDataDir
@@ -410,6 +411,8 @@ def invoke_step(
 
   try:
     with leaf.make_context(leaf.name, argv, parent=parent_ctx) as cmd_ctx:
+      # Tells commands their options were read from a file, not typed
+      cmd_ctx.meta[APPLYING_CONFIG] = True
       leaf.invoke(cmd_ctx)
   except click.ClickException as e:
     e.show()

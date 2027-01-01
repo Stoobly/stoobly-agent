@@ -5,6 +5,7 @@ import shutil
 import tempfile
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from stoobly_agent.app.cli.scaffold.app import App
@@ -153,3 +154,116 @@ class TestExtraHostEffectivePort:
 
     service_config = ServiceConfig(Service(service_name, App(app_dir_path)).dir_path)
     assert service_config.aliases == [extra_host.lower() for extra_host in extra_hosts]
+
+
+# (id, saved extra hosts, hosts left after dropping the redundant ones)
+SAVED = [
+  ('duplicate', ['o.com', 'o.com:443'], ['o.com']),
+  ('matches-primary', ['api.myapp.com:443', 'o.com'], ['o.com']),
+  ('only-matches-primary', ['api.myapp.com:443'], []),
+  # Compared before the check that HTTPS IP hosts cannot share a port
+  ('duplicate-ip', ['10.0.0.1', '10.0.0.1:443'], ['10.0.0.1']),
+]
+
+
+class TestSavedRedundantExtraHosts:
+  """Hosts saved by an older version are dropped with a warning, not rejected."""
+
+  @pytest.fixture(scope='class', autouse=True)
+  @classmethod
+  def settings(cls):
+    return reset()
+
+  @pytest.fixture()
+  def runner(self):
+    return CliRunner()
+
+  @pytest.fixture()
+  def app_dir_path(self, runner: CliRunner, tmp_path):
+    app_dir_path = str(tmp_path / 'saved-hosts-app')
+    LocalScaffoldCliInvoker.cli_app_create(runner, app_dir_path, 'saved-hosts-app')
+    return app_dir_path
+
+  def _create(self, runner: CliRunner, app_dir_path: str, *options):
+    result = runner.invoke(scaffold, [
+      'service', 'create', '--apply', '--quiet',
+      '--app-dir-path', app_dir_path,
+      *_primary_options('api.myapp.com', None),
+      *options,
+      'api',
+    ])
+    assert result.exit_code == 0, result.output
+
+  def _config(self, app_dir_path: str) -> ServiceConfig:
+    return ServiceConfig(Service('api', App(app_dir_path)).dir_path)
+
+  def _save_hosts(self, app_dir_path: str, extra_hosts: list):
+    service_config = self._config(app_dir_path)
+    service_config.aliases = extra_hosts
+    service_config.write()
+
+  def _update(self, runner: CliRunner, app_dir_path: str, *options):
+    return runner.invoke(scaffold, [
+      'service', 'update', '--app-dir-path', app_dir_path, *options, 'api',
+    ])
+
+  @pytest.mark.parametrize('case_id,saved,kept', SAVED, ids=_ids(SAVED))
+  def test_apply_drops(
+    self, runner: CliRunner, app_dir_path: str, case_id, saved, kept
+  ):
+    self._create(runner, app_dir_path, *_extra_host_options(['old.com']))
+    scaffold_path = os.path.join(app_dir_path, '.stoobly', 'scaffold.yml')
+    with open(scaffold_path, 'w') as fp:
+      yaml.safe_dump({'version': 1, 'commands': [
+        {'resource': 'service', 'action': 'create', 'options': {
+          'service_name': 'api', 'hostname': 'api.myapp.com', 'scheme': 'https',
+          'extra_host': saved,
+        }},
+        {'resource': 'service', 'action': 'create', 'options': {
+          'service_name': 'next', 'hostname': 'next.com', 'scheme': 'https',
+        }},
+      ]}, fp)
+
+    result = runner.invoke(scaffold, ['apply', scaffold_path])
+
+    assert result.exit_code == 0, result.output
+    assert 'Warning: ignoring extra-host' in result.output
+    assert self._config(app_dir_path).aliases == kept
+    assert os.path.exists(Service('next', App(app_dir_path)).dir_path)
+
+  @pytest.mark.parametrize('case_id,saved,kept', SAVED, ids=_ids(SAVED))
+  def test_update_drops(
+    self, runner: CliRunner, app_dir_path: str, case_id, saved, kept
+  ):
+    self._create(runner, app_dir_path)
+    self._save_hosts(app_dir_path, saved)
+
+    result = self._update(runner, app_dir_path, '--priority', '3')
+
+    assert result.exit_code == 0, result.output
+    assert 'Warning: ignoring extra-host' in result.output
+    assert self._config(app_dir_path).aliases == kept
+
+  def test_update_port_rejects_newly_redundant(
+    self, runner: CliRunner, app_dir_path: str
+  ):
+    self._create(runner, app_dir_path, *_extra_host_options(['o.com', 'o.com:8443']))
+
+    result = self._update(runner, app_dir_path, '--port', '8443')
+
+    assert result.exit_code == 1
+    assert "duplicate extra-host 'o.com:8443'" in result.output
+    assert self._config(app_dir_path).aliases == ['o.com', 'o.com:8443']
+
+  def test_typed_hosts_are_rejected_over_saved_duplicates(
+    self, runner: CliRunner, app_dir_path: str
+  ):
+    self._create(runner, app_dir_path)
+    self._save_hosts(app_dir_path, ['o.com', 'o.com:443'])
+
+    result = self._update(
+      runner, app_dir_path, *_extra_host_options(['p.com', 'p.com:443'])
+    )
+
+    assert result.exit_code == 1
+    assert "duplicate extra-host 'p.com:443'" in result.output

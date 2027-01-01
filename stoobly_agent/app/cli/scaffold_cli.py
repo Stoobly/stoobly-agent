@@ -33,7 +33,7 @@ from stoobly_agent.app.cli.scaffold.context_config import (
   resolve_app_dir_path,
 )
 from stoobly_agent.app.cli.scaffold.constants import (
-  APP_DOCKER_SOCKET_PATH_ENV, APP_PLUGINS_DELMITTER, APP_PLUGINS_ENV, APP_PROXY_MODE_ENV, APP_PROXY_PORT_ENV, APP_RUNTIME_ENV, APP_UI_PORT_ENV,
+  APPLYING_CONFIG, APP_DOCKER_SOCKET_PATH_ENV, APP_PLUGINS_DELMITTER, APP_PLUGINS_ENV, APP_PROXY_MODE_ENV, APP_PROXY_PORT_ENV, APP_RUNTIME_ENV, APP_UI_PORT_ENV,
   CONFIG_FILE,
   PLUGIN_CYPRESS, PLUGIN_PLAYWRIGHT, PROXY_MODE_FORWARD, PROXY_MODE_REVERSE, RUNTIME_DOCKER, RUNTIME_LOCAL, RUNTIME_OPTIONS, SERVICES_NAMESPACE, WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE
 )
@@ -82,6 +82,7 @@ from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
 from .validators.scaffold import (
+  drop_redundant_extra_hosts,
   effective_host_port,
   format_primary_host_port,
   validate_alias,
@@ -323,7 +324,13 @@ def create(**kwargs):
 @click.option('--workflow', multiple=True, type=click.Choice([WORKFLOW_DEVELOP_TYPE, WORKFLOW_MOCK_TYPE, WORKFLOW_RECORD_TYPE, WORKFLOW_TEST_TYPE]), help='Include pre-defined workflows.')
 @click.argument('service_name', callback=validate_service_name)
 def create(**kwargs):
-  __validate_service_extra_hosts(kwargs)
+  # `scaffold apply` replays hosts which an older version may have saved
+  saved = click.get_current_context().meta.get(APPLYING_CONFIG, False)
+  had_extra_hosts = bool(kwargs.get('extra_host'))
+  __validate_service_extra_hosts(kwargs, saved=saved)
+  if had_extra_hosts and not kwargs['extra_host']:
+    # All were dropped. An empty extra_host keeps the hosts already on disk.
+    kwargs['aliases'] = []
 
   if kwargs.get('apply'):
     app = App(kwargs['app_dir_path'])
@@ -490,6 +497,21 @@ def update(**kwargs):
 
   service_config = ServiceConfig(service.dir_path)
 
+  # Drop hosts which were already redundant when saved. Ones which this update makes
+  # redundant are still rejected below.
+  saved_extra_hosts = service_config.aliases
+  if (
+    saved_extra_hosts and service_config.hostname and
+    not kwargs.get('extra_host') and not kwargs.get('clear_extra_hosts')
+  ):
+    saved_extra_hosts = drop_redundant_extra_hosts(
+      saved_extra_hosts,
+      format_primary_host_port(
+        service_config.hostname, service_config.port, service_config.scheme
+      ),
+      __default_port(service_config.port, service_config.scheme),
+    )
+
   # If false and service_config.detached is True, then ask for confirmation
   if kwargs['detached'] != None:
       service_config.detached = kwargs['detached']
@@ -536,11 +558,13 @@ def update(**kwargs):
 
   # Apply after rename: rename reloads ServiceConfig from disk and would discard
   # an earlier in-memory extra-hosts assignment. Omitting --extra-host leaves
-  # them unchanged.
+  # them unchanged, apart from dropping redundant saved ones.
   if kwargs.get('clear_extra_hosts'):
     service_config.aliases = []
   elif kwargs.get('extra_host'):
     service_config.aliases = list(kwargs['extra_host'])
+  else:
+    service_config.aliases = saved_extra_hosts
 
   # Re-check after primary field mutations too: --port/--scheme/--hostname can
   # collide inherited HTTPS IP extra-hosts onto the same listen port.
@@ -1704,13 +1728,24 @@ def __services_filter(app: App, services, workflow_name: str):
   settings.proxy.filter.set_filter_rules(project_id, filter_rules)
   settings.commit()
 
-def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None):
+def __default_port(port, scheme) -> int:
+  """Return the port of a primary service host which may not specify one."""
+  if port is not None:
+    return port
+  return 80 if (scheme or 'https').lower() == 'http' else 443
+
+def __validate_service_extra_hosts(
+  kwargs, service_config: ServiceConfig = None, saved: bool = False
+):
   """Require a primary hostname and reject extra-hosts equal to the primary host.
 
   Args:
     kwargs: Click command kwargs (uses ``extra_host``, ``hostname``, ``scheme``,
       ``port``).
     service_config: When updating, the service config after primary field mutations.
+    saved: The extra hosts come from a file rather than the command line, so
+      redundant ones are removed from ``kwargs['extra_host']`` with a warning
+      instead of rejected.
   """
   extra_hosts = kwargs.get('extra_host') or ()
   if not extra_hosts:
@@ -1739,9 +1774,11 @@ def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None)
 
   # Compare by effective host:port. An extra-host without a port inherits the
   # primary port, so 'api.example.com' and 'api.example.com:443' are the same.
-  default_port = port if port is not None else (
-    80 if (scheme or 'https').lower() == 'http' else 443
-  )
+  default_port = __default_port(port, scheme)
+  if saved:
+    extra_hosts = drop_redundant_extra_hosts(extra_hosts, primary_host, default_port)
+    kwargs['extra_host'] = extra_hosts
+
   primary_key = effective_host_port(primary_host, default_port)
   for extra_host in extra_hosts:
     if effective_host_port(extra_host, default_port) == primary_key:

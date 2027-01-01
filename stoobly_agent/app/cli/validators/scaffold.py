@@ -140,6 +140,43 @@ def effective_host_port(host_port: str, default_port: int) -> Tuple[str, int]:
   return host, port
 
 
+def drop_redundant_extra_hosts(
+  extra_hosts: Sequence[str], primary_host: str, default_port: int
+) -> Tuple[str, ...]:
+  """Drop saved extra hosts which repeat the primary host or an earlier one.
+
+  Hosts typed on the command line are rejected instead, but versions up to 2.11.2
+  saved these, and they are harmless at runtime.
+
+  Args:
+    extra_hosts: Normalized ``host`` or ``host:port`` values.
+    primary_host: Primary service ``host`` or ``host:port``.
+    default_port: Port of values without one.
+
+  Returns:
+    The remaining extra hosts, in order. Prints a warning for each dropped one.
+  """
+  primary_key = effective_host_port(primary_host, default_port)
+  seen = set()
+  kept = []
+  for extra_host in extra_hosts:
+    key = effective_host_port(extra_host, default_port)
+    if key == primary_key:
+      reason = 'matches the primary service host'
+    elif key in seen:
+      reason = 'duplicates another extra-host'
+    else:
+      seen.add(key)
+      kept.append(extra_host)
+      continue
+
+    print(
+      f"Warning: ignoring extra-host '{extra_host}', it {reason}.",
+      file=sys.stderr,
+    )
+  return tuple(kept)
+
+
 def validate_alias(
   ctx,
   param,
