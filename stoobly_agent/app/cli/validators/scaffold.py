@@ -1,7 +1,7 @@
 import ipaddress
 import re
 import sys
-from typing import Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 from urllib.parse import urlparse
 
 from stoobly_agent.app.cli.scaffold.templates.constants import CORE_SERVICES_DOCKER
@@ -140,13 +140,10 @@ def effective_host_port(host_port: str, default_port: int) -> Tuple[str, int]:
   return host, port
 
 
-def drop_redundant_extra_hosts(
+def find_redundant_extra_hosts(
   extra_hosts: Sequence[str], primary_host: str, default_port: int
-) -> Tuple[str, ...]:
-  """Drop saved extra hosts which repeat the primary host or an earlier one.
-
-  Hosts typed on the command line are rejected instead, but versions up to 2.11.2
-  saved these, and they are harmless at runtime.
+) -> Dict[int, str]:
+  """Find extra hosts which repeat the primary host or an earlier extra host.
 
   Args:
     extra_hosts: Normalized ``host`` or ``host:port`` values.
@@ -154,27 +151,45 @@ def drop_redundant_extra_hosts(
     default_port: Port of values without one.
 
   Returns:
-    The remaining extra hosts, in order. Prints a warning for each dropped one.
+    Why each redundant value is redundant, keyed by its index in ``extra_hosts``.
   """
   primary_key = effective_host_port(primary_host, default_port)
   seen = set()
-  kept = []
-  for extra_host in extra_hosts:
+  redundant = {}
+  for index, extra_host in enumerate(extra_hosts):
     key = effective_host_port(extra_host, default_port)
     if key == primary_key:
-      reason = 'matches the primary service host'
+      redundant[index] = 'matches the primary service host'
     elif key in seen:
-      reason = 'duplicates another extra-host'
-    else:
-      seen.add(key)
-      kept.append(extra_host)
-      continue
+      redundant[index] = 'duplicates another extra-host'
+    seen.add(key)
+  return redundant
 
+
+def drop_extra_hosts(
+  extra_hosts: Sequence[str], redundant: Dict[int, str]
+) -> Tuple[str, ...]:
+  """Drop redundant saved extra hosts, printing a warning for each.
+
+  Hosts typed on the command line are rejected instead, but versions up to 2.11.2
+  saved these, and they are harmless at runtime.
+
+  Args:
+    extra_hosts: Saved extra hosts.
+    redundant: Result of :func:`find_redundant_extra_hosts`.
+
+  Returns:
+    The remaining extra hosts, in order.
+  """
+  for index, reason in sorted(redundant.items()):
     print(
-      f"Warning: ignoring extra-host '{extra_host}', it {reason}.",
+      f"Warning: ignoring extra-host '{extra_hosts[index]}', it {reason}.",
       file=sys.stderr,
     )
-  return tuple(kept)
+  return tuple(
+    extra_host for index, extra_host in enumerate(extra_hosts)
+    if index not in redundant
+  )
 
 
 def validate_alias(

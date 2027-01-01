@@ -255,6 +255,22 @@ class TestSavedRedundantExtraHosts:
     assert "duplicate extra-host 'o.com:8443'" in result.output
     assert self._config(app_dir_path).aliases == ['o.com', 'o.com:8443']
 
+  @pytest.mark.parametrize('saved', [
+    ['o.com', 'o.com:443'],
+    ['api.myapp.com:443'],
+  ], ids=['duplicate', 'matches-primary'])
+  def test_update_port_keeps_hosts_it_makes_distinct(
+    self, runner: CliRunner, app_dir_path: str, saved
+  ):
+    self._create(runner, app_dir_path)
+    self._save_hosts(app_dir_path, saved)
+
+    result = self._update(runner, app_dir_path, '--port', '8443')
+
+    assert result.exit_code == 0, result.output
+    assert 'Warning' not in result.output
+    assert self._config(app_dir_path).aliases == saved
+
   def test_typed_hosts_are_rejected_over_saved_duplicates(
     self, runner: CliRunner, app_dir_path: str
   ):

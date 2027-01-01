@@ -82,8 +82,9 @@ from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
 from .validators.scaffold import (
-  drop_redundant_extra_hosts,
+  drop_extra_hosts,
   effective_host_port,
+  find_redundant_extra_hosts,
   format_primary_host_port,
   validate_alias,
   validate_app_name,
@@ -497,20 +498,9 @@ def update(**kwargs):
 
   service_config = ServiceConfig(service.dir_path)
 
-  # Drop hosts which were already redundant when saved. Ones which this update makes
-  # redundant are still rejected below.
+  # Noted before the fields change, to tell which saved hosts are already redundant
   saved_extra_hosts = service_config.aliases
-  if (
-    saved_extra_hosts and service_config.hostname and
-    not kwargs.get('extra_host') and not kwargs.get('clear_extra_hosts')
-  ):
-    saved_extra_hosts = drop_redundant_extra_hosts(
-      saved_extra_hosts,
-      format_primary_host_port(
-        service_config.hostname, service_config.port, service_config.scheme
-      ),
-      __default_port(service_config.port, service_config.scheme),
-    )
+  redundant_before = __redundant_extra_hosts(service_config, saved_extra_hosts)
 
   # If false and service_config.detached is True, then ask for confirmation
   if kwargs['detached'] != None:
@@ -564,7 +554,13 @@ def update(**kwargs):
   elif kwargs.get('extra_host'):
     service_config.aliases = list(kwargs['extra_host'])
   else:
-    service_config.aliases = saved_extra_hosts
+    # Only drop hosts which are redundant both before and after this update. Ones
+    # it makes distinct are kept, ones it makes redundant are rejected below.
+    redundant_after = __redundant_extra_hosts(service_config, saved_extra_hosts)
+    service_config.aliases = list(drop_extra_hosts(
+      saved_extra_hosts,
+      {i: reason for i, reason in redundant_after.items() if i in redundant_before},
+    ))
 
   # Re-check after primary field mutations too: --port/--scheme/--hostname can
   # collide inherited HTTPS IP extra-hosts onto the same listen port.
@@ -1734,6 +1730,19 @@ def __default_port(port, scheme) -> int:
     return port
   return 80 if (scheme or 'https').lower() == 'http' else 443
 
+def __redundant_extra_hosts(service_config: ServiceConfig, extra_hosts: list) -> dict:
+  """Find the redundant extra hosts under the service's current primary host."""
+  if not extra_hosts or not service_config.hostname:
+    return {}
+
+  return find_redundant_extra_hosts(
+    extra_hosts,
+    format_primary_host_port(
+      service_config.hostname, service_config.port, service_config.scheme
+    ),
+    __default_port(service_config.port, service_config.scheme),
+  )
+
 def __validate_service_extra_hosts(
   kwargs, service_config: ServiceConfig = None, saved: bool = False
 ):
@@ -1776,7 +1785,8 @@ def __validate_service_extra_hosts(
   # primary port, so 'api.example.com' and 'api.example.com:443' are the same.
   default_port = __default_port(port, scheme)
   if saved:
-    extra_hosts = drop_redundant_extra_hosts(extra_hosts, primary_host, default_port)
+    redundant = find_redundant_extra_hosts(extra_hosts, primary_host, default_port)
+    extra_hosts = drop_extra_hosts(extra_hosts, redundant)
     kwargs['extra_host'] = extra_hosts
 
   primary_key = effective_host_port(primary_host, default_port)
