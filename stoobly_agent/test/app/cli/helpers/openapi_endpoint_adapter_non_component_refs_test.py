@@ -446,6 +446,22 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
     with pytest.raises(ValueError, match='^unrelated error$'):
       adapter.adapt_from_file(path)
 
+  def test_unrelated_adaptation_error_preserves_loading_error(
+      self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed diagnostic walk must not mask the original validation error."""
+    from unittest.mock import Mock
+
+    adapter = OpenApiEndpointAdapter()
+    monkeypatch.setattr(
+      'openapi_core.OpenAPI.from_dict', Mock(side_effect=ValueError('loading failed'))
+    )
+    monkeypatch.setattr(adapter, 'adapt', Mock(side_effect=ValueError('unrelated')))
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(_spec({})))
+
+    with pytest.raises(ValueError, match='^loading failed$'):
+      adapter.adapt_from_file(path)
+
   def test_missing_parameter_does_not_blame_response_example(
       self, open_api_endpoint_adapter, tmp_path: Path) -> None:
     """A literal $ref in example data is unrelated to a missing parameter."""

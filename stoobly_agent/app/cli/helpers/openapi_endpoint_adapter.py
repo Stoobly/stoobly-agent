@@ -421,6 +421,73 @@ class _CircularReferenceError(ValueError):
   """A local reference chain loops without reaching a concrete definition."""
 
 
+class _InvalidReferenceError(ValueError):
+  """A local pointer contains an invalid key or index."""
+
+
+def _resolve_local_reference(spec: Dict, reference: str) -> SchemaNode:
+  """Resolve one local pointer without following chained references.
+
+  Args:
+    spec: The original OpenAPI document.
+    reference: A local reference starting with '#/'.
+
+  Returns:
+    The value at the end of the pointer.
+
+  Raises:
+    _InvalidReferenceError: A segment cannot be resolved.
+  """
+  current = spec
+  # The loader decodes the whole fragment before splitting it.
+  for token in unquote(reference[2:]).split('/'):
+    key = _unescape_json_pointer_token(token)
+    try:
+      if isinstance(current, dict):
+        current = current[key]
+      elif isinstance(current, list):
+        current = current[int(key)]
+      else:
+        raise TypeError
+    except (KeyError, IndexError, TypeError, ValueError):
+      raise _InvalidReferenceError(
+        f'Could not resolve reference path "{reference}" at "{key}"'
+      ) from None
+  return current
+
+
+def _check_local_references(spec: Dict) -> None:
+  """
+  Find an invalid non-component local reference in a spec that failed to load.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+
+  Raises:
+    _InvalidReferenceError: A non-component local pointer is invalid.
+  """
+  pending = [spec]
+  seen = set()
+  checked = set()
+  while pending:
+    node = pending.pop()
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+      continue
+    seen.add(id(node))
+
+    if isinstance(node, list):
+      pending.extend(reversed(node))
+      continue
+
+    reference = node.get('$ref')
+    if (isinstance(reference, str) and reference.startswith('#/')
+        and not reference.startswith('#/components') and reference not in checked):
+      checked.add(reference)
+      _resolve_local_reference(spec, reference)
+
+    pending.extend(reversed(list(node.values())))
+
+
 class _OpenApiAccessor(SchemaAccessor):
   """Report broken local pointers at the schema path being read."""
 
@@ -428,7 +495,7 @@ class _OpenApiAccessor(SchemaAccessor):
     """Read a node, reporting the failing segment of a broken local pointer.
 
     Args:
-      parts: Path to the node requested by the validator or adapter.
+      parts: Path to the node requested by the adapter.
 
     Returns:
       The node resolved by the schema library.
@@ -468,20 +535,7 @@ class _OpenApiAccessor(SchemaAccessor):
       if reference in seen:
         return
       seen.add(reference)
-      current = self.node
-      for token in unquote(reference[2:]).split('/'):
-        key = _unescape_json_pointer_token(token)
-        try:
-          if isinstance(current, dict):
-            current = current[key]
-          elif isinstance(current, list):
-            current = current[int(key)]
-          else:
-            raise TypeError
-        except (KeyError, IndexError, TypeError, ValueError):
-          raise ValueError(
-            f'Could not resolve reference path "{reference}" at "{key}"'
-          ) from None
+      current = _resolve_local_reference(self.node, reference)
 
 
 class OpenApiEndpointAdapter():
@@ -511,9 +565,7 @@ class OpenApiEndpointAdapter():
       ValueError: If a local reference cannot be resolved. The error names the
         reference and the path segment at which resolution failed.
     """
-    from openapi_core.exceptions import SpecError
-    from openapi_spec_validator.shortcuts import get_validator_cls
-    from openapi_spec_validator.validation.exceptions import ValidatorDetectError
+    from openapi_core import OpenAPI
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -526,17 +578,29 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
-    # OpenAPI.from_dict creates a separate path for validation. Use the same
-    # accessor for references resolved during validation and adaptation.
     path = SchemaPath(_OpenApiAccessor.from_schema(file_data))
     try:
-      validator = get_validator_cls(file_data)
-      validator(path).validate()
+      try:
+        OpenAPI.from_dict(file_data)
+      except (KeyError, IndexError, TypeError, ValueError) as error:
+        # Prefer the reference actually read by the adapter over one in example data.
+        try:
+          self.adapt(path)
+        except _InvalidReferenceError as invalid_reference:
+          raise invalid_reference from error
+        except Exception:
+          pass  # An unrelated adaptation error must not replace the loading error.
+
+        _check_local_references(file_data)
+        raise
+
       return self.adapt(path)
-    except ValidatorDetectError:
-      raise SpecError("spec not detected")
     except RecursionError:
       self.__check_reference_cycles(file_data)
+      raise
+    except PointerToNowhere as error:
+      if error.resource.contents is file_data and error.ref.startswith('/'):
+        _resolve_local_reference(file_data, '#' + error.ref)
       raise
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:

@@ -790,9 +790,7 @@ class TestOpenApiEndpointAdapterSchemaWalking():
 
   def test_unrelated_validation_recursion_error(self, tmp_path: Path) -> None:
     """Preserve validation failures when no local reference forms a cycle."""
-    from openapi_spec_validator.validation.validators import SpecValidator
-
-    with patch.object(SpecValidator, 'validate', side_effect=RecursionError('deep')):
+    with patch('openapi_core.OpenAPI.from_dict', side_effect=RecursionError('deep')):
       with pytest.raises(RecursionError, match='deep'):
         _adapt(tmp_path, _body({'$ref': '#/components/schemas/Pet'}))
 
