@@ -267,6 +267,7 @@ class TestRewriteParams():
       assert self.rewrite(b'{"token":"a=b"}=', 'token') == b'{"token": "REDACTED"}'
       assert self.rewrite(b'{"token":"abc","q":"a&b"}=', 'token') == b'{"token": "REDACTED", "q": "a&b"}'
       assert self.rewrite(b'{"phone":"+1555","token":"abc"}=', 'token') == b'{"phone": "+1555", "token": "REDACTED"}'
+      assert self.rewrite(b'{"token":"abc","q":"%41"}=', 'token') == b'{"token": "REDACTED", "q": "%41"}'
 
     def test_keeps_blank_form_fields_that_are_not_json(self):
       assert self.rewrite(b'a=', 'token') == b'a=&token=REDACTED'

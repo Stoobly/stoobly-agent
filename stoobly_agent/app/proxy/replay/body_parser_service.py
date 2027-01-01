@@ -66,17 +66,17 @@ def decode_params(content: Union[bytes, str], content_type: Union[None, str]) ->
     if isinstance(parsed_json, (dict, list)):
         return parsed_json
 
+    equals = b'=' if isinstance(content, bytes) else '='
+
     # A JSON body with a stray trailing '=' is still JSON. Form parsing would split on
     # '=' and '&' inside the values and decode '+' or '%XX', so try the body without
     # that '=' as JSON before falling back to form parsing.
-    if content:
-        trailing = b'=' if isinstance(content, bytes) else '='
-        if content.endswith(trailing):
-            parsed_json = parse_json(content[:-1])
-            if isinstance(parsed_json, (dict, list)):
-                return parsed_json
+    if content and content.endswith(equals):
+        parsed_json = parse_json(content[:-1])
+        if isinstance(parsed_json, (dict, list)):
+            return parsed_json
 
-    if content and (b'=' if isinstance(content, bytes) else '=') not in content:
+    if content and equals not in content:
         return content
 
     params = parse_www_form_params(content)
