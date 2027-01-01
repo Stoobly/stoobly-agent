@@ -1,5 +1,4 @@
-import pdb
-
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import List
 from urllib.parse import urlencode
@@ -66,22 +65,20 @@ class SynchronizeRequestService():
     endpoint_body_params = endpoint.get('body_param_names')
 
     if body_params or endpoint_body_params:
+      # Sync mutates nested fields in place. Keep the exact bytes for unchanged JSON
+      # because a form content type makes whitespace significant for mock matching.
+      original_json = (
+        deepcopy(body_params) if isinstance(body_params, (dict, list)) else None
+      )
       body_param_names_facade = facade.body_param_names
       handler = RequestSynchronizeHandler(request_component.BODY_PARAM, lifecycle_hooks)
       result = self.synchronize_component(body_params, body_param_names_facade, handler)
 
-      success = result[0]
-      if success:
-        if is_traversable(body_params):
-          encoded_response = encode_params(body_params, content_type)
-        else:
-          # Only dict and list bodies are synchronized (see the TODO in contract.matches).
-          # Keep an empty or unparseable body as recorded instead of serializing it, e.g. '' to '""'
-          encoded_response = mitmproxy_request.content
-        params: RequestShowResponse = {}
-        params['body'] = encoded_response
-
-        self.local_db_request_adapter.update(request.id, **params)
+      if result[0]:
+        body = mitmproxy_request.content
+        if is_traversable(body_params) and body_params != original_json:
+          body = encode_params(body_params, content_type)
+        self.local_db_request_adapter.update(request.id, body=body)
 
     # Response
     python_response = OrmResponseAdapterFactory(request.response).python_response()
