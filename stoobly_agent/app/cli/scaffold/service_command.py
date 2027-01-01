@@ -5,6 +5,12 @@ import pdb
 from .app import App
 from .app_command import AppCommand
 from .app_config import AppConfig
+from .constants import (
+  SERVICE_PORT_ENV,
+  SERVICE_SCHEME_ENV,
+  SERVICE_UPSTREAM_PORT_ENV,
+  SERVICE_UPSTREAM_SCHEME_ENV,
+)
 from .service_config import ServiceConfig
 
 
@@ -70,6 +76,10 @@ class ServiceCommand(AppCommand):
   def config(self, _c: dict):
     _config = self.app_config.read()
     _config.update(self.service_config.read())
+    if SERVICE_PORT_ENV in _config:
+      _config.setdefault(SERVICE_UPSTREAM_PORT_ENV, self.service_config.upstream_port)
+    if SERVICE_SCHEME_ENV in _config:
+      _config.setdefault(SERVICE_UPSTREAM_SCHEME_ENV, self.service_config.upstream_scheme)
     _config.update(_c)
     return _config
 
