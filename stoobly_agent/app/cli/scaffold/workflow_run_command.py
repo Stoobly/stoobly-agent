@@ -213,12 +213,15 @@ class WorkflowRunCommand(WorkflowCommand):
   def __find_nameservers(self, dns_resolver: 'dns.resolver.Resolver'):
     nameservers = dns_resolver.nameservers
 
-    # If systemd-resolved is not used
-    if nameservers != ['127.0.0.53']:
+    # If resolv.conf already has a reachable IPv4 server, use it directly.
+    if any(self.__is_reachable_ipv4(ip) for ip in nameservers):
       return nameservers
 
     # Run the `resolvectl status` command and capture its output
-    result = subprocess.run(['resolvectl', 'status'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+      result = subprocess.run(['resolvectl', 'status'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except OSError:
+      return []
 
     # Check if the command ran successfully
     if result.returncode != 0:
@@ -246,7 +249,16 @@ class WorkflowRunCommand(WorkflowCommand):
         if any(self.__is_reachable_ipv4(ip) for ip in dns_servers):
           return dns_servers
 
-    return self.__parse_dns_servers(result.stdout)
+    for section in re.finditer(
+      r'^Link \d+ \([^\n]+\)[ \t]*$(.*?)(?=^Link \d+ \(|\Z)',
+      result.stdout,
+      re.MULTILINE | re.DOTALL,
+    ):
+      dns_servers = self.__parse_dns_servers(section.group(1))
+      if any(self.__is_reachable_ipv4(ip) for ip in dns_servers):
+        return dns_servers
+
+    return []
 
   def __is_reachable_ipv4(self, ip: str) -> bool:
     """Check whether a container can be given this DNS server.

@@ -76,14 +76,10 @@ class ServiceCommand(AppCommand):
   def config(self, _c: dict):
     _config = self.app_config.read()
     _config.update(self.service_config.read())
-    if not _config.get(SERVICE_UPSTREAM_PORT_ENV) and (
-      SERVICE_PORT_ENV in _config or os.path.exists(self.service_config_path)
-    ) and self.service_config.upstream_port:
-      _config[SERVICE_UPSTREAM_PORT_ENV] = self.service_config.upstream_port
-    if not _config.get(SERVICE_UPSTREAM_SCHEME_ENV) and (
-      SERVICE_SCHEME_ENV in _config or os.path.exists(self.service_config_path)
-    ) and self.service_config.upstream_scheme:
-      _config[SERVICE_UPSTREAM_SCHEME_ENV] = self.service_config.upstream_scheme
+    if SERVICE_PORT_ENV in _config:
+      _config.setdefault(SERVICE_UPSTREAM_PORT_ENV, self.service_config.upstream_port)
+    if SERVICE_SCHEME_ENV in _config:
+      _config.setdefault(SERVICE_UPSTREAM_SCHEME_ENV, self.service_config.upstream_scheme)
     _config.update(_c)
     return _config
 

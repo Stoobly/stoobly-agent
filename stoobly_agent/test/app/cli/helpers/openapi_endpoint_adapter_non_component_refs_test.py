@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Dict, List
 
@@ -304,3 +305,116 @@ class TestOpenApiEndpointAdapterNonComponentReferences():
       'Could not navigate reference "#/x-count/value" at "value"'
     )):
       open_api_endpoint_adapter.adapt(spec)
+
+  @pytest.mark.parametrize('from_file', [False, True], ids=['dict', 'file'])
+  @pytest.mark.parametrize('reference,failed_part', [
+    ('#/paths/~1pets/get/parameters/99', '99'),
+    ('#/paths/~1pets/get/parameters/foo', 'foo'),
+    ('#/x-count/value', 'value'),
+    ('#/x-note/1', '1'),
+    ('#/x-note/text', 'text'),
+    ('#/x-list/²', '²'),
+  ])
+  def test_invalid_reference_reports_reference_and_failed_part(
+      self, open_api_endpoint_adapter, tmp_path, from_file, reference, failed_part):
+    """Invalid references name the reference and the segment that failed."""
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': reference}],
+          'responses': _OK,
+        },
+      },
+    })
+    spec.update({'x-count': 3, 'x-note': 'abc', 'x-list': []})
+
+    with pytest.raises(ValueError) as exc_info:
+      if from_file:
+        path = tmp_path / 'spec.json'
+        path.write_text(json.dumps(spec))
+        open_api_endpoint_adapter.adapt_from_file(path)
+      else:
+        open_api_endpoint_adapter.adapt(spec)
+
+    message = str(exc_info.value)
+    assert f'"{reference}"' in message
+    assert f'at "{failed_part}"' in message
+    assert 'openapi' not in message
+
+  @pytest.mark.parametrize('from_file', [False, True], ids=['dict', 'file'])
+  def test_numeric_and_encoded_keys_resolve_to_parameters(
+      self, open_api_endpoint_adapter, tmp_path, from_file):
+    """Numeric object keys and percent-encoded keys still resolve from files."""
+    parameter = {'name': 'limit', 'in': 'query', 'schema': {'type': 'integer'}}
+    reference = '#/x-map/0' if not from_file else '#/x-map/a%20b'
+    spec = _spec({
+      '/pets': {
+        'get': {
+          'parameters': [{'$ref': reference}],
+          'responses': _OK,
+        },
+      },
+    })
+    spec['x-map'] = {'0': parameter, 'a b': parameter}
+
+    if from_file:
+      path = tmp_path / 'spec.json'
+      path.write_text(json.dumps(spec))
+      endpoints = open_api_endpoint_adapter.adapt_from_file(path)
+    else:
+      endpoints = open_api_endpoint_adapter.adapt(spec)
+
+    assert [p['name'] for p in endpoints[0]['query_param_names']] == ['limit']
+
+  def test_invalid_request_body_schema_reference(
+      self, open_api_endpoint_adapter, tmp_path: Path) -> None:
+    """Report a request schema pointer that fails during adaptation."""
+    schema = {'$ref': '#/x-schemas/Nope'}
+    spec = _spec({'/pets': {'post': {
+      'requestBody': {'content': {'application/json': {'schema': schema}}},
+      'responses': _OK,
+    }}})
+    spec['x-schemas'] = {}
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == (
+      'Could not resolve reference path "#/x-schemas/Nope" at "Nope"'
+    )
+
+  def test_missing_parameter_does_not_blame_response_example(
+      self, open_api_endpoint_adapter, tmp_path: Path) -> None:
+    """A literal $ref in example data is unrelated to a missing parameter."""
+    example = {'$ref': '#/data/1'}
+    spec = _spec({'/pets': {'get': {
+      'parameters': [{'$ref': '#/components/parameters/Nope'}],
+      'responses': {'200': {
+        'description': 'Success',
+        'content': {'application/json': {'example': example}},
+      }},
+    }}}, components={'parameters': {}})
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(ValueError) as exc_info:
+      open_api_endpoint_adapter.adapt_from_file(path)
+
+    assert str(exc_info.value) == (
+      'Could not resolve reference path "#/components/parameters/Nope" at "Nope"'
+    )
+
+  def test_adapt_from_file_preserves_unrelated_loading_errors(
+      self, open_api_endpoint_adapter, tmp_path):
+    """Loading errors unrelated to local references keep their original type."""
+    from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
+
+    spec = _spec({})
+    del spec['info']['version']
+    path = tmp_path / 'spec.json'
+    path.write_text(json.dumps(spec))
+
+    with pytest.raises(OpenAPIValidationError, match="'version' is a required property"):
+      open_api_endpoint_adapter.adapt_from_file(path)

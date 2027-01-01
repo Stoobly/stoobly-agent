@@ -448,6 +448,84 @@ class TestSynchronizeRequest():
         call(request.id, body='name=%E9'),
       ]
 
+    def test_json_body_with_form_content_type_keeps_documented_params_as_json(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='{"name": "pet1", "tag": "best", "extra": "drop"}',
+        content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[
+        _component_name('name', is_required=True),
+        _component_name('tag'),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='{"name": "pet1", "tag": "best"}'),
+      ]
+
+    def test_json_body_with_form_content_type_adds_missing_required_param_as_json(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body='{"tag": "best"}',
+        content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[
+        _component_name('name', is_required=True, values=['pet1']),
+        _component_name('tag'),
+      ])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='{"tag": "best", "name": "pet1"}'),
+      ]
+
+    def test_form_body_keeps_raw_utf8_bytes(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body=b'name=\xc3\xa9', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=%C3%A9'),
+      ]
+
+    def test_form_body_keeps_raw_latin1_bytes(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body=b'name=\xe9', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=%E9'),
+      ]
+
+    def test_empty_form_body_adds_missing_required_param(self, settings, synchronize_request_service, local_db_request_adapter):
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body=b'', content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name', is_required=True, values=['a'])])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      assert local_db_request_adapter.update.call_args_list == [
+        call(request.id, url='https://api.example.com/v1/pets'),
+        call(request.id, body='name=a'),
+      ]
+
   class TestWhenSynchronizeFails():
     def test_nothing_is_saved(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(

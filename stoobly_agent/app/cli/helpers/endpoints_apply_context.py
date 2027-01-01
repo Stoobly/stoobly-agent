@@ -5,25 +5,19 @@ from typing import Callable
 
 from stoobly_agent.lib.api.endpoints_resource import EndpointsResource
 from stoobly_agent.lib.api.interfaces.endpoints import EndpointShowResponse
-from stoobly_agent.app.models.types import OPENAPI_FORMAT
 from stoobly_agent.lib.orm.request import Request
 from stoobly_agent.app.settings import Settings
 
-from .openapi_endpoint_adapter import OpenApiEndpointAdapter
+from .endpoints_context import EndpointsContext
 
-class EndpointsApplyContext:
+class EndpointsApplyContext(EndpointsContext):
 
   def __init__(self):
-    self.endpoints = []
-    self.endpoint_handlers  = []
+    super().__init__()
     self.lifecycle_hooks = {}
     self.request_handlers = []
     self.request_model = None
     self.scenario_id = None
-
-  def with_endpoint_handler(self, handler: Callable[[EndpointShowResponse], None]):
-    self.endpoint_handlers.append(handler)
-    return self
 
   def with_lifecycle_hooks_path(self, path: str):
     try:
@@ -54,11 +48,4 @@ class EndpointsApplyContext:
 
   def with_scenario(self, scenario_id: int):
     self.scenario_id = scenario_id
-    return self
-
-  def with_source(self, path: str, format: str):
-    if format == OPENAPI_FORMAT:
-      endpoint_adapter = OpenApiEndpointAdapter()
-      self.endpoints += endpoint_adapter.adapt_from_file(path)
-
     return self

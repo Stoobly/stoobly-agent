@@ -116,6 +116,30 @@ def format_primary_host_port(hostname: str, port: Optional[int], scheme: str) ->
   return f"{host}:{port}"
 
 
+def effective_host_port(host_port: str, default_port: int) -> Tuple[str, int]:
+  """Return ``(host, port)`` for a normalized ``host`` or ``host:port`` value.
+
+  Uses ``default_port`` (the primary service port) when no port is given, so
+  ``api.example.com`` and ``api.example.com:443`` compare equal on port 443.
+
+  Args:
+    host_port: Normalized ``host`` or ``host:port`` (IPv6 hosts bracketed).
+    default_port: Port to use when ``host_port`` has none.
+
+  Returns:
+    Lowercased host (IPv6 bracketed) and its effective port.
+  """
+  parsed = urlparse(f'//{host_port}')
+  host = (parsed.hostname or '').lower()
+  try:
+    if ipaddress.ip_address(host).version == 6:
+      host = f"[{host}]"
+  except ValueError:
+    pass
+  port = parsed.port if parsed.port is not None else int(default_port)
+  return host, port
+
+
 def validate_alias(
   ctx,
   param,

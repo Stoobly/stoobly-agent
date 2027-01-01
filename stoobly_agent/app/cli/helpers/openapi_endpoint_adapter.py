@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from functools import reduce
 from jsonschema_path import SchemaPath
 from typing import Callable, Dict, List, Tuple, Union
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +27,9 @@ HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "tra
 
 _DEFAULT_PORTS = {'https': '443', 'http': '80'}
 
-# Name given to the schema object at the root of a body/response, or to an `allOf` part.
-# It is not a real property, so it never produces a param of its own.
-_ANONYMOUS = 'tmp'
+# Sentinel for the schema object at the root of a body/response or an `allOf` part.
+# None cannot collide with an actual property name (which is always a string).
+_ANONYMOUS = None
 
 # https://swagger.io/docs/specification/data-models/data-types/
 _OPENAPI_DEFAULT_TYPES = {
@@ -160,8 +160,8 @@ def _default_python_value(open_api_type: str):
 # Generates the entire query string for a property
 # Ex: Pets[*].name for property 'name' of a 'Pet' element in the 'Pets' array
 # Ex: message.* for an additionalProperties value under 'message'
-def _build_query(prefix: str, name: str) -> str:
-  if name == _ANONYMOUS:
+def _build_query(prefix: str, name: str | None) -> str:
+  if name is _ANONYMOUS:
     return prefix
   if name.endswith('Element'):
     return f"{prefix}[*]"
@@ -184,15 +184,7 @@ def _normalize_additional_properties(schema):
   if not hasattr(schema, 'keys') or 'additionalProperties' not in schema.keys():
     return True
 
-  additional = schema.get('additionalProperties')
-  if additional is True or additional is False:
-    return additional
-
-  value = _read_value(additional)
-  if value is True or value is False:
-    return value
-
-  return additional
+  return schema.get('additionalProperties')
 
 
 def _allows_only_named_properties(schema: SchemaPath | dict) -> bool:
@@ -239,14 +231,14 @@ class _SchemaParamWalker():
     self._active_schemas = set()
 
   # Ids continue after the params collected so far, e.g. when walking several query params in a row
-  def walk_root(self, name: str, schema, override_required=False):
+  def walk_root(self, name: str | None, schema, override_required=False):
     self._last_id = len(self.params)
     self.walk(name, schema, override_required=override_required)
 
   # `name` is the name of the schema object, i.e. the name of the body_param_name or response_param_name component
   # An anonymous schema (the root of a body/response, or an allOf part) adds no param of its own
   def walk(
-    self, name: str, schema, parent_id=None, query_prefix='',
+    self, name: str | None, schema, parent_id=None, query_prefix='',
     override_required=False, all_of_scope: _AllOfScope | None = None,
   ) -> None:
     schema = self._dereference(schema)
@@ -269,7 +261,7 @@ class _SchemaParamWalker():
   # this property so strict contract tests still see the key, add an open wildcard
   # below it so any keys under the recursive value match, and stop descending.
   def __visit_recursive_reference(self, name, parent_id, query_prefix, override_required):
-    if name == _ANONYMOUS:
+    if name is _ANONYMOUS:
       return
 
     query = _build_query(query_prefix, name)
@@ -280,10 +272,10 @@ class _SchemaParamWalker():
     self.params.append(_make_param('AdditionalProperty', 'value', None, False, wildcard_query, wildcard_id, node_id))
 
   def __walk(
-    self, name: str, schema, parent_id, query_prefix: str,
+    self, name: str | None, schema, parent_id, query_prefix: str,
     override_required: bool, all_of_scope: _AllOfScope | None,
   ) -> None:
-    anonymous = name == _ANONYMOUS
+    anonymous = name is _ANONYMOUS
     query = _build_query(query_prefix, name)
 
     node_id = None if anonymous else self.__claim_id()
@@ -337,7 +329,7 @@ class _SchemaParamWalker():
 
   # Ex: {'name': {'type': 'string', 'description': 'Name of pet', 'Example': 'Buddy'}}
   def __visit_leaf(self, name, schema, node_id, parent_id, query, override_required):
-    if name == _ANONYMOUS:
+    if name is _ANONYMOUS:
       return
 
     default_value = _default_python_value(schema.get('type', 'object'))
@@ -354,7 +346,7 @@ class _SchemaParamWalker():
     )
     additional = _normalize_additional_properties(schema)
 
-    if name != _ANONYMOUS:
+    if name is not _ANONYMOUS:
       param = _make_param(name, 'value', {}, override_required, query, node_id, parent_id)
       if additional is False:
         param['allows_additional_properties'] = False
@@ -370,8 +362,7 @@ class _SchemaParamWalker():
         )
         # A named property emits its own parameter before any descendants.
         if (
-          all_of_scope is not None and property_key != _ANONYMOUS
-          and len(self.params) > param_index
+          all_of_scope is not None and len(self.params) > param_index
         ):
           all_of_scope.properties.append(self.params[param_index])
 
@@ -381,19 +372,31 @@ class _SchemaParamWalker():
 
   # Ex: {'tmp': {'type': 'array', 'items': {'$ref': '#/components/schemas/NewPet'}}}
   def __visit_array(self, name, schema, node_id, parent_id, query, override_required):
-    if name == _ANONYMOUS:
-      self.walk('Element', schema['items'], parent_id, query)
-      return
+    element_name = 'Element'
+    if name is not _ANONYMOUS:
+      self.params.append(_make_param(name, 'value', [], override_required, query, node_id, parent_id))
+      element_name = f"{name}Element"
+      parent_id = node_id
 
-    self.params.append(_make_param(name, 'value', [], override_required, query, node_id, parent_id))
-    self.walk(f"{name}Element", schema['items'], node_id, query)
+    for items in self.__array_items(schema):
+      self.walk(element_name, items, parent_id, query)
+
+  def __array_items(self, schema: SchemaPath | dict) -> list:
+    """Return the array's own items, or else those declared by its allOf parts."""
+    schema = self._dereference(schema)
+    if 'items' in schema.keys():
+      return [schema['items']]
+    return [
+      items for part in schema.get('allOf') or []
+      for items in self.__array_items(part)
+    ]
 
   # Ex: {'Element': {'type': 'object', 'allOf': [{'$ref': '#/components/schemas/NewPet'}, {'type': 'object', 'required': ['id'], 'properties': {'id': {'type': 'integer', 'format': 'int64'}}}]}}
   def __visit_all_of(
     self, name, schema, node_id, parent_id, query, override_required,
     children_parent_id, all_of_scope: _AllOfScope | None,
   ) -> None:
-    if name != _ANONYMOUS:
+    if name is not _ANONYMOUS:
       self.params.append(_make_param(name, 'value', {}, override_required, query, node_id, parent_id))
 
     owns_scope = all_of_scope is None
@@ -410,6 +413,63 @@ class _SchemaParamWalker():
         param['required'] = param['name'] in all_of_scope.required_names
 
 
+class _CircularReferenceError(ValueError):
+  """A local reference chain loops without reaching a concrete definition."""
+
+
+def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
+  """Return an error naming the first invalid segment of a local pointer."""
+  current = spec
+  # The loader decodes the whole fragment before splitting it.
+  for token in unquote(reference[2:]).split('/'):
+    key = _unescape_json_pointer_token(token)
+    try:
+      if isinstance(current, dict):
+        current = current[key]
+      elif isinstance(current, list):
+        current = current[int(key)]
+      else:
+        raise TypeError
+    except (KeyError, IndexError, TypeError, ValueError):
+      return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
+  return None
+
+
+def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
+  """
+  Find an invalid non-component local reference in a spec that failed to load.
+
+  Args:
+    spec: The parsed OpenAPI specification.
+
+  Returns:
+    An error describing the invalid reference, or None if no such reference is found.
+  """
+  pending = [spec]
+  seen = set()
+  checked = set()
+  while pending:
+    node = pending.pop()
+    if not isinstance(node, (dict, list)) or id(node) in seen:
+      continue
+    seen.add(id(node))
+
+    if isinstance(node, list):
+      pending.extend(reversed(node))
+      continue
+
+    reference = node.get('$ref')
+    if (isinstance(reference, str) and reference.startswith('#/')
+        and not reference.startswith('#/components') and reference not in checked):
+      checked.add(reference)
+      error = _local_reference_error(spec, reference)
+      if error is not None:
+        return error
+
+    pending.extend(reversed(list(node.values())))
+  return None
+
+
 class OpenApiEndpointAdapter():
   def __init__(self, strict_refs=False):
     """
@@ -424,9 +484,21 @@ class OpenApiEndpointAdapter():
     self.strict_refs = strict_refs
 
   def adapt_from_file(self, file_path) -> List[OpenApiEndpointShowResponse]:
-    from openapi_core import OpenAPI
+    """
+    Convert an OpenAPI specification file into endpoints.
 
-    spec = {}
+    Args:
+      file_path: Path to the YAML or JSON specification.
+
+    Returns:
+      The endpoints described by the specification.
+
+    Raises:
+      ValueError: If a local reference cannot be resolved. The error names the
+        reference and the path segment at which resolution failed.
+    """
+    from openapi_core import OpenAPI
+    from referencing.exceptions import PointerToNowhere
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -439,10 +511,27 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
-      openApi = OpenAPI.from_dict(file_data)
-      spec = openApi.spec
+    try:
+      try:
+        spec = OpenAPI.from_dict(file_data).spec
+      except (KeyError, IndexError, TypeError, ValueError) as error:
+        # Some invalid array indices and scalar traversals lack pointer metadata.
+        reference_error = _find_invalid_local_reference(file_data)
+        if reference_error is not None:
+          raise reference_error from error
+        raise
 
-    return self.adapt(spec)
+      return self.adapt(spec)
+    except RecursionError:
+      self.__check_reference_cycles(file_data)
+      raise
+    except PointerToNowhere as error:
+      # Request body schemas can be resolved lazily during adaptation.
+      if error.resource.contents is file_data and error.ref.startswith('/'):
+        reference_error = _local_reference_error(file_data, '#' + error.ref)
+        if reference_error is not None:
+          raise reference_error from None
+      raise
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:
     self.spec = spec  # Store spec for use in __dereference
@@ -626,16 +715,46 @@ class OpenApiEndpointAdapter():
 
     return node
 
-  # Returns the schema object located at the given reference path
+  def __check_reference_cycles(self, spec: dict) -> None:
+    """Diagnose local reference cycles after file validation overflows."""
+    pending = [spec]
+    visited = set()
+    while pending:
+      node = pending.pop()
+      if not isinstance(node, (dict, list)) or id(node) in visited:
+        continue
+      visited.add(id(node))
+      if isinstance(node, list):
+        pending.extend(node)
+        continue
+      pending.extend(node.values())
+      ref = node.get('$ref')
+      if isinstance(ref, str) and ref.startswith('#/'):
+        try:
+          self.__dereference(spec.get('components', {}), ref, spec)
+        except _CircularReferenceError as error:
+          raise error from None
+        except (ValueError, IndexError, TypeError, AttributeError):
+          # A malformed pointer does not explain a recursion error.
+          continue
+
   def __dereference(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
-    # '#/components/schemas/NewPet' or '#/paths/~1users~1{id}/get/responses/200'
-    if not reference.startswith('#'):
-      return self.__resolve_external(reference)
+    # Track only this chain: recursive schemas can revisit a concrete object.
+    seen = {}
+    while reference.startswith('#'):
+      if reference in seen:
+        cycle = list(seen)[seen[reference]:] + [reference]
+        raise _CircularReferenceError('Circular reference: ' + ' -> '.join(cycle))
+      seen[reference] = len(seen)
+      if reference.startswith('#/components'):
+        target = self.__resolve_component(components, reference, spec)
+      else:
+        target = self.__resolve_json_pointer(reference, spec)
+      if not isinstance(target, (dict, SchemaPath)) or '$ref' not in target.keys():
+        return target
+      reference = target.get('$ref')
 
-    if reference.startswith('#/components'):
-      return self.__resolve_component(components, reference, spec)
-
-    return self.__resolve_json_pointer(components, reference, spec)
+    return self.__resolve_external(reference)
 
   # External reference (e.g., 'external-file.yaml#/components/schemas/Pet')
   def __resolve_external(self, reference: str):
@@ -654,7 +773,7 @@ class OpenApiEndpointAdapter():
   # Component reference: #/components/schemas/Pet
   def __resolve_component(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
     ref_split = reference.split('#/components/')
-    component_data = ref_split[1].split('/')
+    component_data = unquote(ref_split[1]).split('/')
     component_type = component_data[0]
     component_name = component_data[1]
     component = components.get(component_type, {})
@@ -664,22 +783,26 @@ class OpenApiEndpointAdapter():
     if body_spec is None:
       raise ValueError(f'Component "{component_name}" not found in "{component_type}"')
 
-    if '$ref' in body_spec.keys():
-      body_spec = self.__dereference(components, body_spec.get('$ref'), spec)
+    if len(component_data) > 2:
+      return self.__resolve_json_pointer(reference, spec)
 
     return body_spec
 
   # Non-component reference: #/paths/~1users/get/parameters/0
-  def __resolve_json_pointer(self, components: SchemaPath, reference: str, spec: SchemaPath = None):
+  def __resolve_json_pointer(self, reference: str, spec: SchemaPath = None):
     if spec is None:
       raise ValueError(f'Non-component reference requires spec parameter: {reference}')
 
-    # Split path by '/' and navigate through spec
-    path_parts = reference[1:].split('/')[1:]  # Skip empty string from leading '/'
+    # The fragment is percent-encoded before JSON Pointer unescaping (RFC 6901)
+    path_parts = unquote(reference[1:]).split('/')[1:]  # Skip empty string from leading '/'
 
     current = spec
     for i, part in enumerate(path_parts):
       unescaped_part = _unescape_json_pointer_token(part)
+
+      # JSON pointers address objects and arrays, not characters in a string.
+      if isinstance(current, (str, bytes)):
+        raise ValueError(f'Could not resolve reference path "{reference}" at "{unescaped_part}"')
 
       # Try to navigate
       if hasattr(current, 'get'):
@@ -692,7 +815,7 @@ class OpenApiEndpointAdapter():
             current = current[int(unescaped_part)]
           else:
             current = current[unescaped_part]
-        except (KeyError, IndexError, TypeError):
+        except (KeyError, IndexError, TypeError, ValueError):
           raise ValueError(f'Could not resolve reference path "{reference}" at "{unescaped_part}"')
       else:
         raise ValueError(f'Could not navigate reference "{reference}" at "{unescaped_part}"')
@@ -703,12 +826,8 @@ class OpenApiEndpointAdapter():
         resolved_path = '/'.join(path_parts[:i+1])
         raise ValueError(f'Could not resolve reference path "{reference}" - path "{resolved_path}" not found')
     
-    # If the resolved value itself has a $ref, recursively resolve it
-    if isinstance(current, dict) and '$ref' in current:
-      current = self.__dereference(components, current['$ref'], spec)
-    
-    return current 
-  
+    return current
+
   def __convert_literal_component_param(self, endpoint: OpenApiEndpointShowResponse,
       literal_component_params: Union[dict, list], component_name: str) -> None:
 

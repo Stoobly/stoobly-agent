@@ -78,14 +78,18 @@ class TestRunExit:
 
       assert 'address already in use' in (tmp_path / 'run.log').read_text()
 
-  def test_proxyless_exits_when_ui_fails_to_bind(self, tmp_path) -> None:
-    """A busy UI port must fail the command even when no proxy is running."""
+  def test_exits_when_ui_fails_to_bind_with_proxy(self, tmp_path) -> None:
+    """A busy UI port must fail before the proxy starts."""
     with socket.socket() as holder:
       holder.bind((HOST, 0))
       holder.listen()
 
+      ui_port = holder.getsockname()[1]
       process = start_run(
-        tmp_path, '--proxyless', '--ui-port', str(holder.getsockname()[1]),
+        tmp_path,
+        '--ui-port', str(ui_port),
+        '--proxy-host', HOST,
+        '--proxy-port', str(free_port()),
       )
       try:
         assert process.wait(timeout=TIMEOUT) == 1
@@ -94,7 +98,33 @@ class TestRunExit:
 
       output = (tmp_path / 'run.log').read_text()
       assert os.strerror(errno.EADDRINUSE) in output
+      assert f'UI failed to listen on {HOST}:{ui_port}' in output
+      assert '--ui-port' in output
       assert 'Error logged during startup, exiting...' in output.splitlines()
+      assert 'Traceback' not in output
+      assert 'Proxy starting' not in output
+
+  def test_proxyless_exits_when_ui_fails_to_bind(self, tmp_path) -> None:
+    """A busy UI port must fail the command even when no proxy is running."""
+    with socket.socket() as holder:
+      holder.bind((HOST, 0))
+      holder.listen()
+
+      ui_port = holder.getsockname()[1]
+      process = start_run(
+        tmp_path, '--proxyless', '--ui-port', str(ui_port),
+      )
+      try:
+        assert process.wait(timeout=TIMEOUT) == 1
+      finally:
+        stop(process)
+
+      output = (tmp_path / 'run.log').read_text()
+      assert os.strerror(errno.EADDRINUSE) in output
+      assert f'UI failed to listen on {HOST}:{ui_port}' in output
+      assert '--ui-port' in output
+      assert 'Error logged during startup, exiting...' in output.splitlines()
+      assert 'Traceback' not in output
 
   def test_proxyless_serves_ui_until_interrupted(self, tmp_path):
     ui_port = free_port()
