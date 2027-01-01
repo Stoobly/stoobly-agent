@@ -126,6 +126,25 @@ class TestRunExit:
       assert 'Error logged during startup, exiting...' in output.splitlines()
       assert 'Traceback' not in output
 
+  def test_proxyless_suggests_ui_host_when_host_cannot_be_resolved(self, tmp_path) -> None:
+    """An unresolvable UI host must suggest --ui-host, not --ui-port."""
+    ui_port = free_port()
+    process = start_run(
+      tmp_path, '--proxyless', '--ui-host', 'nosuch.invalid',
+      '--ui-port', str(ui_port),
+    )
+    try:
+      assert process.wait(timeout=TIMEOUT) == 1
+    finally:
+      stop(process)
+
+    output = (tmp_path / 'run.log').read_text()
+    assert f'UI failed to listen on nosuch.invalid:{ui_port}' in output
+    assert 'Choose another UI host with --ui-host.' in output
+    assert 'Choose another UI port with --ui-port.' not in output
+    assert 'Error logged during startup, exiting...' in output.splitlines()
+    assert 'Traceback' not in output
+
   def test_proxyless_serves_ui_until_interrupted(self, tmp_path):
     ui_port = free_port()
     process = start_run(tmp_path, '--proxyless', '--ui-port', str(ui_port))
