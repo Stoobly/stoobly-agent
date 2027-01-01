@@ -359,14 +359,57 @@ class TreeInterpreter(Visitor):
             if isinstance(element, list):
                 merged_list.extend(element)
                 if sources is not None:
-                    sources.extend((element, j) for j in range(len(element)))
+                    nested = base_sources[i] if base_sources is not None else None
+                    if isinstance(nested, list) and len(nested) == len(element):
+                        item_sources = nested
+                    else:
+                        item_sources = [(element, j) for j in range(len(element))]
+                    sources.extend(
+                        self._deep_source(source, item)
+                        for source, item in zip(item_sources, element))
             else:
                 merged_list.append(element)
                 if sources is not None:
-                    sources.append(base_sources[i] if base_sources is not None else (base, i))
+                    source = base_sources[i] if base_sources is not None else None
+                    if not isinstance(source, (tuple, list)):
+                        source = (base, i)
+                    sources.append(self._deep_source(source, element))
         if sources is not None:
             self._last_flatten = (node, merged_list, sources)
         return merged_list
+
+    def _deep_source(self, source, item):
+        """Expand a source pointing at a container into leaf sources.
+
+        A flattened item can still be a list or dict (for example
+        ``m[*][*][]``); rewriting it should mask the scalar values
+        inside it in place, preserving the structure.
+        """
+        if isinstance(source, list):
+            return source
+        if not isinstance(source, tuple):
+            return source
+        container, key = source
+        try:
+            target = container[key]
+        except (KeyError, IndexError, TypeError):
+            return source
+        if target is not item:
+            return source
+        if isinstance(item, list):
+            return [self._deep_source((item, j), sub)
+                    for j, sub in enumerate(item)]
+        if isinstance(item, dict):
+            return [self._deep_source((item, k), sub)
+                    for k, sub in item.items()]
+        return source
+
+    def _replace_source(self, source):
+        if isinstance(source, list):
+            for nested in source:
+                self._replace_source(nested)
+        elif isinstance(source, tuple):
+            self.on_visit_leaf(source[0], source[1])
 
     def visit_identity(self, node, value):
         return value
@@ -456,6 +499,62 @@ class TreeInterpreter(Visitor):
             result = self.visit(node, result)
         return result
 
+    def _navigate(self, node, value):
+        """Follow field/index/identity nodes without side effects."""
+        if node['type'] == 'identity':
+            return value
+        if node['type'] == 'field':
+            return value.get(node['value']) if isinstance(value, dict) else None
+        if node['type'] == 'index':
+            if isinstance(value, list) and -len(value) <= node['value'] < len(value):
+                return value[node['value']]
+            return None
+        if node['type'] in ('subexpression', 'index_expression'):
+            result = value
+            for child in node['children']:
+                result = self._navigate(child, result)
+            return result
+        return None
+
+    def _element_source(self, child, element, current):
+        """Return the (container, key) source of a projected element.
+
+        For a nested projection/flatten the source is the list of
+        per-item sources recorded while visiting it.
+        """
+        if child['type'] == 'field':
+            if isinstance(element, dict) and child['value'] in element:
+                return (element, child['value'])
+            return None
+        if child['type'] in ('subexpression', 'index_expression'):
+            children = child['children']
+            last = children[-1]
+            container = element
+            for node in children[:-1]:
+                container = self._navigate(node, container)
+            if last['type'] == 'field':
+                if isinstance(container, dict) and last['value'] in container:
+                    return (container, last['value'])
+            elif last['type'] == 'index':
+                if (isinstance(container, list)
+                        and -len(container) <= last['value'] < len(container)):
+                    return (container, last['value'] % len(container))
+            elif last['type'] == 'identity':
+                return self._element_source(
+                    {'type': 'identity', 'children': []}, container, current)
+            return None
+        if child['type'] in ('projection', 'value_projection'):
+            last = getattr(self, '_last_projection_sources', None)
+            if last is not None and last[1] is current:
+                return list(last[2])
+            return None
+        if child['type'] == 'flatten':
+            last = getattr(self, '_last_flatten', None)
+            if last is not None and last[1] is current:
+                return list(last[2])
+            return None
+        return None
+
     def visit_projection(self, node, value):
         self.increment_visits(node)
 
@@ -482,10 +581,7 @@ class TreeInterpreter(Visitor):
 
         # Every element is visited from the same position in the path
         visited_nodes = self.visited_nodes.copy()
-        proj_sources = [] if (self.__do_replace() and node['children'][1]['type'] == 'identity') else None
-
-        # Every element is visited from the same position in the path
-        visited_nodes = self.visited_nodes.copy()
+        proj_sources = [] if self.__do_replace() else None
 
         for i, element in enumerate(base):
             child = node['children'][1]
@@ -495,13 +591,21 @@ class TreeInterpreter(Visitor):
 
             # ADDED, replacement won't happen if child is identity, try it here
             if child['type'] == 'identity':
-                src_target, src_index = (
-                    sources[i] if sources is not None
-                    else (target, indices[i] if indices is not None else i)
-                )
-                self.on_visit_leaf(src_target, src_index)
-                if proj_sources is not None and current is not None:
-                    proj_sources.append((src_target, src_index))
+                if sources is not None:
+                    self._replace_source(sources[i])
+                    if proj_sources is not None and current is not None:
+                        proj_sources.append(sources[i])
+                else:
+                    src_index = indices[i] if indices is not None else i
+                    self.on_visit_leaf(target, src_index)
+                    if proj_sources is not None and current is not None:
+                        proj_sources.append((target, src_index))
+            elif proj_sources is not None and current is not None:
+                # Record where this element came from so an enclosing
+                # flatten ([]) can rewrite scalar values in place instead
+                # of mutating the collected copy.
+                proj_sources.append(
+                    self._element_source(child, element, current))
 
             if current is not None:
                 collected.append(current)
@@ -514,19 +618,29 @@ class TreeInterpreter(Visitor):
     def visit_value_projection(self, node, value):
         base = self.visit(node['children'][0], value)
         try:
-            base = base.values()
+            items = list(base.items())
         except AttributeError:
             return None
         collected = []
+        proj_sources = [] if self.__do_replace() else None
 
         # Same reset as in visit_projection
         visited_nodes = self.visited_nodes.copy()
 
-        for element in base:
+        for key, element in items:
+            child = node['children'][1]
             self.visited_nodes = visited_nodes.copy()
-            current = self.visit(node['children'][1], element)
+            current = self.visit(child, element)
             if current is not None:
                 collected.append(current)
+                if proj_sources is not None:
+                    if child['type'] == 'identity':
+                        proj_sources.append((base, key))
+                    else:
+                        proj_sources.append(
+                            self._element_source(child, element, current))
+        if proj_sources is not None:
+            self._last_projection_sources = (node, collected, proj_sources)
         return collected
 
     def _is_false(self, value):
