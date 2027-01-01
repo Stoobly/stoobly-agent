@@ -349,6 +349,8 @@ class LocalDBRequestAdapter(LocalDBAdapter):
     return self.success(file_path)
 
   def index_similar(self, params: RequestIndexSimilarParams):
+    self.__adapt_scenario_id(params)
+
     pattern = f"%{params['pattern']}"
     candidates = None
 
