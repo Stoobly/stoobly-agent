@@ -341,12 +341,31 @@ class TreeInterpreter(Visitor):
         if not isinstance(base, list):
             # Can't flatten the object if it's not a list.
             return None
+        base_sources = None
+        sources = None
+        if self.__do_replace():
+            sources = []
+            last_flatten = getattr(self, '_last_flatten', None)
+            last_proj = getattr(self, '_last_projection_sources', None)
+            last_slice = getattr(self, '_last_slice', None)
+            if last_flatten is not None and last_flatten[1] is base:
+                base_sources = last_flatten[2]
+            elif last_proj is not None and last_proj[1] is base:
+                base_sources = last_proj[2]
+            elif last_slice is not None and last_slice[1] is base:
+                base_sources = [(last_slice[2], idx) for idx in last_slice[3]]
         merged_list = []
-        for element in base:
+        for i, element in enumerate(base):
             if isinstance(element, list):
                 merged_list.extend(element)
+                if sources is not None:
+                    sources.extend((element, j) for j in range(len(element)))
             else:
                 merged_list.append(element)
+                if sources is not None:
+                    sources.append(base_sources[i] if base_sources is not None else (base, i))
+        if sources is not None:
+            self._last_flatten = (node, merged_list, sources)
         return merged_list
 
     def visit_identity(self, node, value):
@@ -447,14 +466,23 @@ class TreeInterpreter(Visitor):
 
         target = base
         indices = None
+        sources = None
         left = node['children'][0]
-        if (self.__do_replace() and node['children'][1]['type'] == 'identity'
-                and left['type'] == 'index_expression'
-                and left['children'][-1]['type'] == 'slice'):
-            last = getattr(self, '_last_slice', None)
-            if (last is not None and last[0] is left['children'][-1]
-                    and last[1] is base):
-                target, indices = last[2], last[3]
+        if self.__do_replace() and node['children'][1]['type'] == 'identity':
+            if (left['type'] == 'index_expression'
+                    and left['children'][-1]['type'] == 'slice'):
+                last = getattr(self, '_last_slice', None)
+                if (last is not None and last[0] is left['children'][-1]
+                        and last[1] is base):
+                    target, indices = last[2], last[3]
+            elif left['type'] == 'flatten':
+                last = getattr(self, '_last_flatten', None)
+                if last is not None and last[0] is left and last[1] is base:
+                    sources = last[2]
+
+        # Every element is visited from the same position in the path
+        visited_nodes = self.visited_nodes.copy()
+        proj_sources = [] if (self.__do_replace() and node['children'][1]['type'] == 'identity') else None
 
         # Every element is visited from the same position in the path
         visited_nodes = self.visited_nodes.copy()
@@ -467,10 +495,19 @@ class TreeInterpreter(Visitor):
 
             # ADDED, replacement won't happen if child is identity, try it here
             if child['type'] == 'identity':
-                self.on_visit_leaf(target, indices[i] if indices is not None else i)
+                src_target, src_index = (
+                    sources[i] if sources is not None
+                    else (target, indices[i] if indices is not None else i)
+                )
+                self.on_visit_leaf(src_target, src_index)
+                if proj_sources is not None and current is not None:
+                    proj_sources.append((src_target, src_index))
 
             if current is not None:
                 collected.append(current)
+
+        if proj_sources is not None:
+            self._last_projection_sources = (node, collected, proj_sources)
 
         return collected
 

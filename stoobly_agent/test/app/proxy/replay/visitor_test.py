@@ -279,3 +279,38 @@ class TestSlices():
         data = {'cards': [['a', 'b', 'c'], ['d', 'e']]}
         jmespath.search('cards[0][0:2]', data, {'replacements': ['*']})
         assert data == {'cards': [['*', '*', 'c'], ['d', 'e']]}
+
+class TestFlattenRewrite():
+    def test_rewrite_trailing_flatten_in_every_object(self) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': ['X', 'X']}, {'tokens': ['X', 'X']}]}
+
+        ordered = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[*].tokens[]', ordered, {'replacements': ['1', '2', '3', '4']})
+        assert ordered == {'cards': [{'tokens': ['1', '2']}, {'tokens': ['3', '4']}]}
+
+    def test_rewrite_direct_flatten_mixed_items(self) -> None:
+        data = {'cards': [['a1', 'a2'], 'b1', ['c1']]}
+        jmespath.search('cards[]', data, {'replacements': ['X']})
+        assert data == {'cards': [['X', 'X'], 'X', ['X']]}
+
+    def test_rewrite_double_flatten(self) -> None:
+        data = {'cards': [[['a1'], 'a2'], 'b1']}
+        jmespath.search('cards[][]', data, {'replacements': ['X']})
+        assert data == {'cards': [[['X'], 'X'], 'X']}
+
+    def test_rewrite_indexed_flatten(self) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[0].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': ['X', 'X']}, {'tokens': ['b1', 'b2']}]}
+
+    def test_rewrite_slice_then_flatten(self) -> None:
+        data = {'cards': [['a1', 'a2'], 'b1', ['c1', 'c2']]}
+        jmespath.search('cards[0:2][]', data, {'replacements': ['X']})
+        assert data == {'cards': [['X', 'X'], 'X', ['c1', 'c2']]}
+
+    def test_rewrite_flatten_skips_empty_lists(self) -> None:
+        data = {'cards': [{'tokens': []}, {'tokens': ['b1']}]}
+        jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': []}, {'tokens': ['X']}]}
