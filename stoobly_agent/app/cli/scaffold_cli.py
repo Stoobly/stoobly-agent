@@ -82,6 +82,7 @@ from .scaffold_intercept_cli import intercept
 from .scaffold_request_log_cli import request
 from .scaffold_setting_cli import setting
 from .validators.scaffold import (
+  effective_host_port,
   format_primary_host_port,
   validate_alias,
   validate_app_name,
@@ -1736,8 +1737,14 @@ def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None)
 
   primary_host = format_primary_host_port(hostname, port, scheme)
 
+  # Compare by effective host:port. An extra-host without a port inherits the
+  # primary port, so 'api.example.com' and 'api.example.com:443' are the same.
+  default_port = port if port is not None else (
+    80 if (scheme or 'https').lower() == 'http' else 443
+  )
+  primary_key = effective_host_port(primary_host, default_port)
   for extra_host in extra_hosts:
-    if extra_host == primary_host:
+    if effective_host_port(extra_host, default_port) == primary_key:
       print(
         f"Error: extra-host '{extra_host}' matches the primary service host.",
         file=sys.stderr,
@@ -1788,6 +1795,18 @@ def __validate_service_extra_hosts(kwargs, service_config: ServiceConfig = None)
         )
         sys.exit(1)
       occupied[listen_port] = extra_host
+
+  # Runs after the HTTPS IP check so that case keeps its more specific message.
+  seen = set()
+  for extra_host in extra_hosts:
+    key = effective_host_port(extra_host, default_port)
+    if key in seen:
+      print(
+        f"Error: duplicate extra-host '{extra_host}' after normalization.",
+        file=sys.stderr,
+      )
+      sys.exit(1)
+    seen.add(key)
 
 def __validate_service_dir(service_dir_path):
   if not os.path.exists(service_dir_path):
