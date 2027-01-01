@@ -84,9 +84,10 @@ class TestRunExit:
       holder.bind((HOST, 0))
       holder.listen()
 
+      ui_port = holder.getsockname()[1]
       process = start_run(
         tmp_path,
-        '--ui-port', str(holder.getsockname()[1]),
+        '--ui-port', str(ui_port),
         '--proxy-host', HOST,
         '--proxy-port', str(free_port()),
       )
@@ -97,6 +98,8 @@ class TestRunExit:
 
       output = (tmp_path / 'run.log').read_text()
       assert os.strerror(errno.EADDRINUSE) in output
+      assert f'UI failed to listen on {HOST}:{ui_port}' in output
+      assert '--ui-port' in output
       assert 'Error logged during startup, exiting...' in output.splitlines()
       assert 'Traceback' not in output
       assert 'Proxy starting' not in output
@@ -107,8 +110,9 @@ class TestRunExit:
       holder.bind((HOST, 0))
       holder.listen()
 
+      ui_port = holder.getsockname()[1]
       process = start_run(
-        tmp_path, '--proxyless', '--ui-port', str(holder.getsockname()[1]),
+        tmp_path, '--proxyless', '--ui-port', str(ui_port),
       )
       try:
         assert process.wait(timeout=TIMEOUT) == 1
@@ -117,6 +121,8 @@ class TestRunExit:
 
       output = (tmp_path / 'run.log').read_text()
       assert os.strerror(errno.EADDRINUSE) in output
+      assert f'UI failed to listen on {HOST}:{ui_port}' in output
+      assert '--ui-port' in output
       assert 'Error logged during startup, exiting...' in output.splitlines()
       assert 'Traceback' not in output
 

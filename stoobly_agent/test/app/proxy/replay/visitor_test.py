@@ -53,6 +53,16 @@ class TestReplace():
         warning.assert_called_once()
         assert name in warning.call_args.args[0]
 
+    def test_replace_warns_when_slice_step_is_zero(self) -> None:
+        data = {'s': [1, 2, 3]}
+        with patch.object(jmespath.Logger, 'instance') as instance:
+            jmespath.search('s[::0]', data, {'replacements': ['X']})
+        assert data == {'s': [1, 2, 3]}
+        warning = instance.return_value.warning
+        warning.assert_called_once()
+        assert "can't be used for rewriting" in warning.call_args.args[0]
+        assert 's[::0]' in warning.call_args.args[0]
+
     def test_replace_does_not_hide_handler_errors(self) -> None:
         def handle_replace(name, value, i):
             raise TypeError('handler failed')
@@ -71,6 +81,36 @@ class TestReplace():
         })
         assert replaced == [('a', 0), ('b', 1)]
         assert data == {'user': {'api-key': 0}, 'user.api-key': 1}
+
+    @pytest.mark.parametrize('name, expected', [
+        ('cards[*].tokens[*]', [['X', 'X', 'X'], ['X', 'X']]),
+        ('cards[*].tokens[0]', [['X', 'a2', 'a3'], ['X', 'b2']]),
+        ('cards[*].tokens[-1]', [['a1', 'a2', 'X'], ['b1', 'X']]),
+        ('cards[*].tokens[0:2]', [['X', 'X', 'a3'], ['X', 'X']]),
+        ('cards[0:2].tokens[*]', [['X', 'X', 'X'], ['X', 'X']]),
+    ])
+    def test_replace_list_in_every_object(self, name: str, expected: list) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2', 'a3']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search(name, data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': tokens} for tokens in expected]}
+
+    @pytest.mark.parametrize('name, expected', [
+        ('*.tokens[*]', [['X', 'X'], ['X', 'X']]),
+        ('*.tokens[0]', [['X', 2], ['X', 4]]),
+    ])
+    def test_replace_list_in_every_value(self, name: str, expected: list) -> None:
+        data = {'a': {'tokens': [1, 2]}, 'b': {'tokens': [3, 4]}}
+        jmespath.search(name, data, {'replacements': ['X']})
+        assert data == {'a': {'tokens': expected[0]}, 'b': {'tokens': expected[1]}}
+
+    def test_replace_three_nested_lists(self) -> None:
+        data = {'a': [{'b': [{'c': [1, 2]}, {'c': [3]}]}, {'b': [{'c': [4, 5]}]}]}
+        jmespath.search('a[*].b[*].c[*]', data, {
+            'handle_replace': lambda name, value, i: value * 10,
+        })
+        assert data == {
+            'a': [{'b': [{'c': [10, 20]}, {'c': [30]}]}, {'b': [{'c': [40, 50]}]}],
+        }
 
     def test_a(self):
         a = {'foo': 1}
@@ -239,3 +279,38 @@ class TestSlices():
         data = {'cards': [['a', 'b', 'c'], ['d', 'e']]}
         jmespath.search('cards[0][0:2]', data, {'replacements': ['*']})
         assert data == {'cards': [['*', '*', 'c'], ['d', 'e']]}
+
+class TestFlattenRewrite():
+    def test_rewrite_trailing_flatten_in_every_object(self) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': ['X', 'X']}, {'tokens': ['X', 'X']}]}
+
+        ordered = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[*].tokens[]', ordered, {'replacements': ['1', '2', '3', '4']})
+        assert ordered == {'cards': [{'tokens': ['1', '2']}, {'tokens': ['3', '4']}]}
+
+    def test_rewrite_direct_flatten_mixed_items(self) -> None:
+        data = {'cards': [['a1', 'a2'], 'b1', ['c1']]}
+        jmespath.search('cards[]', data, {'replacements': ['X']})
+        assert data == {'cards': [['X', 'X'], 'X', ['X']]}
+
+    def test_rewrite_double_flatten(self) -> None:
+        data = {'cards': [[['a1'], 'a2'], 'b1']}
+        jmespath.search('cards[][]', data, {'replacements': ['X']})
+        assert data == {'cards': [[['X'], 'X'], 'X']}
+
+    def test_rewrite_indexed_flatten(self) -> None:
+        data = {'cards': [{'tokens': ['a1', 'a2']}, {'tokens': ['b1', 'b2']}]}
+        jmespath.search('cards[0].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': ['X', 'X']}, {'tokens': ['b1', 'b2']}]}
+
+    def test_rewrite_slice_then_flatten(self) -> None:
+        data = {'cards': [['a1', 'a2'], 'b1', ['c1', 'c2']]}
+        jmespath.search('cards[0:2][]', data, {'replacements': ['X']})
+        assert data == {'cards': [['X', 'X'], 'X', ['c1', 'c2']]}
+
+    def test_rewrite_flatten_skips_empty_lists(self) -> None:
+        data = {'cards': [{'tokens': []}, {'tokens': ['b1']}]}
+        jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': []}, {'tokens': ['X']}]}

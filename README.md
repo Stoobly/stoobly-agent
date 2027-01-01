@@ -54,3 +54,7 @@ Or integrate E2E testing [with this guide!](https://docs.stoobly.com/guides/how-
 ## Having trouble?
 
 File a new [Github issue here](https://github.com/Stoobly/stoobly-agent/issues) and we'll take a look
+
+## Contributing
+
+Want to help? See our [contributing guide](CONTRIBUTING.md).
