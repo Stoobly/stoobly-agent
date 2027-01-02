@@ -16,6 +16,8 @@ from stoobly_agent.app.proxy.replay.body_parser_service import (
   decode_response,
   encode_params,
   is_traversable,
+  is_www_form_urlencoded,
+  parse_www_form_params,
 )
 from stoobly_agent.app.proxy.test.context import TestContext
 from stoobly_agent.app.proxy.test.helpers.endpoint_facade import EndpointFacade
@@ -63,6 +65,11 @@ class SynchronizeRequestService():
     content_type = headers.get('content-type')
     body_params = decode_params(mitmproxy_request.content, content_type)
     endpoint_body_params = endpoint.get('body_param_names')
+
+    if endpoint_body_params and is_www_form_urlencoded(content_type) and not is_traversable(body_params):
+      # decode_params keeps a form body without '=' as text for rewrite rules. Here it is a form
+      # with blank fields, so that undocumented ones are removed and required ones are added
+      body_params = parse_www_form_params(body_params)
 
     if body_params or endpoint_body_params:
       # Sync mutates nested fields in place. Keep the exact bytes for unchanged JSON
