@@ -90,4 +90,15 @@ class TestValidate():
     data['proxy']['data'][project_id]['record_policy'] = 'bogus'
     settings.write(data)
 
-    assert "record_policy: 'bogus' not in" in validate(runner)
+    result = runner.invoke(setting, ['validate'])
+    assert result.exit_code == 1
+    assert "record_policy: 'bogus' not in" in result.output
+
+  def test_invalid_intercept_mode_is_reported(self, settings: Settings, runner: CliRunner):
+    data = settings.read()
+    data['proxy']['intercept']['mode'] = 'bogus'
+    settings.write(data)
+
+    result = runner.invoke(setting, ['validate'])
+    assert result.exit_code == 1
+    assert "mode: 'bogus' not in" in result.output
