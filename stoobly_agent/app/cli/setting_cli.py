@@ -377,7 +377,8 @@ def set(**kwargs):
     help="Check settings validity"
 )
 def validate(**kwargs):
-    Settings.instance().validate()
+    if not Settings.instance().validate():
+        sys.exit(1)
 
 if is_remote:
     ### API Key

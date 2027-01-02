@@ -150,7 +150,12 @@ class Settings:
         with open(self.__read_file_path(), 'r') as fp:
             return yaml.safe_load(fp)
 
-    def validate(self):
+    def validate(self) -> bool:
+        """Validate the settings file against the schema.
+
+        Returns:
+            bool: True if the settings are valid, False otherwise.
+        """
         import yamale
 
         try:
@@ -160,6 +165,9 @@ class Settings:
         except yamale.YamaleError as e:
             for result in e.results:
                 print(f"{result}\n")
+            return False
+
+        return True
 
     ### Set
 
