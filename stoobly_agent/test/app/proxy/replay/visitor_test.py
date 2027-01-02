@@ -314,3 +314,25 @@ class TestFlattenRewrite():
         data = {'cards': [{'tokens': []}, {'tokens': ['b1']}]}
         jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
         assert data == {'cards': [{'tokens': []}, {'tokens': ['X']}]}
+
+    def test_rewrite_flatten_scalar_value_in_every_object(self) -> None:
+        # A scalar where other objects hold a list is still selected
+        # by [] and must be rewritten, not silently left unchanged.
+        data = {'cards': [{'tokens': ['a1']}, {'tokens': 'b1'}]}
+        jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
+        assert data == {'cards': [{'tokens': ['X']}, {'tokens': 'X'}]}
+
+    def test_rewrite_flatten_after_nested_projection(self) -> None:
+        data = {'m': [[['a1']], [[['b1']]]]}
+        jmespath.search('m[*][*][]', data, {'replacements': ['X']})
+        assert data == {'m': [[['X']], [[['X']]]]}
+
+    def test_rewrite_flatten_after_index_projection(self) -> None:
+        data = {'m': [['a1'], ['b1']]}
+        jmespath.search('m[*][0][]', data, {'replacements': ['X']})
+        assert data == {'m': [['X'], ['X']]}
+
+    def test_rewrite_flatten_after_value_projection(self) -> None:
+        data = {'x': {'a': ['a1'], 'b': 'b1'}}
+        jmespath.search('x.*[]', data, {'replacements': ['X']})
+        assert data == {'x': {'a': ['X'], 'b': 'X'}}
