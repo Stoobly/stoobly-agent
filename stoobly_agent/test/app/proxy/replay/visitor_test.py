@@ -314,3 +314,146 @@ class TestFlattenRewrite():
         data = {'cards': [{'tokens': []}, {'tokens': ['b1']}]}
         jmespath.search('cards[*].tokens[]', data, {'replacements': ['X']})
         assert data == {'cards': [{'tokens': []}, {'tokens': ['X']}]}
+
+
+class TestFilterProjections():
+    def test_rewrite_filter_projection_list_items(self) -> None:
+        data = {'cards': [
+            {'on': 1, 'tokens': ['a1', 'a2']},
+            {'on': 1, 'tokens': ['b1', 'b2']},
+        ]}
+        jmespath.search('cards[?on].tokens[*]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': 1, 'tokens': ['X', 'X']},
+            {'on': 1, 'tokens': ['X', 'X']},
+        ]}
+
+    @pytest.mark.parametrize('query', [
+        'cards[?on].tokens[*]',
+        'cards[?on == `1`].tokens[*]',
+    ])
+    def test_rewrite_filter_projection_skips_unmatched(self, query: str) -> None:
+        data = {'cards': [
+            {'on': 1, 'tokens': ['a1', 'a2']},
+            {'on': False, 'tokens': ['b1', 'b2']},
+            {'on': 1, 'tokens': ['c1']},
+        ]}
+        jmespath.search(query, data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': 1, 'tokens': ['X', 'X']},
+            {'on': False, 'tokens': ['b1', 'b2']},
+            {'on': 1, 'tokens': ['X']},
+        ]}
+
+    def test_rewrite_filter_projection_does_not_rewrite_nested_predicate(self) -> None:
+        data = {'cards': [
+            {'id': 'a', 'meta': {'flag': True}},
+            {'id': 'b', 'meta': {'flag': False}},
+            {'id': 'c', 'meta': {'flag': True}},
+        ]}
+        jmespath.search('cards[?meta.flag == `true`].id', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'id': 'X', 'meta': {'flag': True}},
+            {'id': 'b', 'meta': {'flag': False}},
+            {'id': 'X', 'meta': {'flag': True}},
+        ]}
+
+    def test_rewrite_filter_projection_field_and_nested_field(self) -> None:
+        direct = {'cards': [{'on': 1, 'tokens': 'a'}, {'on': 1, 'tokens': 'b'}]}
+        jmespath.search('cards[?on].tokens', direct, {'replacements': ['X']})
+        assert direct == {'cards': [{'on': 1, 'tokens': 'X'}, {'on': 1, 'tokens': 'X'}]}
+
+        nested = {'cards': [
+            {'on': 1, 'nested': {'token': 'a'}},
+            {'on': None, 'nested': {'token': 'b'}},
+            {'on': 1, 'nested': {'token': 'c'}},
+        ]}
+        jmespath.search('cards[?on].nested.token', nested, {'replacements': ['X']})
+        assert nested == {'cards': [
+            {'on': 1, 'nested': {'token': 'X'}},
+            {'on': None, 'nested': {'token': 'b'}},
+            {'on': 1, 'nested': {'token': 'X'}},
+        ]}
+
+    def test_rewrite_filter_projection_identity(self) -> None:
+        data = {'cards': [
+            {'on': 1, 'v': 'a'},
+            {'on': False, 'v': 'b'},
+            {'on': 1, 'v': 'c'},
+        ]}
+        jmespath.search('cards[?on]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            'X',
+            {'on': False, 'v': 'b'},
+            'X',
+        ]}
+
+    def test_rewrite_nested_filter_projection_field(self) -> None:
+        data = {'cards': [
+            {'on': True, 'nested': {'flag': True, 'id': 'a'}},
+            {'on': True, 'nested': {'flag': False, 'id': 'b'}},
+            {'on': False, 'nested': {'flag': True, 'id': 'c'}},
+        ]}
+        jmespath.search('cards[?on].nested[?flag].id', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': True, 'nested': {'flag': True, 'id': 'X'}},
+            {'on': True, 'nested': {'flag': False, 'id': 'b'}},
+            {'on': False, 'nested': {'flag': True, 'id': 'c'}},
+        ]}
+
+    def test_rewrite_nested_filter_projection_identity(self) -> None:
+        data = {'cards': [
+            {'on': True, 'nested': {'flag': True, 'id': 'a'}},
+            {'on': True, 'nested': {'flag': False, 'id': 'b'}},
+            {'on': False, 'nested': {'flag': True, 'id': 'c'}},
+        ]}
+        jmespath.search('cards[?on].nested[?flag]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': True, 'nested': 'X'},
+            {'on': True, 'nested': {'flag': False, 'id': 'b'}},
+            {'on': False, 'nested': {'flag': True, 'id': 'c'}},
+        ]}
+
+    def test_rewrite_chained_subexpression_nested_identity_filter(self) -> None:
+        data = {'cards': [
+            {'on': True, 'a': {'b': {'flag': True, 'id': 'x'}}},
+            {'on': True, 'a': {'b': {'flag': False, 'id': 'y'}}},
+            {'on': False, 'a': {'b': {'flag': True, 'id': 'z'}}},
+        ]}
+        jmespath.search('cards[?on].a.b[?flag]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': True, 'a': {'b': 'X'}},
+            {'on': True, 'a': {'b': {'flag': False, 'id': 'y'}}},
+            {'on': False, 'a': {'b': {'flag': True, 'id': 'z'}}},
+        ]}
+
+    def test_rewrite_filter_projection_then_flatten(self) -> None:
+        data = {'cards': [
+            {'on': True, 'v': 'a'},
+            {'on': False, 'v': 'b'},
+            {'on': True, 'v': 'c'},
+        ]}
+        jmespath.search('cards[?on][]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            'X',
+            {'on': False, 'v': 'b'},
+            'X',
+        ]}
+
+    def test_rewrite_filter_projection_then_wildcard(self) -> None:
+        data = {'cards': [['a', 'b'], [], ['c']]}
+        jmespath.search('cards[?@][*]', data, {'replacements': ['X']})
+        assert data == {'cards': [['X', 'X'], [], ['X']]}
+
+    def test_rewrite_filter_projection_multiselect_hash_leaves_source_unchanged(self) -> None:
+        data = {'cards': [
+            {'on': True, 'a': 1, 'b': 'keep-1'},
+            {'on': False, 'a': 2, 'b': 'keep-2'},
+            {'on': True, 'a': 0, 'b': 'keep-3'},
+        ]}
+        jmespath.search('cards[?on].{x: a, y: b}[?x]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': True, 'a': 1, 'b': 'keep-1'},
+            {'on': False, 'a': 2, 'b': 'keep-2'},
+            {'on': True, 'a': 0, 'b': 'keep-3'},
+        ]}

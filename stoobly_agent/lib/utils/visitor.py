@@ -127,7 +127,11 @@ class Visitor(object):
         if node['type'] == 'projection':
             self.nodes.append(node)
 
-        for node in node.get('children'):
+        children = node.get('children')
+        if node['type'] == 'filter_projection':
+            children = children[:2]
+
+        for node in children:
             # Slice bounds are integers or None, not AST nodes.
             if not isinstance(node, dict):
                 continue
@@ -160,6 +164,9 @@ class TreeInterpreter(Visitor):
         self.replacement_number = 0
         self.handle_after_replace = None
         self.handle_replace = None
+        self._filter_depth = 0
+        self._last_leaf_source = None
+        self._last_filter_sources = None
 
         if isinstance(options, dict):
             if 'replacements' in options:
@@ -220,6 +227,8 @@ class TreeInterpreter(Visitor):
         return replacement_value
 
     def __do_replace(self):
+        if self._filter_depth > 0:
+            return False
         return self.handle_replace or (self.replacements and isinstance(self.replacements, list) and len(self.replacements) > 0)
         
     def replace(self, obj, key):
@@ -284,6 +293,8 @@ class TreeInterpreter(Visitor):
         try:
             cur_value = value.get(node['value'])
 
+            if self.__do_replace():
+                self._last_leaf_source = (value, node['value'], cur_value)
             self.on_visit_leaf(value, node['value']) # ADDED
 
             return cur_value
@@ -327,13 +338,61 @@ class TreeInterpreter(Visitor):
         base = self.visit(node['children'][0], value)
         if not isinstance(base, list):
             return None
+        base_sources = None
+        if self.__do_replace():
+            last_filter = getattr(self, '_last_filter_sources', None)
+            last_flatten = getattr(self, '_last_flatten', None)
+            last_proj = getattr(self, '_last_projection_sources', None)
+            last_slice = getattr(self, '_last_slice', None)
+            if last_filter is not None and last_filter[1] is base:
+                base_sources = last_filter[2]
+            elif last_flatten is not None and last_flatten[1] is base:
+                base_sources = last_flatten[2]
+            elif last_proj is not None and last_proj[1] is base:
+                base_sources = last_proj[2]
+            elif last_slice is not None and last_slice[1] is base:
+                base_sources = [(last_slice[2], idx) for idx in last_slice[3]]
+        visited_nodes = self.visited_nodes.copy()
+        last_visited_nodes = None
         comparator_node = node['children'][2]
+        child = node['children'][1]
+        filter_sources = [] if self.__do_replace() else None
         collected = []
-        for element in base:
-            if self._is_true(self.visit(comparator_node, element)):
-                current = self.visit(node['children'][1], element)
+        for i, element in enumerate(base):
+            self._filter_depth += 1
+            try:
+                matched = self._is_true(self.visit(comparator_node, element))
+            finally:
+                self._filter_depth -= 1
+                self.visited_nodes = visited_nodes.copy()
+            if matched:
+                self._last_leaf_source = None
+                current = self.visit(child, element)
+                if child['type'] == 'identity':
+                    src_target, src_key = (
+                        base_sources[i] if base_sources is not None else (base, i)
+                    )
+                    self.on_visit_leaf(src_target, src_key)
+                    if filter_sources is not None and current is not None:
+                        filter_sources.append((src_target, src_key))
+                elif filter_sources is not None and current is not None:
+                    if (
+                        self._last_leaf_source is not None
+                        and self._last_leaf_source[2] is current
+                    ):
+                        filter_sources.append(self._last_leaf_source[:2])
+                    else:
+                        filter_sources.append((collected, len(collected)))
+                if (last_visited_nodes is None
+                        or len(self.visited_nodes) > len(last_visited_nodes)):
+                    last_visited_nodes = self.visited_nodes.copy()
+                self.visited_nodes = visited_nodes.copy()
                 if current is not None:
                     collected.append(current)
+        if last_visited_nodes is not None:
+            self.visited_nodes = last_visited_nodes
+        if filter_sources is not None:
+            self._last_filter_sources = (node, collected, filter_sources)
         return collected
 
     def visit_flatten(self, node, value):
@@ -345,10 +404,13 @@ class TreeInterpreter(Visitor):
         sources = None
         if self.__do_replace():
             sources = []
+            last_filter = getattr(self, '_last_filter_sources', None)
             last_flatten = getattr(self, '_last_flatten', None)
             last_proj = getattr(self, '_last_projection_sources', None)
             last_slice = getattr(self, '_last_slice', None)
-            if last_flatten is not None and last_flatten[1] is base:
+            if last_filter is not None and last_filter[1] is base:
+                base_sources = last_filter[2]
+            elif last_flatten is not None and last_flatten[1] is base:
                 base_sources = last_flatten[2]
             elif last_proj is not None and last_proj[1] is base:
                 base_sources = last_proj[2]
@@ -379,6 +441,8 @@ class TreeInterpreter(Visitor):
         try:
             cur_value = value[node['value']]
 
+            if self.__do_replace():
+                self._last_leaf_source = (value, node['value'], cur_value)
             self.on_visit_leaf(value, node['value']) # ADDED
 
             return cur_value
@@ -479,13 +543,14 @@ class TreeInterpreter(Visitor):
                 last = getattr(self, '_last_flatten', None)
                 if last is not None and last[0] is left and last[1] is base:
                     sources = last[2]
+            elif left['type'] == 'filter_projection':
+                last = getattr(self, '_last_filter_sources', None)
+                if last is not None and last[0] is left and last[1] is base:
+                    sources = last[2]
 
         # Every element is visited from the same position in the path
         visited_nodes = self.visited_nodes.copy()
         proj_sources = [] if (self.__do_replace() and node['children'][1]['type'] == 'identity') else None
-
-        # Every element is visited from the same position in the path
-        visited_nodes = self.visited_nodes.copy()
 
         for i, element in enumerate(base):
             child = node['children'][1]
