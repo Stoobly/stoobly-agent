@@ -294,7 +294,7 @@ class TreeInterpreter(Visitor):
             cur_value = value.get(node['value'])
 
             if self.__do_replace():
-                self._last_leaf_source = (value, node['value'])
+                self._last_leaf_source = (value, node['value'], cur_value)
             self.on_visit_leaf(value, node['value']) # ADDED
 
             return cur_value
@@ -376,11 +376,13 @@ class TreeInterpreter(Visitor):
                     if filter_sources is not None and current is not None:
                         filter_sources.append((src_target, src_key))
                 elif filter_sources is not None and current is not None:
-                    filter_sources.append(
-                        self._last_leaf_source
-                        if self._last_leaf_source is not None
-                        else (collected, len(collected))
-                    )
+                    if (
+                        self._last_leaf_source is not None
+                        and self._last_leaf_source[2] is current
+                    ):
+                        filter_sources.append(self._last_leaf_source[:2])
+                    else:
+                        filter_sources.append((collected, len(collected)))
                 if (last_visited_nodes is None
                         or len(self.visited_nodes) > len(last_visited_nodes)):
                     last_visited_nodes = self.visited_nodes.copy()
@@ -440,7 +442,7 @@ class TreeInterpreter(Visitor):
             cur_value = value[node['value']]
 
             if self.__do_replace():
-                self._last_leaf_source = (value, node['value'])
+                self._last_leaf_source = (value, node['value'], cur_value)
             self.on_visit_leaf(value, node['value']) # ADDED
 
             return cur_value

@@ -444,3 +444,16 @@ class TestFilterProjections():
         data = {'cards': [['a', 'b'], [], ['c']]}
         jmespath.search('cards[?@][*]', data, {'replacements': ['X']})
         assert data == {'cards': [['X', 'X'], [], ['X']]}
+
+    def test_rewrite_filter_projection_multiselect_hash_leaves_source_unchanged(self) -> None:
+        data = {'cards': [
+            {'on': True, 'a': 1, 'b': 'keep-1'},
+            {'on': False, 'a': 2, 'b': 'keep-2'},
+            {'on': True, 'a': 0, 'b': 'keep-3'},
+        ]}
+        jmespath.search('cards[?on].{x: a, y: b}[?x]', data, {'replacements': ['X']})
+        assert data == {'cards': [
+            {'on': True, 'a': 1, 'b': 'keep-1'},
+            {'on': False, 'a': 2, 'b': 'keep-2'},
+            {'on': True, 'a': 0, 'b': 'keep-3'},
+        ]}
