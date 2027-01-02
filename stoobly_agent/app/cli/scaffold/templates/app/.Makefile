@@ -93,8 +93,12 @@ nameservers: workflow/namespace
 	@if [ -f /etc/resolv.conf ]; then \
 		nameserver=$$(grep -Eo '([0-9]{1,3}\.){3}[0-9]{1,3}' /etc/resolv.conf) && \
 		if [ "$$nameserver" = "127.0.0.53" ]; then \
-			echo "Nameserver is 127.0.0.53. Checking resolvectl status..."; \
-			nameserver=$$(resolvectl status | sed -n '/DNS Servers:/s/.*DNS Servers:\s*\([^ ]*\).*/\1/p' | head -n 1); \
+			echo "Nameserver is 127.0.0.53. Checking resolvectl dns..."; \
+			interface=$$(ip -4 route show default 2> /dev/null | sed -n -e 's/.* dev \([^ ]*\).* metric \([0-9]*\).*/\2 \1/p;t' -e 's/.* dev \([^ ]*\).*/0 \1/p' | sort -s -n -k 1,1 | head -n 1 | cut -d ' ' -f 2); \
+			for link in 'Global:' "($$interface):" '):'; do \
+				nameserver=$$(resolvectl dns | grep -F "$$link" | tr ' ' '\n' | grep -E '^([0-9]{1,3}\.){3}[0-9]{1,3}$$' | grep -v '^127\.' | head -n 1); \
+				if [ -n "$$nameserver" ]; then break; fi; \
+			done; \
 		fi; \
 		echo "$$nameserver" > $(workflow_namespace_dir)/.nameservers; \
 	else \
@@ -106,12 +110,12 @@ intercept/disable:
 intercept/enable:
 	@export EXEC_COMMAND=intercept/.enable EXEC_OPTIONS="" EXEC_ARGS=$(scenario_key) && \
 	$(stoobly_exec)
-develop: workflow/develop workflow/up nameservers workflow/hostname/install workflow/up/run
+develop: workflow/develop nameservers workflow/up workflow/hostname/install workflow/up/run
 develop/down: workflow/develop workflow/down workflow/down/run workflow/hostname/uninstall
 develop/tail: workflow/develop workflow/tail workflow/tail/run
 develop/request/log: workflow/develop workflow/request/log
 develop/services: workflow/develop workflow/services
-mock: workflow/mock workflow/up nameservers workflow/hostname/install workflow/up/run
+mock: workflow/mock nameservers workflow/up workflow/hostname/install workflow/up/run
 mock/down: workflow/mock workflow/down workflow/down/run workflow/hostname/uninstall
 mock/tail: workflow/mock workflow/tail workflow/tail/run
 mock/request/log: workflow/mock workflow/request/log
@@ -126,7 +130,7 @@ python/validate:
 		echo "Error: Python 3.12, 3.13, 3.14, or 3.15 is required."; \
 		exit 1; \
 	fi
-record: workflow/record ca-cert/install workflow/up nameservers workflow/hostname/install workflow/up/run
+record: workflow/record ca-cert/install nameservers workflow/up workflow/hostname/install workflow/up/run
 record/down: workflow/record workflow/down workflow/down/run workflow/hostname/uninstall
 record/tail: workflow/record workflow/tail workflow/tail/run
 record/request/log: workflow/record workflow/request/log
