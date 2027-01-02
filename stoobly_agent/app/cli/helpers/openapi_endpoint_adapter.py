@@ -226,7 +226,8 @@ class _SchemaParamWalker():
 
   def __init__(self, dereference: Callable):
     self.params: List[dict] = []
-    self._params_by_query: Dict[str, dict] = {}
+    self._params_by_key: Dict[tuple, dict] = {}
+    self._params_by_id: Dict[int, dict] = {}
     self._dereference = dereference
     self._last_id = 0
     self._active_schemas = set()
@@ -235,14 +236,22 @@ class _SchemaParamWalker():
     self, name, value_key, value, required, query, param_id, parent_id,
     allows_additional_properties=None,
   ) -> dict:
-    existing = self._params_by_query.get(query)
+    key = (parent_id, query, name)
+    existing = self._params_by_key.get(key)
     if existing is not None:
       existing['required'] = existing['required'] or required
       if allows_additional_properties is False:
         existing['allows_additional_properties'] = False
-      if value_key == 'value' and 'value' not in existing:
-        existing.pop('values', None)
-        existing['value'] = value
+      if value_key == 'value':
+        if 'value' not in existing:
+          existing.pop('values', None)
+          existing['value'] = value
+        elif (
+          value == []
+          and existing.get('value') == {}
+          and not any(p['parent_id'] == existing['id'] for p in self.params)
+        ):
+          existing['value'] = []
       elif value_key == 'values':
         has_children = any(p['parent_id'] == existing['id'] for p in self.params)
         if 'values' not in existing and existing.get('value') == {} and not has_children:
@@ -256,7 +265,8 @@ class _SchemaParamWalker():
     if allows_additional_properties is False:
       param['allows_additional_properties'] = False
     self.params.append(param)
-    self._params_by_query[query] = param
+    self._params_by_key[key] = param
+    self._params_by_id[param['id']] = param
     return param
 
   # Ids continue after the params collected so far, e.g. when walking several query params in a row
@@ -294,11 +304,11 @@ class _SchemaParamWalker():
       return
 
     query = _build_query(query_prefix, name)
-    existing = self._params_by_query.get(query)
+    existing = self._params_by_key.get((parent_id, query, name))
     node_id = existing['id'] if existing is not None else self.__claim_id()
     self.__upsert_param(name, 'value', {}, override_required, query, node_id, parent_id)
     wildcard_query = f"{query}.*"
-    wildcard_existing = self._params_by_query.get(wildcard_query)
+    wildcard_existing = self._params_by_key.get((node_id, wildcard_query, 'AdditionalProperty'))
     wildcard_id = wildcard_existing['id'] if wildcard_existing is not None else self.__claim_id()
     self.__upsert_param('AdditionalProperty', 'value', None, False, wildcard_query, wildcard_id, node_id)
 
@@ -314,8 +324,8 @@ class _SchemaParamWalker():
       # The anonymous schema's children belong to the closest named ancestor
       # Ex: the properties of every allOf part are children of the schema declaring the allOf
       children_parent_id = parent_id
-    elif query in self._params_by_query:
-      node_id = self._params_by_query[query]['id']
+    elif (parent_id, query, name) in self._params_by_key:
+      node_id = self._params_by_key[(parent_id, query, name)]['id']
       children_parent_id = node_id
     else:
       node_id = self.__claim_id()
@@ -369,7 +379,7 @@ class _SchemaParamWalker():
   def __visit_leaf(self, name, schema, node_id, parent_id, query, override_required):
     if name is _ANONYMOUS:
       explicit_type = schema.get('type')
-      existing = self._params_by_query.get(query)
+      existing = self._params_by_id.get(parent_id)
       if explicit_type in ('string', 'number', 'integer', 'boolean') and existing is not None:
         has_children = any(p['parent_id'] == existing['id'] for p in self.params)
         if 'values' not in existing and existing.get('value') == {} and not has_children:
@@ -400,16 +410,15 @@ class _SchemaParamWalker():
     properties = schema.get('properties')
     if properties:
       for property_key, property_value in properties.items():
-        param_index = len(self.params)
         self.walk(
           property_key, property_value, children_parent_id, query,
           override_required=property_key in required_names,
         )
-        # A named property emits its own parameter before any descendants.
-        if (
-          all_of_scope is not None and len(self.params) > param_index
-        ):
-          all_of_scope.properties.append(self.params[param_index])
+        param = self._params_by_key.get(
+          (children_parent_id, _build_query(query, property_key), property_key)
+        )
+        if all_of_scope is not None and param is not None:
+          all_of_scope.properties.append(param)
 
     if additional is not True and additional is not False:
       # Model additionalProperties values as a wildcard child (query suffix .*)
@@ -423,9 +432,10 @@ class _SchemaParamWalker():
       element_name = f"{name}Element"
       parent_id = node_id
     else:
-      existing = self._params_by_query.get(query)
+      existing = self._params_by_id.get(parent_id)
       if existing is not None:
-        if 'values' not in existing and existing.get('value') == {}:
+        has_children = any(p['parent_id'] == existing['id'] for p in self.params)
+        if 'values' not in existing and existing.get('value') == {} and not has_children:
           existing['value'] = []
         element_name = f"{existing['name']}Element"
 
