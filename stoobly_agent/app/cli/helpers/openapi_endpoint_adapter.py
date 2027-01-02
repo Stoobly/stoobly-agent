@@ -3,15 +3,17 @@ import itertools
 import json
 import logging
 import re
-import yaml
 
 from dataclasses import dataclass, field
 from functools import reduce
-from jsonschema_path import SchemaPath
-from typing import Callable, Dict, List, Tuple, Union
+from typing import Callable, Dict, List, Sequence, Tuple, Union
 from urllib.parse import unquote, urlparse
 
-logger = logging.getLogger(__name__)
+import yaml
+from jsonschema_path import SchemaPath
+from jsonschema_path.accessors import SchemaAccessor
+from jsonschema_path.typing import SchemaKey, SchemaNode
+from referencing.exceptions import PointerToNowhere
 
 from stoobly_agent.lib.api.interfaces.endpoints import (
   Alias,
@@ -21,6 +23,8 @@ from stoobly_agent.lib.api.interfaces.endpoints import (
 from stoobly_agent.lib.utils.python_to_ruby_type import convert_reverse
 
 from .schema_builder import SchemaBuilder
+
+logger = logging.getLogger(__name__)
 
 
 HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"]
@@ -417,8 +421,23 @@ class _CircularReferenceError(ValueError):
   """A local reference chain loops without reaching a concrete definition."""
 
 
-def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
-  """Return an error naming the first invalid segment of a local pointer."""
+class _InvalidReferenceError(ValueError):
+  """A local pointer contains an invalid key or index."""
+
+
+def _resolve_local_reference(spec: Dict, reference: str) -> SchemaNode:
+  """Resolve one local pointer without following chained references.
+
+  Args:
+    spec: The original OpenAPI document.
+    reference: A local reference starting with '#/'.
+
+  Returns:
+    The value at the end of the pointer.
+
+  Raises:
+    _InvalidReferenceError: A segment cannot be resolved.
+  """
   current = spec
   # The loader decodes the whole fragment before splitting it.
   for token in unquote(reference[2:]).split('/'):
@@ -431,19 +450,21 @@ def _local_reference_error(spec: Dict, reference: str) -> ValueError | None:
       else:
         raise TypeError
     except (KeyError, IndexError, TypeError, ValueError):
-      return ValueError(f'Could not resolve reference path "{reference}" at "{key}"')
-  return None
+      raise _InvalidReferenceError(
+        f'Could not resolve reference path "{reference}" at "{key}"'
+      ) from None
+  return current
 
 
-def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
+def _check_local_references(spec: Dict) -> None:
   """
   Find an invalid non-component local reference in a spec that failed to load.
 
   Args:
     spec: The parsed OpenAPI specification.
 
-  Returns:
-    An error describing the invalid reference, or None if no such reference is found.
+  Raises:
+    _InvalidReferenceError: A non-component local pointer is invalid.
   """
   pending = [spec]
   seen = set()
@@ -462,12 +483,59 @@ def _find_invalid_local_reference(spec: Dict) -> Union[ValueError, None]:
     if (isinstance(reference, str) and reference.startswith('#/')
         and not reference.startswith('#/components') and reference not in checked):
       checked.add(reference)
-      error = _local_reference_error(spec, reference)
-      if error is not None:
-        return error
+      _resolve_local_reference(spec, reference)
 
     pending.extend(reversed(list(node.values())))
-  return None
+
+
+class _OpenApiAccessor(SchemaAccessor):
+  """Report broken local pointers at the schema path being read."""
+
+  def __getitem__(self, parts: Sequence[SchemaKey]) -> SchemaNode:
+    """Read a node, reporting the failing segment of a broken local pointer.
+
+    Args:
+      parts: Path to the node requested by the adapter.
+
+    Returns:
+      The node resolved by the schema library.
+
+    Raises:
+      ValueError: A local pointer cannot be followed.
+    """
+    try:
+      node = super().__getitem__(parts)
+    except (PointerToNowhere, TypeError, ValueError):
+      self._check_reference(parts)
+      raise
+
+    # The resolver can index a string as a sequence, but JSON pointers
+    # can only traverse objects and arrays.
+    if isinstance(node, str):
+      self._check_reference(parts)
+    return node
+
+  def _check_reference(self, parts: Sequence[SchemaKey]) -> None:
+    """Follow only the requested node's chain of local references.
+
+    Args:
+      parts: Path to the original, unresolved node.
+
+    Raises:
+      ValueError: A reference contains an invalid key or index.
+    """
+    if not parts:
+      return
+    current = super().__getitem__(parts[:-1])[parts[-1]]
+    seen = set()
+    while isinstance(current, dict):
+      reference = current.get('$ref')
+      if not isinstance(reference, str) or not reference.startswith('#/'):
+        return
+      if reference in seen:
+        return
+      seen.add(reference)
+      current = _resolve_local_reference(self.node, reference)
 
 
 class OpenApiEndpointAdapter():
@@ -498,7 +566,6 @@ class OpenApiEndpointAdapter():
         reference and the path segment at which resolution failed.
     """
     from openapi_core import OpenAPI
-    from referencing.exceptions import PointerToNowhere
 
     with open(file_path, "r") as stream:
       file_data: Dict = yaml.safe_load(stream)
@@ -511,26 +578,29 @@ class OpenApiEndpointAdapter():
 
       self.__ensure_oauth2_scopes(file_data)
 
+    path = SchemaPath(_OpenApiAccessor.from_schema(file_data))
     try:
       try:
-        spec = OpenAPI.from_dict(file_data).spec
+        OpenAPI.from_dict(file_data)
       except (KeyError, IndexError, TypeError, ValueError) as error:
-        # Some invalid array indices and scalar traversals lack pointer metadata.
-        reference_error = _find_invalid_local_reference(file_data)
-        if reference_error is not None:
-          raise reference_error from error
+        # Prefer the reference actually read by the adapter over one in example data.
+        try:
+          self.adapt(path)
+        except _InvalidReferenceError as invalid_reference:
+          raise invalid_reference from error
+        except Exception:
+          pass  # An unrelated adaptation error must not replace the loading error.
+
+        _check_local_references(file_data)
         raise
 
-      return self.adapt(spec)
+      return self.adapt(path)
     except RecursionError:
       self.__check_reference_cycles(file_data)
       raise
     except PointerToNowhere as error:
-      # Request body schemas can be resolved lazily during adaptation.
       if error.resource.contents is file_data and error.ref.startswith('/'):
-        reference_error = _local_reference_error(file_data, '#' + error.ref)
-        if reference_error is not None:
-          raise reference_error from None
+        _resolve_local_reference(file_data, '#' + error.ref)
       raise
 
   def adapt(self, spec: SchemaPath) -> List[OpenApiEndpointShowResponse]:
