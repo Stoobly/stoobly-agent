@@ -452,3 +452,287 @@ class TestOpenApiEndpointAdapterAllOf():
     assert params_by_query['[*]']['inferred_type'] == 'String'
     assert params_by_query['[*]']['name'] == 'Element'
 
+  def test_allof_merges_object_array_element_params(self, open_api_endpoint_adapter):
+    """Merge children under a single array element param when split across allOf parts"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'tags': {
+                        'allOf': [
+                          {'type': 'array', 'items': {'type': 'object', 'properties': {'id': {'type': 'string'}}}},
+                          {'type': 'array', 'items': {'type': 'object', 'properties': {'name': {'type': 'string'}}}},
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            'responses': {'200': {'description': 'Success'}}
+          }
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    queries = [p['query'] for p in body_params]
+    assert queries.count('tags[*]') == 1
+    assert queries.count('tags[*].id') == 1
+    assert queries.count('tags[*].name') == 1
+    by_query = {p['query']: p for p in body_params}
+    assert by_query['tags']['inferred_type'] == 'Array'
+    elem_id = by_query['tags[*]']['id']
+    assert by_query['tags[*].id']['body_param_name_id'] == elem_id
+    assert by_query['tags[*].name']['body_param_name_id'] == elem_id
+
+  def test_allof_merges_scalar_array_element_params(self, open_api_endpoint_adapter):
+    """Keep scalar element type when array elements are repeated across allOf parts"""
+    from openapi_core import OpenAPI
+
+    cases = [
+      {'allOf': [
+        {'type': 'array', 'items': {'type': 'string'}},
+        {'type': 'array', 'items': {'type': 'string'}},
+      ]},
+      {'type': 'array', 'items': {'allOf': [
+        {'type': 'string'},
+        {'type': 'string'},
+      ]}},
+    ]
+
+    for tags_schema in cases:
+      spec_dict = {
+        'openapi': '3.0.0',
+        'info': {'title': 'Test', 'version': '1.0.0'},
+        'paths': {
+          '/items': {
+            'post': {
+              'requestBody': {
+                'content': {
+                  'application/json': {
+                    'schema': {
+                      'type': 'object',
+                      'properties': {'tags': tags_schema}
+                    }
+                  }
+                }
+              },
+              'responses': {'200': {'description': 'Success'}}
+            }
+          }
+        }
+      }
+
+      openApi = OpenAPI.from_dict(spec_dict)
+      endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+      body_params = endpoints[0].get('body_param_names', [])
+      queries = [p['query'] for p in body_params]
+      assert queries.count('tags[*]') == 1
+      by_query = {p['query']: p for p in body_params}
+      assert by_query['tags']['inferred_type'] == 'Array'
+      assert by_query['tags[*]']['inferred_type'] == 'String'
+
+  def test_allof_merges_repeated_object_properties(self, open_api_endpoint_adapter):
+    """Merge repeated scalar and nested object properties declared across object allOf parts"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'allOf': [
+                      {
+                        'type': 'object',
+                        'properties': {
+                          'id': {'type': 'string'},
+                          'meta': {'type': 'object', 'properties': {'a': {'type': 'string'}}},
+                        }
+                      },
+                      {
+                        'type': 'object',
+                        'required': ['id'],
+                        'properties': {
+                          'id': {'type': 'string'},
+                          'meta': {'type': 'object', 'properties': {'b': {'type': 'integer'}}},
+                        }
+                      },
+                    ]
+                  }
+                }
+              }
+            },
+            'responses': {'200': {'description': 'Success'}}
+          }
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    queries = [p['query'] for p in body_params]
+    assert queries.count('id') == 1
+    assert queries.count('meta') == 1
+    assert queries.count('meta.a') == 1
+    assert queries.count('meta.b') == 1
+    by_query = {p['query']: p for p in body_params}
+    assert by_query['id']['inferred_type'] == 'String'
+    assert by_query['id']['is_required'] is True
+    meta_id = by_query['meta']['id']
+    assert by_query['meta.a']['body_param_name_id'] == meta_id
+    assert by_query['meta.b']['body_param_name_id'] == meta_id
+
+  def test_allof_repeated_nested_object_preserves_child_required_flags(self, open_api_endpoint_adapter):
+    """Repeated nested properties must not overwrite child required flags with outer required names"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'allOf': [
+                      {
+                        'type': 'object',
+                        'required': ['id'],
+                        'properties': {
+                          'id': {'type': 'string'},
+                          'meta': {
+                            'type': 'object',
+                            'properties': {
+                              'a': {'type': 'string'},
+                            },
+                          },
+                        },
+                      },
+                      {
+                        'type': 'object',
+                        'properties': {
+                          'meta': {
+                            'type': 'object',
+                            'required': ['b'],
+                            'properties': {
+                              'b': {'type': 'string'},
+                              'id': {'type': 'string'},
+                            },
+                          },
+                        },
+                      },
+                    ]
+                  }
+                }
+              }
+            },
+            'responses': {'200': {'description': 'Success'}}
+          }
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    by_query = {p['query']: p for p in body_params}
+    assert by_query['id']['is_required'] is True
+    assert by_query['meta.a']['is_required'] is False
+    assert by_query['meta.b']['is_required'] is True
+    assert by_query['meta.id']['is_required'] is False
+
+  def test_sibling_properties_ending_with_element_are_both_kept(self, open_api_endpoint_adapter):
+    """Sibling properties that collapse to the same query must remain distinct params"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'rootElement': {'type': 'string'},
+                      'childElement': {'type': 'string'},
+                    },
+                  }
+                }
+              }
+            },
+            'responses': {'200': {'description': 'Success'}}
+          }
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    names = [p['name'] for p in body_params]
+    assert 'rootElement' in names
+    assert 'childElement' in names
+
+  def test_allof_promotes_placeholder_object_to_array(self, open_api_endpoint_adapter):
+    """Promote an allOf placeholder object to an array when a later part declares type: array"""
+    from openapi_core import OpenAPI
+
+    spec_dict = {
+      'openapi': '3.0.0',
+      'info': {'title': 'Test', 'version': '1.0.0'},
+      'paths': {
+        '/items': {
+          'post': {
+            'requestBody': {
+              'content': {
+                'application/json': {
+                  'schema': {
+                    'type': 'object',
+                    'properties': {
+                      'tags': {
+                        'allOf': [
+                          {'description': 'x'},
+                          {'type': 'array', 'items': {'type': 'string'}},
+                        ]
+                      }
+                    },
+                  }
+                }
+              }
+            },
+            'responses': {'200': {'description': 'Success'}}
+          }
+        }
+      }
+    }
+
+    openApi = OpenAPI.from_dict(spec_dict)
+    endpoints = open_api_endpoint_adapter.adapt(openApi.spec)
+    body_params = endpoints[0].get('body_param_names', [])
+    by_query = {p['query']: p for p in body_params}
+    assert by_query['tags']['inferred_type'] == 'Array'
