@@ -448,6 +448,26 @@ class TestSynchronizeRequest():
         call(request.id, body='name=%E9'),
       ]
 
+    @pytest.mark.parametrize('body', [
+      b'{"name":"p1"}',
+      '{"name": "caf\u00e9"}\n'.encode('utf-8'),
+      br'{"name":"\u00e9"}',
+    ])
+    def test_unchanged_json_with_form_content_type_keeps_recorded_bytes(
+      self, settings: Settings, synchronize_request_service: SynchronizeRequestService,
+      local_db_request_adapter: MagicMock, body: bytes,
+    ) -> None:
+      """Keep formatting and Unicode intact for exact body matching."""
+      request = _build_request(
+        settings, 'https://api.example.com/v1/pets', method='POST',
+        body=body, content_type='application/x-www-form-urlencoded',
+      )
+      endpoint = _endpoint(body_param_names=[_component_name('name')])
+
+      synchronize_request_service.synchronize_request(request, endpoint)
+
+      local_db_request_adapter.update.assert_called_with(request.id, body=body)
+
     def test_json_body_with_form_content_type_keeps_documented_params_as_json(self, settings, synchronize_request_service, local_db_request_adapter):
       request = _build_request(
         settings, 'https://api.example.com/v1/pets', method='POST',
