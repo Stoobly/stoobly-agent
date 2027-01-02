@@ -1,7 +1,9 @@
 import click
+import errno
 import json
 import os
 import pdb
+import socket
 import sys
 
 from stoobly_agent.app.cli.helpers.handle_mock_service import RAW_FORMAT
@@ -285,7 +287,10 @@ def run(**kwargs):
             f"UI failed to listen on {kwargs['ui_host']}:{kwargs['ui_port']} with {e}",
             err=True,
           )
-          click.echo('Choose another UI port with --ui-port.', err=True)
+          if e.errno == errno.EADDRINUSE:
+            click.echo('Choose another UI port with --ui-port.', err=True)
+          elif isinstance(e, socket.gaierror) or e.errno == errno.EADDRNOTAVAIL:
+            click.echo('Choose another UI host with --ui-host.', err=True)
           click.echo('Error logged during startup, exiting...', err=True)
           sys.exit(1)
 
